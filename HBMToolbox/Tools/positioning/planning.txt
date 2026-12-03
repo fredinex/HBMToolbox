@@ -1,0 +1,568 @@
+================================================================================
+pyHBMToolbox — Tools.positioning: rigid-body tree solver — Implementation Plan
+================================================================================
+
+Goal
+----
+Re-pose a Human Body Model by articulating the assemblies of its PRIMER "tree
+file" until nominated reference nodes reach given target coordinates. The tree
+already says what the model's rigid bodies are and how they are hinged; this
+module turns that description into a kinematic model, solves the joint angles
+that best meet the targets, and moves the mesh — rigidly where an assembly
+carries it, and by a kriging blend everywhere else, so the model comes out in
+one piece.
+
+This is PRIMER's own "mechanism-style positioning" (Primer23UsersManual, 20.2
+"Tree" files, p. 2929+): "Points can also be used to *drive* mechanism-style
+movement by giving them new target coordinates and letting PRIMER iterate to
+achieve these." The difference here is that the drive points are any node the
+caller nominates, and the whole thing is scriptable and testable.
+
+Reference manuals (in repo root Documentations/):
+  - Primer23UsersManual.pdf, 20.2   -> tree-file card formats (*ASSEMBLY dof
+    codes, joint nodes, soft stop angles, *POINT_NODE / *POINT_LOCATION)
+  - Primer23UsersManual.pdf, 20.4.1 -> *POSITION card format (centroid + 3x3
+    direction cosines per assembly)
+  - Primer23UsersManual.pdf, 20.5   -> the .daf dummy angles file
+  - LS-DYNA_Manual_Vol_I_R16.pdf    -> *CONSTRAINED_JOINT_STIFFNESS_GENERALIZED
+    (the "true" stop angles and the CIDA/CIDB local systems)
+
+
+================================================================================
+0. CURRENT STATUS  (last updated 2026-09-04)
+================================================================================
+Phases 1-4 are implemented and tested (tests/test_positioning_{tree,kinematics,
+solve,blend}.py, 66 tests); phase 5's script and documentation are in. What is
+left is the PRIMER interchange of section 8 and the convention pinning of
+section 10.
+
+Implemented:
+  - tree.py: AssemblyTree -- parents/children/roots/topological order, cycles
+    refused, second parents recorded as mechanism links, and node ownership per
+    assembly (parts + set_parts + set_nodes) with the deeper-wins rule for a
+    node two assemblies claim. skips() reports what it could not account for.
+  - kinematics.py: Joint (all five dof cases: digit permutations, PIN, HINGE/
+    LINE, node_b-without-jstf, locked), the axes from the joint stiffness's CIDA
+    or the dummy's *AXES / *H_POINT cosines, limits from the soft angles then
+    the GENERALIZED stop angles. Kinematics lays them out as one parameter
+    vector (+ six root dofs), forward() walks the tree and returns a Posture,
+    and it records each dof's world axis and pivot for the Jacobian.
+    influence() says which parameters reach which assembly.
+  - solve.py: TreePositioner -- targets by node id or from a posed deck, the
+    residual and the analytic Jacobian, a Kabsch pre-fit of the root, a
+    scale-aware damping term, bounds from the stop angles, and
+    PositioningReport (misses, angles, dofs at a limit, coverage, an optional
+    MeshQuality pass).
+  - apply.py: move_rigid (one vectorised overlay for the whole model),
+    blend_unowned (the dual-kriging field fitted to the assemblies' motion,
+    evaluated at the unowned nodes), spread_sample (the O(n) grid subsample that
+    keeps the dense solve affordable) and move() which orders the two correctly.
+  - scripts/positionModel.py, and the "Positioning off the PRIMER tree" section
+    of docs/guide/tools.rst.
+  - DynaParser: *CONSTRAINED_JOINT_STIFFNESS gained get(), so a reader can ask a
+    card for a field without knowing its subtype first.
+
+  - section 8.1: *POSITION is field-modelled (title + per assembly a centroid
+    and a 3x3 of direction cosines), with PrimerDummy.position(title) /
+    .reference_position to reach one. A block that does not parse stays
+    verbatim.
+
+Not yet:
+  - section 8: nothing writes a solved Posture into a *POSITION yet -- the card
+    is ready, the wiring is not -- and there is no .daf writer.
+  - section 10: the four conventions are unpinned -- no model positioned in
+    PRIMER has been compared against yet.
+  - section 5's coverage list: geometry written as coordinates rather than nodes
+    is not yet enumerated in the report.
+  - section 11 in full.
+
+================================================================================
+1. SCOPE
+================================================================================
+In scope (this plan):
+  - One target posture. The drive data is a set of (node id -> target xyz)
+    pairs, given directly or lifted from a second deck holding the same node ids
+    in the wanted posture.
+  - Reference points are arbitrary nodes the caller nominates. Each is mapped to
+    the assembly that owns it through the tree's part / set membership; a node no
+    assembly owns is an error the report names, not a silent zero.
+  - Rigid articulation of the tree + a kriging blend for everything the
+    assemblies do not carry.
+  - Writing the result back: the moved deck, a *POSITION card in the tree, and a
+    .daf angles file PRIMER can read.
+
+Explicitly NOT in scope (see section 11 for why they are cheap later):
+  - Following a d3plot / binout trajectory (a posture per state).
+  - Dynamics of any kind. No masses, no time, no contact forces — this is a
+    kinematic positioner, not a solver in the LS-DYNA sense.
+  - Mechanism loop closure. A tree whose assemblies have several parents
+    (PRIMER 17+ PIN/HINGE mechanisms) is solved on a spanning tree, with the
+    extra links reported, not enforced.
+  - Editing the tree itself (adding assemblies, re-hinging). PrimerTreeFile
+    already writes; nothing here needs to change the topology.
+
+
+================================================================================
+2. MODULE LAYOUT AND PUBLIC API
+================================================================================
+A subpackage under Tools, laid out like Tools/units/:
+
+  HBMToolbox/Tools/positioning/
+      __init__.py      public API + __all__
+      tree.py          AssemblyTree, Joint, node ownership
+      kinematics.py    frames, forward kinematics, rotation <-> cosines <-> Euler
+      solve.py         TreePositioner, PositioningReport
+      apply.py         moving the mesh: rigid core + kriging blend
+      planning.txt     this file
+
+Re-exported from HBMToolbox.Tools (as units' names are):
+    AssemblyTree, Joint, TreePositioner, PositioningReport, Posture
+
+Intended use — the constructor + run() shape the other Tools checks use, with
+the target registration explicit:
+
+    from HBMToolbox import DynaParser
+    from HBMToolbox.Tools import TreePositioner
+
+    deck   = DynaParser.read("thums.k")
+    target = DynaParser.read("posture.k")            # same node ids, posed
+
+    pos = TreePositioner(deck, dummy=1)
+    pos.add_target(10597, [ -12.0, 3.5, 940.0 ])     # one node -> one target
+    pos.targets_from_deck(target, nodes=[10597, 20589, 14963])
+    report = pos.run()                               # solve, then move the mesh
+
+    report.warn()                                    # residuals, limits, coverage
+    deck.write("posed.k")
+
+Staged, when the posture is wanted without touching the mesh:
+
+    report  = pos.solve()          # joint angles + per-assembly transforms only
+    posture = pos.posture          # a Posture: {assembly -> (R, t)}
+    pos.apply()                    # move nodes (rigid + blend) when happy
+
+Options, keyword-only on the constructor (house style):
+    dummy=1                 which *DUMMY_START frame (label, or None = the only one)
+    free_root=True          let the whole dummy translate/rotate, or pin it
+    limits="soft"           "soft" (tree soft angles, else the JSTF stop angles),
+                            "true" (JSTF only), "none"
+    blend=True              kriging the nodes no assembly carries
+    tol=1e-3               target residual to call it converged (model units)
+    max_iter=200
+    verbose=False
+
+
+================================================================================
+3. THE KINEMATIC MODEL
+================================================================================
+3.1 Topology
+    Parent -> child links come from AssemblyChild rows. Build:
+      - children[label] -> [Child], parent[label] -> [labels]
+      - roots: assemblies that are nobody's child (usually one; *H_POINT's
+        root_assembly names it when present, else the lowest numbered leads)
+      - a topological order for the forward pass
+    A label with more than one parent is a mechanism (PRIMER 17+). Keep the
+    first link as the spanning-tree parent, record the rest as
+    Skip("assembly 14 <- 9", "second parent not enforced (mechanism loop)").
+    A cycle is an error, not a skip.
+
+3.2 What an assembly carries
+    nodes(assembly) = nodes of the elements of `parts`
+                    U nodes of the elements of every part in `set_parts`
+                    U the nodes of every set in `set_nodes`
+    Built once from ModelGraph (part_sets, node_sets, part_mesh) and cached as
+    an index array per assembly.
+
+    Two edge cases, both reported rather than guessed:
+      - a node claimed by two assemblies (the usual case: the shared node at a
+        joint). Rule: the node goes to the assembly *deeper* in the tree, so the
+        child's interface follows the child; ties (same depth) go to the lower
+        label and are reported.
+      - a node claimed by none. It is not carried rigidly; it is exactly the
+        input to the blend (section 6). Counted, not listed one by one.
+
+3.3 Frames
+    Each assembly gets a frame the way PRIMER does, so a *POSITION written here
+    means the same thing there:
+      - origin: the "notional centroid" — PRIMER calls it both the average nodal
+        coordinate and the average of the bounding box in different places
+        (20.4.1 vs 20.4.4). Implement the bounding-box centre, keep the other
+        behind a flag, and pin it by round-trip (section 10).
+      - orientation: identity at rest, i.e. the model as read is the reference
+        position. The dummy's own axes come from *AXES (a *DEFINE_COORDINATE id,
+        resolved through CoordinateSystem) or the *H_POINT cosines; global axes
+        when neither is given.
+
+3.4 Joints
+    One Joint per parent->child link, from the AssemblyChild row:
+
+      pivot   node_a's coordinates (a node of the PARENT), or the dummy H-point
+              when node_a is absent (the manual's fallback).
+      kind    dofs > 0   -> rotation about the local axes named by the digits of
+                            the code (1/2/3 = local X/Y/Z = Phi/Theta/Psi), in
+                            any order, up to three angles.
+              dofs = -1  -> PIN: rotation about node_a, all three axes.
+              dofs = -2/-3 -> HINGE/LINE: one rotation about the axis
+                            node_a -> node_b.
+              dofs absent/0 -> locked (the manual: "if omitted no rotation about
+                            any axes will be permitted").
+              node_b without a jstf -> the axis is the vector node_a - node_b,
+                            whatever the code says (manual, <node_nb>).
+      axes    from the joint stiffness's CIDA when jstf is given (that is what
+              phi/theta/psi mean on a GENERALIZED card), else the dummy axes.
+      limits  soft angles on the child row when present (they are exactly "for
+              use during positioning"); else the GENERALIZED stop angles
+              nsaph/psaph, nsat/psat, nsaps/psaps of the jstf; else +/-180.
+              Angles are degrees in both places.
+    An assembly with locked=1 contributes no free angle, and its presence pins
+    the dummy: the root six move every assembly, so free_root=True cannot be
+    honoured alongside a body that may not move. (Implemented late -- the flag
+    was written and read for a while before anything acted on it.)
+
+3.5 Forward kinematics
+    Parameter vector q = [root 6 dof (optional)] + [one angle per free joint dof].
+    Walk the topological order; each assembly's world transform is its parent's
+    composed with the joint rotation taken about the joint's *current* pivot
+    (i.e. the pivot after the parent chain has moved). A joint with several
+    angles applies them in a fixed X->Y->Z order — fixed because the stop angles
+    and the .daf are per-axis, so an order-free axis-angle would have nothing to
+    clamp; the order is a convention to pin against PRIMER (section 10).
+
+    Output: Posture — {assembly label -> (R, t)} plus the root transform, and the
+    per-assembly centroid/cosines the *POSITION card wants.
+
+
+================================================================================
+4. THE SOLVE
+================================================================================
+Residual: for each reference node p (at rest position p0, owned by assembly a)
+    r = (R_a(q) @ (p0 - c_a) + c_a + t_a(q)) - p_target
+stacked into one 3N vector, times a per-target weight.
+
+Jacobian, analytic — this is the standard IK column and it is cheap:
+    for a revolute dof with current world axis u and current world pivot c,
+        d p / d theta = u x (p - c)      for every target below that joint
+    zero for a target above it. Root translation columns are the identity, root
+    rotation columns are u x (p - c_root).
+Building it costs one pass over the tree per iteration; no finite differences.
+
+Solver: scipy.optimize.least_squares, method="trf" (it takes bounds directly,
+which is how the stop angles get enforced), with the analytic jac. scipy is
+already the [tools] extra and is imported lazily elsewhere (filters.py) — do the
+same here so importing Tools stays numpy-only.
+
+Two terms beyond the targets, both small and both there to make an
+under-determined problem well-posed (an HBM tree has far more free angles than
+three targets constrain):
+    - damping: lambda * (q - q_rest), so the solve prefers the smallest
+      articulation that meets the targets;
+    - optional per-joint weights, so "move the arm, not the spine" is expressible.
+
+Staging, because a cold start on a whole body is a bad initial guess:
+    1. If the root is free and >= 3 targets exist, fit the root by Kabsch/Umeyama
+       (rotation + translation, no scale) over all targets first.
+    2. Then the full solve from there.
+
+Convergence: max target residual < tol, or max_iter. Both go in the report,
+along with every joint sitting on a bound (a bound that binds is the usual
+reason a target cannot be met, and the caller should be told, not left to read
+it out of the residual).
+
+
+================================================================================
+5. MOVING THE MESH — RIGID CORE
+================================================================================
+For each assembly: take its cached node index array, its rest coordinates from
+geometry.coordinates_of(), apply (R, t) about the assembly centroid, write back
+with geometry.overlay(ids, xyz). Vectorised per assembly; no per-node Python.
+
+Nothing else in the deck is touched, and that is a coverage problem worth being
+explicit about, because PRIMER warns about the same thing (20.2.1 "Modelling
+rules"): geometry that is written as *coordinates* rather than as nodes does not
+follow. *DEFINE_COORDINATE_SYSTEM (the explicit variant), *DEFINE_BOX,
+*DEFINE_VECTOR, *RIGIDWALL_PLANAR points, *PART_INERTIA CG/inertia,
+*INITIAL_VELOCITY_GENERATION centres, ...
+
+    A candidate list can be generated rather than hand-written: the units
+    catalog already knows the dimension of every modelled field, so the fields
+    with a LENGTH dimension that are not node coordinates are the ones that
+    might carry geometry (catalog.dimensional_fields / dimension_of). It is a
+    triage list, not an answer — a shell thickness is a length too — but it
+    turns "did we think of everything?" into a list somebody can walk once.
+
+Phase 2 reports these as Skip("*DEFINE_COORDINATE_SYSTEM 7", "explicit geometry
+not carried by the positioner"). Actually transforming them is a later phase and
+belongs with model/ids.py's registry, which already knows which field is what.
+
+
+================================================================================
+6. MOVING THE MESH — THE BLEND
+================================================================================
+The rigid pass tears the model at every joint: flesh spanning the hip is half on
+the pelvis assembly and half on the femur, and parts in no assembly do not move
+at all. The fix is the morpher that is already here.
+
+    control points: for each assembly, a sample of the nodes it carries, with
+        initial = rest coordinates, current = rigidly moved coordinates.
+    field:          KrigingInterpolator(deck).setControlPoints(cp).field()
+    application:    field.morph(deck, node_ids=<the nodes no assembly carries>)
+
+So the assemblies are moved rigidly (exactly, by section 5) and only the
+in-between nodes are interpolated — the field reproduces the rigid motion near
+each body because its control points are that motion.
+
+Two practical points, both already solved in kriging.py:
+    - size. A dense kriging solve is cubic in the control-point count and warns
+      past ~10 000. Sample per assembly and run decimateControlPoints(tol) so the
+      set is a few thousand at most; decimation_residual says what that cost.
+    - quality. KrigingField.volume_ratio predicts where the field will invert
+      before the morph is applied at all — det(F) <= 0 at a node is an element
+      that is about to turn inside out. Note the interpolator's own
+      checkQuality() hook runs inside KrigingInterpolator.morph() over the parts
+      added to it; the blend here applies the field directly, so run MeshQuality
+      over the blended parts afterwards (or morph through the interpolator with
+      node_ids). Both answers belong in the report.
+
+Optional and off by default: enforceContacts() to keep the morph out of
+penetration, and a PenetrationChecker pass after. Positioning an HBM into a seat
+is exactly where that matters, but it costs a re-solve per substep.
+
+
+================================================================================
+7. REPORTING
+================================================================================
+PositioningReport(CheckReport) — findings and coverage kept apart, as the other
+checks do:
+
+    converged      bool, and the iteration count
+    residuals      per reference node: the miss, in model units
+    worst(n)       the n biggest misses
+    angles         per joint: the solved angles, in degrees
+    at_limit       joints sitting on a stop angle (with which bound)
+    ok             every residual within tol. NOT "no limit binding": a joint may
+                   rest against a stop angle with every target met, and that is a
+                   good posture -- when a limit is why a target was missed, the
+                   residual already says so. at_limit is reported beside it.
+    complete       (from CheckReport) nothing was skipped
+    skipped        mechanism links not enforced; nodes in no assembly (count);
+                   nodes claimed by two assemblies; explicit geometry not
+                   carried (section 5); joints whose dof code or coordinate
+                   system could not be resolved
+    summary()      one line stating both answers, as Tools.report requires
+    warn()         log it, in the shape MeshQuality.warn() has
+
+"ok and complete" is the only combination that means the model is where it was
+asked to be — the same rule the checks already keep.
+
+
+================================================================================
+8. INTERCHANGE WITH PRIMER
+================================================================================
+8.1 *POSITION, field-modelled  (DONE)
+    PositionKeyword used to keep its body verbatim, which is right for a card
+    nothing reads. A solved posture wants to be written into one. The format
+    (20.4.1) is fixed and simple:
+
+        *POSITION
+        <title>                                   A80
+        <assembly id>                             I10
+        <Cx> <Cy> <Cz>                            3E20.0   notional centroid
+        <Xx> <Xy> <Xz>                            3D20.0   direction cosines
+        <Yx> <Yy> <Yz>                            3D20.0
+        <Zx> <Zy> <Zz>                            3D20.0
+        ... repeated per assembly
+
+    Model it as {assembly label -> (centroid, 3x3)} while keeping the verbatim
+    path for anything that does not parse, so an unusual file still round-trips.
+    Note PRIMER's own rule: the first stored position is the "reference"
+    position and represents the model as it currently stands; positions are
+    stored *relative* to it. Write a new position, never touch the reference.
+
+8.2 The .daf angles file  (20.5)
+    Free-format ASCII: comments, then the H-point (label 0) + xyz, then the
+    whole-dummy angles (label -1) + three Euler angles, then one line per
+    assembly: label + three angles, degrees, +/-180. PRIMER reads it back, and
+    an assembly missing from the file keeps its current angle.
+    This is the cheapest way to hand a solved posture to PRIMER, and it is a
+    writer over data the solve already has. The one thing it needs is the Euler
+    convention pinned (section 10) — which is why *POSITION (cosines, no
+    convention to get wrong) is the primary output and the .daf the convenience.
+
+
+================================================================================
+9. PHASES
+================================================================================
+Each phase ends with tests in tests/test_positioning.py and leaves the tree
+untouched on disk unless asked.
+
+Phase 1 — topology and ownership.               (tree.py)
+    AssemblyTree: parents/children/roots/order, cycle detection, mechanism links
+    reported. Node ownership per assembly with the depth rule and both edge
+    cases. No motion at all.
+    Tests: a hand-written three-assembly tree (the shape tests/test_primer_treefile.py
+    already uses) -> the right parent/child map, the right node sets, a second
+    parent reported, a cycle raising.
+
+Phase 2 — forward kinematics.                   (kinematics.py, apply.py)
+    Joint construction from the dof codes (all five cases of 3.4), frames,
+    composition, rigid application to the mesh. *POSITION field-modelled (8.1)
+    and written from a Posture; .daf writer (8.2).
+    Tests: rotate a known joint by a known angle -> the child's nodes land where
+    closed-form says, the parent's do not move; a two-level chain composes; a
+    *POSITION round-trips byte-identically; the .daf reads back to the same
+    angles.
+
+Phase 3 — the inverse solve.                    (solve.py)
+    Targets, residual, analytic Jacobian, bounds from soft/true stop angles,
+    damping, Kabsch root pre-fit, PositioningReport.
+    Tests: take a posture produced by phase 2 with known angles, feed a handful
+    of its node positions back as targets, recover the angles (and the root
+    transform) to tolerance; a target outside a joint's stop angle reports the
+    limit instead of sailing past it; an unreachable target reports a residual
+    and converged=False rather than raising; a target node in no assembly is an
+    error naming the node.
+
+Phase 4 — the blend and the QA gate.            (apply.py)
+    Control points from assembly motion, decimation, KrigingField.morph over the
+    unowned nodes, optional checkQuality / enforceContacts, the coverage entries
+    of section 5.
+    Tests: a two-assembly model with a strip of unowned elements between them
+    stays connected after a rotation (no node left behind, no element inverted);
+    the nodes an assembly owns land exactly where the rigid pass put them
+    (the field is not allowed to smear the rigid bodies).
+
+Phase 5 — script and documentation.
+    scripts/positionModel.py, in the shape of interpolateByKriging.py:
+        positionModel.py -m model.k -t posture.k -n 10597,20589 -o posed.k
+        positionModel.py -m model.k -r 10597,-12.0,3.5,940.0 --no-blend --daf out.daf
+    Flags: --dummy, --free-root/--lock-root, --limits soft|true|none, --tol,
+    --blend/--no-blend, --check-quality, --position "title" (write a *POSITION),
+    --daf FILE, -v. Non-zero exit when the report is not ok, so it gates.
+    Docs: a "Positioning" section in docs/guide/tools.rst (what the tree gives
+    us, what the solve does, what it cannot follow), the automodule in
+    docs/api/tools.rst, the script in docs/guide/scripts.rst, and references.rst
+    entries for Kabsch/Umeyama and the IK Jacobian.
+
+
+================================================================================
+9a. PERFORMANCE: WHAT IT COSTS, AND WHAT WOULD AND WOULD NOT HELP
+================================================================================
+Measured with benchmarks/positioning_profile.py -- 20 assemblies, 293 340 nodes,
+63 dofs, 8 targets, on a 20-core machine. Milliseconds, before -> after the work
+described below:
+
+    tree topology          0.4 ->    0.4     (never mattered)
+    node ownership       278   ->  148
+    joints / kinematics   92   ->    6
+    solve               3733   ->  849
+    rigid move           134   ->   65
+    blend (50k nodes)   2900   -> 2320       (unchanged; see below)
+    ------------------------------------------------------------
+    total, no blend     4236   -> 1079       3.9x
+
+What was actually slow, in the order it mattered:
+
+  1. NODE OWNERSHIP asked ModelGraph.part_mesh once per assembly, so it walked the
+     whole element table once per assembly and built a Python set of node ids from
+     a generator of Python ints. Now ModelGraph.part_node_pairs answers for every
+     part in one vectorised pass and the winner per node comes out of one lexsort.
+     The old form was O(assemblies x elements); this is O(elements + pairs log
+     pairs), which is what makes it safe on a real body.
+     The trap on the way: with the per-element pairs no longer deduplicated by a
+     set, "this node has more than one row" stopped meaning "two assemblies claim
+     it" -- a node has one row per element that uses it. The conflict scan ran its
+     Python body 240 000 times instead of a handful. Distinct *labels* per node is
+     the test, and it is a bincount, not a loop.
+
+  2. COORDINATE LOOKUPS. Geometry.coordinates_of rebuilds and sorts the deck's
+     whole node table on every call, so asking per pivot node (Kinematics) or per
+     assembly (move_rigid, move) paid that once per hinge and once per body. Both
+     now ask once: the hinges are known up front, and AssemblyTree.ownership()
+     hands back (ids, owners) so the mesh is read and written in one pass.
+
+  3. THE JACOBIAN called numpy.cross once per (target, parameter) pair -- 38 000
+     calls per solve, where cross's own argument handling (moveaxis,
+     normalize_axis_tuple) cost more than the nine multiplies. Now the pairs are
+     flat index arrays, the cross product is written out, and the assembly is one
+     gather + three scatters per call.
+
+  4. THE TRUST-REGION STEP. scipy's default tr_solver="exact" factorises the
+     87x63 Jacobian with an SVD, and a threaded LAPACK takes 8.7 ms over it --
+     against 0.42 ms on one thread. It is not arithmetic, it is thread startup for
+     a matrix far too small to thread. tr_solver="lsmr" solves the step
+     iteratively, touches no LAPACK, and halves the solve at equal accuracy.
+     (With one free parameter scipy's lsmr path indexes a 1x1 matrix at [0,1] and
+     raises, so a single-dof tree falls back to "exact", where the factorisation
+     is free anyway.)
+
+  5. rotation_matrix() re-normalises its axis and builds a 3x3 from a nested list:
+     4.8 us, sixty times per forward pass. An in-place Rodrigues for the already-
+     unit axes is 1.9 us, and took the forward pass from 0.73 to 0.56 ms.
+
+WOULD RUST HELP?  Not where it is being asked to.
+
+  - The solve's *numerics* are a 87x63 least squares over 63 unknowns. The
+    arithmetic is microseconds; everything measured above is dispatch overhead in
+    generic library code, and the fix for that is fewer, larger calls -- which is
+    what the work above did. A Rust port of the linear algebra would replace a
+    LAPACK call that already runs in 0.4 ms.
+  - The one place Rust would genuinely win is the FORWARD PASS and the Jacobian
+    assembly: 0.56 ms and 0.08 ms of small-matrix work per iteration, ~400
+    iterations per solve, i.e. ~0.25 s of the 0.85 s. In Rust that is a few
+    microseconds a pass. It is worth ~3x on the solve and nothing on anything
+    else -- so it is not worth it for one posture, and it is worth revisiting if
+    section 11's trajectory lands, where the same solve runs once per state.
+  - THE BLEND is the real cost at scale and Rust would not touch it: it is a dense
+    kriging system, already BLAS. Its cost is superlinear in the control count
+    (500 -> 0.55 s, 2000 -> 0.82 s, 4000 -> 2.5 s, 8000 -> 5.6 s here) and it buys
+    real accuracy (halving the deviation from 50 to 200 points per assembly), so
+    `sample` and `decimate` are a genuine trade the caller has to make, not waste
+    to optimise away. The algorithmic lever, if it is ever needed, is a compactly
+    supported kernel (Wendland C2 -- already cited in references.rst), which makes
+    the system sparse and the solve near-linear. That belongs in Tools.kriging,
+    for every one of its callers, not here.
+  - Where a Rust *backend* already exists it is doing the right job: reading and
+    writing the deck. On a real HBM that dwarfs the whole positioning run.
+
+================================================================================
+10. CONVENTIONS TO PIN AGAINST PRIMER
+================================================================================
+Four things are conventions, not physics. Each is cheap to pin with one real
+model and expensive to guess wrong, so phase 2 ends by checking them against a
+deck positioned in PRIMER: position it there, export, and compare with
+    compareModels.py OLD.k NEW.k --only mesh --tol 1e-4
+
+    1. The notional centroid: bounding-box centre or mean nodal coordinate
+       (3.3). Only matters for *POSITION interchange.
+    2. The Euler order and sign of the per-assembly angles in the .daf and of a
+       multi-dof joint's X/Y/Z rotations (3.5).
+    3. Which frame the dof digits 1/2/3 name when no joint stiffness is given —
+       the dummy axes from *AXES / *H_POINT, or global.
+    4. Whether the shared node at a joint follows parent or child (3.2). The
+       depth rule is a choice; PRIMER's behaviour decides it.
+
+Until it is pinned, the solver is still correct against its *own* forward
+kinematics — phase 3's round-trip tests do not depend on any of the four — so
+the work is not blocked by it. It is interchange that is.
+
+
+================================================================================
+11. LATER
+================================================================================
+Cheap once the above exists, in rough order of usefulness:
+
+  - A trajectory. The drive data is already an abstraction ("targets at one
+    instant"); reading it from D3plot states or a Binout nodout branch and
+    solving state after state, warm-starting from the previous q, gives a
+    posture per frame — and the animation exporters (export2USD, a viewer's time
+    bar) already know what to do with a sequence.
+  - A prescribed transform: skip the solve entirely and drive one assembly's
+    frame directly. Falls out of Posture.
+  - Mechanism loop closure: extra parent links as additional residual rows
+    (the joint node must coincide from both chains) rather than reported skips.
+  - Carrying the non-nodal geometry of section 5 rather than reporting it,
+    through model/ids.py's registry.
+  - Positioning against a contact surface: the seat, the belt. enforceContacts
+    already does the equivalent for the morph.
+  - a viewer: the tree as a pickable hierarchy, drag a reference point, watch it
+    solve. The viewer already has the model, the picking and the job runner.

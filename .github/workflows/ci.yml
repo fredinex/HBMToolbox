@@ -1,0 +1,122 @@
+# The whole suite, the lint and the docs build, on every push to main and every
+# pull request against it, and by hand (Actions -> CI -> Run workflow). The
+# pre-commit hook lints the staged files and the tests are run locally before a
+# push (CLAUDE.md, "Commands"); this is the gate behind them, over the whole
+# tree, that --no-verify cannot skip.
+#
+# Every job has a timeout-minutes of a few times its normal length.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Every job names its image rather than ubuntu-latest: the GL tests lean on the
+# image's Mesa/EGL, and ubuntu-latest moves to Ubuntu 26 from 2026-10-19. Move
+# to the next image on purpose, with a green run on it, not when GitHub does.
+jobs:
+  test:
+    name: tests, lint, docs (py${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    # Normally 4 minutes; a cold cargo cache compiles the crate from scratch.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The declared floor (requires-python = ">=3.11", pyo3 abi3-py311). The
+        # version developed against (3.14) is the one the local runs use.
+        python: ["3.11"]
+    steps:
+      # The actions are pinned to the majors that declare `using: node24`. The
+      # ones written first (checkout@v4, setup-python@v5, cache@v4) still ran,
+      # but on Node 20, which the runners force onto 24 and annotate every job
+      # about -- a deprecation that becomes a failure rather than a warning.
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # Compiling the crate from scratch every run is the slowest step by far.
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            HBMToolbox/DynaParser/_rust/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('HBMToolbox/DynaParser/_rust/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Toolchain versions
+        # Printed rather than assumed: if the runner image ever drops Rust, the
+        # build failure below should be readable without guessing why.
+        run: |
+          cargo --version
+          python --version
+
+      - name: System libraries for GL
+        # The GL tests of a default run make
+        # offscreen EGL contexts, and a bare runner has no libEGL. The libxcb
+        # packages were an earlier Qt window's; they stay until a green run
+        # without them says they can go.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0
+
+      - name: Install
+        # maturin is the build backend, so this is the documented dev install:
+        # it compiles the crate and exposes it as HBMToolbox.DynaParser
+        # ._dynaparser_rs. The gl extra (PyOpenGL) is here because the GL tests
+        # of a default run draw. The mcp extra is here for
+        # tests/test_mcp_server.py, which skips itself without the SDK -- and a
+        # skip reads as green, so the MCP server was never tested here before
+        # 2026-09-30. The validation extra (dtwalign) for the DTW score; the
+        # tests run the score both with it and without (dtwalign blocked).
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[tools,gl,dev,mcp,validation,docs]"
+
+      - name: The Rust backend must actually be there
+        # The whole point of this step. `backend="rust"` degrades to Python when
+        # the extension is missing, and test_backend_conformance.py skips itself
+        # outright -- so a failed compile would leave a green run that never
+        # exercised the reader the library uses by default. Fail loudly instead.
+        run: |
+          python - <<'PY'
+          from HBMToolbox import DynaParser
+          assert DynaParser.rust_available(), (
+              "the Rust extension did not build: the conformance suite would "
+              "have skipped itself and this run would have been green anyway")
+          print("rust backend present")
+          PY
+
+      - name: ruff (whole tree)
+        # The hook only ever sees the staged files, which is where it lets real
+        # findings through.
+        run: ruff check .
+
+      - name: pytest
+        if: success() || failure()
+        run: python -m pytest
+
+      - name: sphinx-build (warnings are errors)
+        # -W --keep-going, exactly as ./build.sh --doc runs it: a dead reference
+        # in a docstring is a broken page. Run after a failed test too.
+        if: success() || failure()
+        run: python -m sphinx -b html -W --keep-going docs docs/_build/html

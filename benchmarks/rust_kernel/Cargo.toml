@@ -1,0 +1,16 @@
+[package]
+name = "rust_kernel"
+version = "0.1.0"
+edition = "2021"
+description = "Max-principal-strain kernel for benchmarking against the numpy version."
+
+[lib]
+crate-type = ["cdylib"]
+
+# No external crates: builds offline; threading uses std::thread::scope.
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

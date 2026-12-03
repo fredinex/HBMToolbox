@@ -1,0 +1,6 @@
+*KEYWORD
+*DAMPING_PART_STIFFNESS
+         3      0.05
+*DAMPING_PART_STIFFNESS_SET
+        10       0.1
+*END

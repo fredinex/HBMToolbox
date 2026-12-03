@@ -1,0 +1,96 @@
+HBMToolbox - third-party library licenses
+Project license: MIT (full text in LICENSE)
+Last reviewed: 2026-10-01
+
+Python dependencies
+-------------------
+Module             License                       Category
+------             -------                       --------
+numpy              BSD-3-Clause                  core runtime
+pandas             BSD-3-Clause                  optional [tools]
+h5py               BSD-3-Clause                  optional [tools]
+scipy              BSD-3-Clause                  optional [tools]
+matplotlib         PSF-style                     optional [tools]
+numexpr            MIT                           optional [tools]
+usd-core           TOST-1.0 (modified Apache-2)  optional [tools]
+PyOpenGL           BSD-3-Clause                  optional [gl]
+pytest             MIT                           dev
+build              MIT                           dev
+ruff               MIT                           dev
+sphinx             BSD-2-Clause                  docs
+furo               MIT                           docs; Sphinx report export (falls back to alabaster)
+sphinx-autobuild   MIT                           docs
+maturin            MIT OR Apache-2.0             build backend
+
+Optional, detected at runtime (imported inside try/except, not in any extra)
+-----------------------------------------------------------------------------
+Module              License                      Used by
+------              -------                      -------
+cycler              BSD-3-Clause                 injury plots (matplotlib's own dependency)
+
+Blender's bpy module (GPL-2.0-or-later) is imported only by
+scripts/import_to_blender.py, which runs inside Blender itself. It is not a
+dependency: nothing installs it, and the script is a separate program passed to
+Blender, not part of the library or the wheel.
+
+Rust dependencies (compiled into the wheel via HBMToolbox/DynaParser/_rust)
+---------------------------------------------------------------------------
+The Rust parser backend links pyo3 and rust-numpy (the `numpy` crate) and their
+dependency chains (versions per Cargo.lock). Every crate below is permissive:
+most are dual-licensed MIT OR Apache-2.0 (used under the MIT option), rust-numpy
+is BSD-2-Clause.
+
+Crate                   License
+-----                   -------
+pyo3                    MIT OR Apache-2.0
+pyo3-build-config       MIT OR Apache-2.0
+pyo3-ffi                MIT OR Apache-2.0
+pyo3-macros             MIT OR Apache-2.0
+pyo3-macros-backend     MIT OR Apache-2.0
+numpy (rust-numpy)      BSD-2-Clause
+ndarray                 MIT OR Apache-2.0
+matrixmultiply          MIT OR Apache-2.0
+num-complex             MIT OR Apache-2.0
+num-integer             MIT OR Apache-2.0
+num-traits              MIT OR Apache-2.0
+rawpointer              MIT OR Apache-2.0
+rustc-hash              MIT OR Apache-2.0
+autocfg                 MIT OR Apache-2.0
+heck                    MIT OR Apache-2.0
+indoc                   MIT OR Apache-2.0
+libc                    MIT OR Apache-2.0
+memoffset               MIT OR Apache-2.0
+once_cell               MIT OR Apache-2.0
+portable-atomic         MIT OR Apache-2.0
+portable-atomic-util    MIT OR Apache-2.0
+proc-macro2             MIT OR Apache-2.0
+quote                   MIT OR Apache-2.0
+rustversion             MIT OR Apache-2.0
+syn                     MIT OR Apache-2.0
+target-lexicon          Apache-2.0 WITH LLVM-exception
+unicode-ident           (MIT OR Apache-2.0) AND Unicode-3.0
+unindent                MIT OR Apache-2.0
+
+No third-party source is vendored
+----------------------------------
+No file in this repository contains third-party source code. A local copy of
+lasso-python's d3plot reader was consulted while HBMToolbox/Tools/d3plot.py was
+written; it was never a dependency, never in the wheel or sdist, and was purged
+from git history on 2026-08-13. It now exists only as an untracked, gitignored
+file on the development machine (vendor/, see its README), which carries no
+redistribution obligation.
+
+HBMToolbox/Tools/d3plot.py is an INDEPENDENT reimplementation, not a derivative:
+measured against upstream lasso 2.0.4 (dyna/d3plot.py + d3plot_header.py +
+array_type.py) it shares 8 of its 534 substantive lines (1.5%) and has no run of
+three consecutive lines in common; all 8 are one-line dataclass declarations of
+LS-DYNA header flags whose names come from the format manual. No lasso code,
+symbol or import appears anywhere in HBMToolbox/ or scripts/.
+
+The core runtime and all compiled (Rust) dependencies are permissive (MIT / BSD /
+PSF-style / Apache-2.0 / Unicode-3.0) and fully compatible with the project's MIT
+license.
+
+There is no copyleft runtime dependency: nothing in the repository imports Qt
+(tests/test_no_pyside.py) or VTK (tests/test_no_vtk.py). No GPL-only or AGPL
+runtime dependency is present.

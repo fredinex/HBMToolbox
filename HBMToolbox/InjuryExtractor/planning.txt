@@ -1,0 +1,415 @@
+================================================================================
+pyHBMToolbox — InjuryExtractor: Implementation Plan
+================================================================================
+
+Goal
+----
+Turn LS-DYNA results into the brain-injury metrics used in Human-Body-Model
+(HBM) crash assessment. Read time histories from a ``binout`` (and, for CSDM, a
+DynaParser deck) and compute:
+  - HIC  (Head Injury Criterion)  -- from head-CG resultant acceleration.
+  - BrIC (Brain Injury Criterion) -- from head angular-velocity peaks.
+  - CSDM (Cumulative Strain Damage Measure) -- brain-volume fraction whose peak
+         maximum-principal strain ever exceeds a threshold.
+
+This module is ONE MODULE of the HBMToolbox package (sibling to DynaParser and
+Tools). It reuses HBMToolbox.Tools.Binout for results and the DynaParser deck
+geometry for element volumes. Import as
+``from HBMToolbox.InjuryExtractor import InjuryExtractor`` (or the pure
+functions ``hic`` / ``bric`` / ``csdm`` ...).
+
+
+================================================================================
+0. CURRENT STATUS  (last updated 2026-06-17)
+================================================================================
+Implemented (working, tested -- see tests/test_injury.py):
+  - criteria.py: pure numpy functions, no binout/deck knowledge --
+      resultant(ax, ay, az), hic(time, accel, window, g, time_unit) -> HicResult,
+      bric(wx, wy, wz, critical) -> float, principal_max_strain(eps) (closed-form
+      largest eigenvalue of the symmetric strain tensor, vectorised -- no
+      eigvalsh), csdm(strain1, volumes, threshold), csdm_history(...) (running
+      damaged volume + fraction per state). HicResult dataclass (value, t1, t2).
+      BRIC_CRITICAL = Takhounts 2013 50th-pct, in rad/ms (rad/s x1e-3).
+  - extractor.py: InjuryExtractor(binout, deck=None) -- the Binout-driven class.
+      hic/bric read a head node's nodout channels; csdm/brain_volume read elout
+      strains for a set of parts (or explicit element ids) and per-element
+      volumes from deck.geometry. plot_hic/plot_bric/plot_csdm mirror them.
+      Channel-name constants: NODOUT_ACCEL, NODOUT_RVEL, ELOUT_STRAIN.
+      Logs progress via logging.
+  - filters.py: cfc_filter(time, signal, cfc) -- SAE J211 phaseless 4-pole
+      Butterworth. scipy is a lazy import here only; CFC filtering is opt-in.
+  - plots.py: plot_hic (accel in g + maximising window shaded), plot_bric
+      (three angular-velocity components), plot_csdm (damaged volume + CSDM
+      fraction on twin axes). matplotlib is lazy ([tools] extra).
+  - Public API surface in __init__.py (__all__).
+  - Scripts: scripts/extractInjuries.py (from a real binout; grouped args +
+      --metric selection so any subset of HIC/BrIC/CSDM can be computed;
+      --plot/--plot-file/-v). A second script, injury_example.py (a synthetic
+      demo needing no binout/deck), was planned and has since been dropped.
+
+Defaults everywhere assume the kg-mm-ms consistent unit system (LS-DYNA HBM
+standard): time in ms, acceleration in mm/ms^2 (g = 9.81e-3), angular velocity
+in rad/ms. Other unit systems are supported by passing g / time_unit / critical.
+
+Implemented (after the above; design in section 8):
+  - Forman rib-fracture criterion with the Larsson age-dependent strain risk
+    function. criteria.py: larsson_rib_risk (log-normal CDF, LARSSON_COEFFS),
+    mps_reduce (none/MPS95/MPS98), poisson_binomial_pmf, endpoint_probabilities,
+    rib_fracture -> RibFractureResult. extractor.py: InjuryExtractor.rib_fracture
+    (one *SET per rib via deck.graph, shell MID-PLANE strain, mps filter, count
+    endpoints). CLI: --metric ribfx (--rib-set/--age/--mps-filter/--nfr). Tested.
+    Shell strain channels CONFIRMED: lower_eps_* / upper_eps_* are the two outer
+    integration points; LS-DYNA writes no mid surface, so the mid-plane
+    (membrane) strain -- the default strain_plane='mid' -- is their mean
+    (ELOUT_SHELL_STRAIN now holds only lower/upper; strain_vars still overrides).
+
+Implemented (result/param objects + single-pass orchestration):
+  - Symmetric result objects: every metric returns a dataclass carrying the
+    value + provenance + the arrays needed to plot -- HicResult (now also
+    time/accel/g), BricResult, CsdmResult, RibFractureResult.
+  - specs.py: HicSpec / BricSpec / CsdmSpec / RibfxSpec request objects.
+  - InjuryExtractor.run(specs) -> Report: one extraction pass; HIC+BrIC on the
+    same node share a single nodout read (_head_raw); CSDM / ribfx read their
+    disjoint elout branches once. Report bundles the results (.hic/.bric/.csdm/
+    .ribfx + .results) and .plot()s them straight from the stored curves (no
+    re-reading). The old per-call _csdm_cache / _volume_cache were retired in
+    favour of this. The CLI now builds specs and drives run() + Report.plot().
+
+Remaining / deferred (not blocking):
+  - More criteria as needed (e.g. HIC from a non-CG node policy, CSDM with a
+    cutoff fraction = CSDM-15/-25 reporting, MPS95 / DAMAGE, RMDM, principal
+    strain rate). Each new metric: a pure function in criteria.py + an
+    InjuryExtractor method + (optionally) a plot + a CLI --metric value.
+  - elout strain channel names vary by LS-DYNA version / STRFLG; currently
+    overridable via the strain_vars argument. A small auto-detection helper
+    (probe the branch's available channels) would remove the manual override.
+  - Unit-system presets (a named "kg-mm-ms" / "ton-mm-s" / "SI" bundle) instead
+    of passing g + time_unit separately.
+  - Tshell / non-solid brain meshes: csdm already accepts branch=("elout",
+    "tshell"); volumes still come from solid_volumes -> needs a shell/tshell
+    volume path in DynaParser geometry for those meshes.
+
+
+================================================================================
+1. KEY DESIGN DECISIONS
+================================================================================
+- Two layers, cleanly split:
+    (a) PURE FUNCTIONS (criteria.py) on plain numpy arrays -- no I/O, easy to
+        unit-test, reusable directly (the synthetic example uses only these).
+    (b) BINOUT-DRIVEN CLASS (extractor.py) -- pulls the right channels for a
+        node / set of parts and defers the maths to the pure functions.
+  New metrics are added at BOTH layers (function first, then a method).
+- Optional dependencies are LAZY and isolated: scipy only in filters.py (CFC
+  filter, opt-in), matplotlib only in plots.py. The core path needs only numpy,
+  so importing the module never pulls the [tools] extra.
+- Unit-system-agnostic by parameterisation, kg-mm-ms by default: every entry
+  point takes g / time_unit / critical so non-default unit systems work without
+  code changes; the defaults match the HBM standard so the common case is bare.
+- CSDM element selection: a SET OF PARTS (expanded via the deck geometry) OR an
+  explicit element-id list -- exactly one. Strains come from a configurable
+  binout branch (default ("elout","solid")); volumes from the deck.
+- A deck is REQUIRED ONLY for CSDM (it supplies element membership + volumes);
+  HIC/BrIC need only the binout. The class accepts deck=None and errors clearly
+  if a CSDM method is called without one.
+- Performance: principal_max_strain uses a closed-form largest-eigenvalue
+  (Cardano/Smith) vectorised over (n_states, n_elem) instead of building
+  (...,3,3) tensors + eigvalsh -- CSDM only needs the max principal strain, and
+  brain meshes are large.
+
+
+================================================================================
+2. MODULE LAYOUT
+================================================================================
+  HBMToolbox/InjuryExtractor/
+    __init__.py        # public API surface (__all__): InjuryExtractor + pure
+                       #   functions + plot helpers + constants
+    criteria.py        # pure numpy criteria (layer a) + HicResult, BRIC_CRITICAL
+    extractor.py       # InjuryExtractor class (layer b) + channel-name constants
+    filters.py         # SAE J211 cfc_filter (lazy scipy, opt-in)
+    plots.py           # plot_hic / plot_bric / plot_csdm (lazy matplotlib)
+    planning.txt       # this file
+
+  scripts/
+    extractInjuries.py  # real binout -> metrics; grouped args + --metric subset
+
+  tests/
+    test_injury.py     # unit tests for the pure functions + the extractor
+
+
+================================================================================
+3. CRITERIA DEFINITIONS (the maths in criteria.py)
+================================================================================
+HIC (Head Injury Criterion)
+  HIC = max over [t1, t2], t2 - t1 <= window, of
+            (t2 - t1) * ( (1/(t2-t1)) integral_{t1}^{t2} a dt ) ** 2.5
+  where a is the RESULTANT head acceleration in g and the leading (t2 - t1) is
+  in SECONDS. Implementation: one cumulative-trapezoid pass for the integral,
+  then a windowed search; window=15 -> HIC15, window=36 -> HIC36 (ms).
+  Inputs in model units; g rescales the acceleration ratio, time_unit rescales
+  the leading factor to seconds. Returns HicResult(value, t1, t2).
+
+BrIC (Brain Injury Criterion)
+  BrIC = sqrt( sum_i (wmax_i / wcrit_i) ** 2 ), i in {x, y, z},
+  wmax_i = peak |angular velocity| about axis i. Critical values default to
+  BRIC_CRITICAL (Takhounts et al. 2013, 50th pct), expressed in rad/ms.
+
+CSDM (Cumulative Strain Damage Measure)
+  Fraction of total brain volume held by elements whose PEAK-OVER-TIME maximum
+  principal strain reaches a threshold (default 0.25). principal_max_strain
+  turns the six engineering strain components (xx, yy, zz, xy, yz, zx; shear =
+  twice the tensor shear) into the largest principal (tensor) strain.
+  csdm_history additionally returns the cumulative damaged volume and CSDM
+  fraction at each state (both non-decreasing; final value == csdm).
+
+
+================================================================================
+4. DATA FLOW (extractor.py -- where the channels come from)
+================================================================================
+HIC / BrIC  (need a head node + the binout's nodout branch)
+  - time          <- nodout/time
+  - acceleration  <- nodout/{x,y,z}_acceleration at the node's column -> resultant
+  - angular vel.  <- nodout/{rx,ry,rz}_velocity at the node's column
+  - optional CFC filtering applied to the resultant accel / each omega channel.
+  - the node's column is found via the branch's id list (nodout/ids).
+
+CSDM  (needs a set of parts or element ids + the deck + the elout branch)
+  - element ids   <- deck.geometry.elements_of_part(pid) for each part, OR the
+                     explicit element_ids list (exactly one of the two).
+  - strains       <- branch/{eps_xx,...} (default ("elout","solid")) at those
+                     elements' columns (matched via branch/ids; elout stores ids
+                     per state -> first row taken). -> principal_max_strain.
+  - volumes       <- deck.geometry.solid_volumes(eids).
+  - time          <- branch/time.
+  - strain channel names are overridable (strain_vars=...) since they vary by
+    LS-DYNA version / STRFLG.
+
+brain_volume(part_ids|element_ids) reports the total selected volume (deck only,
+no binout) -- handy to print alongside CSDM.
+
+
+================================================================================
+5. CLI — scripts/extractInjuries.py
+================================================================================
+Argument groups: inputs (-b/--binout, -m/--model), metric selection (--metric,
+repeatable, choices hic/bric/csdm), HIC/BrIC (--node + --window/--g/--time-unit
+/--cfc), CSDM (--part repeatable, --threshold), output (--plot/--plot-file/-v).
+
+Metric selection policy:
+  - No --metric -> compute every metric whose inputs are present (node -> HIC &
+    BrIC; parts + deck -> CSDM); error if that set is empty.
+  - Explicit --metric -> compute exactly those, but validate prerequisites up
+    front (e.g. "csdm needs -m/--model", "hic needs --node") so the user never
+    gets a silently partial report.
+  - Report/plot order is fixed (hic, bric, csdm) regardless of flag order.
+
+The binout family-glob expansion is reused from scripts/readBinout.py
+(expand_family). The script prepends the repo root to sys.path so it runs as a
+plain ``python scripts/extractInjuries.py`` without an editable install.
+
+A no-input twin, injury_example.py, was planned alongside it: it would fabricate
+a head pulse, angular-velocity histories and a small strain field, then exercise
+the pure functions as a runnable reference for the API. It was dropped -- the
+unit tests in tests/test_injury.py cover the same ground, and are the place to
+look for how the pure functions are called.
+
+
+================================================================================
+6. TESTING
+================================================================================
+tests/test_injury.py covers:
+  - the pure functions against hand-computable cases (the docstring doctests are
+    also collected via --doctest-modules), incl. HIC over a constant pulse, BrIC
+    single-axis == 1 at the critical value, principal_max_strain on uniaxial /
+    sheared states, csdm / csdm_history fractions.
+  - the InjuryExtractor against a small synthetic / fixture binout + deck for the
+    channel selection and id-column matching.
+New criteria land with: a pure-function test (+ doctest) and, where I/O is
+involved, an extractor test.
+
+
+================================================================================
+7. REFERENCES
+================================================================================
+  - HIC: standard sliding-window head-injury criterion (FMVSS 208; HIC15/HIC36).
+  - BrIC critical values: Takhounts, Craig, Moorhouse, McFadden, Hasija (2013),
+    "Development of Brain Injury Criteria (BrIC)", Stapp Car Crash Journal 57.
+  - CSDM: Bandak & Eppinger cumulative strain damage measure; threshold commonly
+    0.25 (also reported at other levels).
+  - SAE J211 CFC filter (filters.py): channel frequency classes (CFC 1000 head
+    accel; 60 / 180 typical for angular velocity).
+  - Rib fracture (section 8): Forman et al. -- probabilistic number-of-fractured-
+    ribs framework (per-rib risk -> Poisson-binomial over the ribs); Larsson et
+    al. (2021), age-dependent strain-based rib cortical-bone fracture risk
+    function for HBMs. [Pin exact citations + the risk-function coefficients.]
+
+
+================================================================================
+8. PLANNED — FORMAN RIB-FRACTURE CRITERION (Larsson injury-risk function)
+================================================================================
+Goal
+  Predict thoracic rib fracture from a strain-based, probabilistic criterion:
+  map each rib's peak cortical-bone strain through the Larsson age-dependent
+  injury-risk function to a per-rib fracture probability, then aggregate to the
+  expected NUMBER OF FRACTURED RIBS (NFR) and the risk of >= k fractures. This
+  is the established Forman framework (per-rib risk -> probabilistic NFR), with
+  Larsson's risk function as the strain -> probability mapping.
+
+Concept / maths (the pipeline)
+  1. Per element: peak-over-time MAXIMUM FIRST PRINCIPAL STRAIN of each rib
+     cortical-bone SHELL element, evaluated at the shell MID-PLANE (see "Shell
+     mid-plane strain" below). Reuse principal_max_strain(eps) on the mid-plane
+     strain tensor, then max over states (the strain1.max(axis=0) used by csdm).
+  2. Per rib: reduce that rib's per-element peak strains to ONE value via the
+     MPS-FILTER parameter (set before evaluation):
+       'none'  -> the maximum (raw max principal strain over the rib's elements),
+       'MPS95' -> the 95th percentile over the rib's elements,
+       'MPS98' -> the 98th percentile over the rib's elements.
+     The percentile filters damp single-element outliers / mesh sensitivity; the
+     literature reports all three, so it is a caller choice (see D3).
+  3. Per rib: Larsson risk function p_i = P(fracture | strain_i, age) -> the
+     fracture probability of rib i.
+  4. Whole thorax: treat each rib as an INDEPENDENT Bernoulli(p_i) trial; the
+     rib count then follows the POISSON-BINOMIAL distribution of {p_i} (ribs
+     have differing p_i, so this is NOT a plain binomial). Compute its full PMF
+     exactly via the recursive convolution of the per-rib (1-p_i, p_i) PMFs
+     (DFT method if rib count is large), giving both:
+       - point masses  P(NFR = k)          (from the PMF), and
+       - tail masses   P(NFR >= k) = "k+"   (from its survival function),
+     plus expected NFR = sum_i p_i.
+  Reported outputs: per-rib strain + probability table, expected NFR, and a
+  CONFIGURABLE set of count endpoints. Default endpoint spec: P(NFR=1), P(NFR=2),
+  P(NFR>=3) (i.e. "3+"); the user supplies the k-list, and a trailing "k+" entry
+  is taken as the tail (>= k) rather than the exact count. So the API takes a
+  list like [1, 2, "3+"] (or (1, 2, (3, "+"))) and returns one probability each.
+
+Larsson injury-risk function   [SETTLED — log-normal CDF]
+  A LOG-NORMAL fracture-risk function (probit on ln(strain)), with age shifting
+  the mean:
+      risk(strain, age) = 0.5 + 0.5 * erf( (ln(strain) - mu(age)) / (sqrt(2)*alpha) )
+      mu(age) = beta_0 + beta_1 * age
+  i.e. the CDF of a log-normal whose log-mean is mu(age) and log-sd is alpha.
+  Fitted coefficients (Larsson et al. 2021), kept visible and overridable:
+      LARSSON_COEFFS = {alpha: 0.3026, beta_0: -2.9866, beta_1: -0.0130}
+      larsson_rib_risk(strain, age, *, coeffs=LARSSON_COEFFS) -> probability
+  Implementation notes:
+      - strain is the per-rib FIRST PRINCIPAL strain (step-2 percentile value);
+        age in years. beta_1 < 0 -> risk rises with age (mu drops, so a given
+        strain sits further up the CDF). Monotonic increasing in strain.
+      - domain: strain > 0 (ln); strain <= 0 -> risk 0. Clamp output to [0, 1].
+      - erf: rib count is tiny (~24), so a vectorised math.erf (np.vectorize) or
+        the plain numpy expression keeps this numpy/stdlib-only -- NO scipy pull
+        (scipy stays confined to filters.py, section 1).
+  Still to confirm against the paper text (not blocking the maths): the exact
+  strain measure convention (engineering vs tensor; any element-size/filtering
+  the fit assumed) and the valid age range.
+
+Shell mid-plane strain (cortical ribs are SHELL elements)
+  The rib cortical bone is modelled with SHELLS, so strains come from the
+  ("elout","shell") branch and we need the MID-PLANE (membrane) maximum
+  principal strain -- NOT the upper/lower fibre strains, which include bending
+  and would over-predict. LS-DYNA writes shell strain per surface (governed by
+  STRFLG); depending on the deck the mid-plane strain is either:
+    - read directly if a mid surface / integration point is output, or
+    - computed as the MEAN of the lower- and upper-surface in-plane strain
+      tensors (bending cancels at the mid-plane, leaving the membrane strain).
+  Implementation: a strain_plane='mid' option; the per-surface channel names are
+  configurable (they vary by LS-DYNA version & STRFLG) with a shell mid/averaged
+  default. principal_max_strain is then applied to the resulting mid-plane
+  tensor. ELOUT_STRAIN (currently the solid set) gains a shell counterpart.
+  [Confirm the actual ("elout","shell") strain channel names in a sample binout
+  before fixing the default -- the only remaining unknown.]
+
+Layering (matches the existing two-layer split, section 1)
+  criteria.py (pure numpy, no I/O):
+      larsson_rib_risk(strain, age, *, coeffs) -> probability (vectorised)
+      mps_reduce(peak_per_element, mps_filter) -> per-rib strain
+          ('none'->max, 'MPS95'->95th pct, 'MPS98'->98th pct; np.percentile).
+      poisson_binomial_pmf(probs) -> full PMF over rib count 0..n (recursive
+          convolution); a small helper turns an endpoint spec [1, 2, "3+"] into
+          point masses (PMF[k]) and tail masses (PMF[k:].sum()).
+      rib_fracture(strain_per_rib, age, *, coeffs, endpoints=(1, 2, "3+"))
+          -> RibFractureResult dataclass: per-rib p_i, expected_nfr (= sum p_i),
+          the PMF, and the requested endpoint probabilities (labelled).
+  extractor.py (binout/deck-driven):
+      InjuryExtractor.rib_fracture(rib_sets, age, *, mps_filter='none',
+          endpoints=(1, 2, "3+"), strain_plane='mid', strain_vars=None,
+          branch=("elout","shell"), ...)
+      -- rib_sets: the per-rib *SET ids (one set = one rib). Expands each set to
+         its elements (SET_SHELL -> element ids directly; SET_PART -> parts ->
+         elements_of_part) via deck.graph, reads each element's MID-PLANE shell
+         strain, takes the per-element peak max-principal then the rib's
+         mps_reduce(mps_filter) value, and calls the pure function. No volumes
+         needed (risk is strain-based, not volume-weighted), so there is no
+         brain_volume analogue.
+  plots.py (lazy matplotlib):
+      plot_rib_fracture(...) -- per-rib peak-strain bar/colour chart with the
+      fracture probability, and/or the P(NFR >= k) bars.
+
+Element / rib selection   [CHOSEN: one *SET per rib]
+  CSDM selects by a flat set of parts; rib fracture needs elements GROUPED BY
+  RIB so each rib yields one probability. CHOSEN input: ONE *SET PER RIB --
+      rib_sets : sequence of set ids (each set = one rib), or a
+                 {rib_label: set_id} mapping to label the per-rib output.
+  Expansion via deck.graph: a SET_PART expands to part ids then to elements
+  (elements_of_part); a SET_SHELL / SET_SOLID gives element ids directly. The
+  set TYPE determines the element class, so the strain branch follows it
+  (SET_SHELL -> ("elout","shell"), SET_SOLID -> ("elout","solid")); branch stays
+  overridable as for CSDM. Cortical bone is commonly shells but may be solids.
+  Strains are read like CSDM (column match via branch/ids).
+
+CLI (scripts/extractInjuries.py)
+  - New --metric value: "ribfx" (or "rib_fracture").
+  - New CSDM-style group "Rib fracture": --rib-set (repeatable; one set id per
+    rib), --age (years, required for ribfx), --mps-filter {none,MPS95,MPS98}
+    (per-rib strain reduction; default none), --nfr (endpoint spec, repeatable:
+    "1", "2", "3+" -> P(NFR=1), P(NFR=2), P(NFR>=3); default 1 2 3+).
+  - Prerequisite validation (like the others): ribfx needs -m/--model, at least
+    one --rib-set, and --age. Report order extended: hic, bric, csdm, ribfx.
+
+Testing (tests/test_injury.py)
+  - larsson_rib_risk: monotonic in strain, in [0,1], age trend has the expected
+    sign, and pinned values reproduced from the paper once coefficients land
+    (doctest where clean).
+  - poisson_binomial: against a brute-force enumeration for a few small {p_i};
+    edge cases p_i in {0,1}; sum of PMF == 1; expected NFR == sum p_i.
+  - mps_reduce: 'none'->max, and MPS95/MPS98 percentiles on a known sample.
+  - rib_fracture end-to-end on a small synthetic strain field; extractor test on
+    a small fixture binout+deck for the rib grouping, mid-plane shell strain
+    (direct vs lower/upper averaging), and the mps_filter reduction.
+
+Decisions (settled 2026-06-17)
+  D1. Risk function: SETTLED -- log-normal CDF
+      risk = 0.5 + 0.5*erf((ln(strain) - (beta_0 + beta_1*age))/(sqrt(2)*alpha)),
+      where ln = natural logarithm and erf = Gauss error function;
+      alpha=0.3026, beta_0=-2.9866, beta_1=-0.0130 (Larsson et al. 2021).
+      Strain = per-rib first principal strain, age in years. (Minor, non-blocking:
+      confirm the strain convention/age range against the paper text.)
+  D2. Rib identification: ONE *SET PER RIB (set id -> rib). Implemented via
+      deck.graph set expansion (see "Element / rib selection").
+  D3. Per-rib strain reduction: SETTLED as the MPS-FILTER parameter, set before
+      evaluation -- 'none' (raw max), 'MPS95' (95th pct) or 'MPS98' (98th pct);
+      the literature is inconsistent so it is a caller choice (default 'none').
+      Strain is the shell MID-PLANE max principal strain (cortical ribs are
+      shells); see "Shell mid-plane strain".
+  D4. Endpoints: configurable count endpoints, default P(NFR=1), P(NFR=2),
+      P(NFR>=3) ("3+"); spec is a user-supplied list where a trailing "k+" means
+      the >= k tail. Expected NFR + per-rib table always reported.
+
+Nothing blocks the maths now (D1-D4 settled). The one item to verify against a
+sample binout before fixing defaults: the actual ("elout","shell") strain
+channel names and how the MID-PLANE strain is obtained (a direct mid surface vs
+averaging the lower/upper surfaces). The pure functions can be built immediately.
+
+
+================================================================================
+9. OPEN QUESTIONS / TO CONFIRM LATER
+================================================================================
+  - Auto-detect elout strain channel names (probe available channels) vs the
+    current manual strain_vars override.
+  - Named unit-system presets vs the explicit g / time_unit arguments.
+  - Reporting CSDM at multiple thresholds in one pass (the example already loops;
+    the CLI computes a single threshold).
+  - Volume for tshell/shell brain meshes (needs a DynaParser geometry path).
+  - Whether to expose a single inj.report(...) that returns a dataclass/dict of
+    all requested metrics (currently the CLI prints them individually).
+================================================================================

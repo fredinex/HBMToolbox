@@ -1,0 +1,721 @@
+================================================================================
+pyHBMToolbox — LS-DYNA Keyword Library: Implementation Plan
+================================================================================
+
+Goal
+----
+A Python library to READ, EVALUATE, and WRITE LS-DYNA keyword input decks,
+with round-trip fidelity, aimed at working with Human Body Models (HBM).
+
+Reference manuals (in repo root):
+  - LS-DYNA_Manual_Vol_I_R16.pdf   -> keyword formats (all non-material keywords)
+  - LS-DYNA_Manual_Vol_II_R16.pdf  -> material card formats (*MAT_*)
+Each keyword class's field layout is transcribed from these manuals.
+
+
+================================================================================
+0. CURRENT STATUS  (last updated 2026-06-17)
+================================================================================
+Note: DynaParser is now ONE MODULE of the HBMToolbox package. The package root
+is HBMToolbox/ (was src/); the parser lives in HBMToolbox/DynaParser/ and the
+post-processing module in HBMToolbox/Tools/ (Binout reader). Import as
+`from HBMToolbox import DynaParser`. This file is the DynaParser plan and lives
+at HBMToolbox/DynaParser/planning.txt. See section 3 for the current layout.
+
+Post-Phase-8 additions (after the all-phases-done baseline):
+  - Package restructure: src/ -> HBMToolbox/ (regular package), parser moved to
+    HBMToolbox/DynaParser/, sibling HBMToolbox/Tools/ added. pytest uses
+    pythonpath=["."] (no install needed); wheel packages=["HBMToolbox"].
+  - New keyword families: *CONTROL_* (ACCURACY, BULK_VISCOSITY, CONTACT,
+    COUPLING, ENERGY, HOURGLASS, MPP_IO_*, OUTPUT, PARALLEL, RIGID, SHELL,
+    SOLID, SOLUTION, TERMINATION, TIMESTEP -- optional cards written only up to
+    the last non-zero one), *DATABASE_* ASCII outputs (CURVOUT/DEFORC/ELOUT/
+    GLSTAT/.../ABSTAT/BNDOUT via one class + aliases), *DATABASE_FORMAT,
+    *DATABASE_CROSS_SECTION_PLANE/_SET, *DATABASE_BINARY_D3PLOT/_INTFOR,
+    *DATABASE_EXTENT_BINARY/_D3PART, the *DATABASE_HISTORY_OPTION family for
+    NODE/SHELL/SOLID -- the plain and _SET id lists, the _ID forms (id+heading),
+    and NODE's _LOCAL/_SET_LOCAL/_LOCAL_ID (id+CID+REF+HFO, the _LOCAL_ID form
+    pairing each card with an A70 heading card; LOCAL is a NODE-only option),
+    *SENSOR_DEFINE_FORCE(_UPDATE), *CONSTRAINED_RIGID_BODIES(_SET),
+    *CONSTRAINED_INTERPOLATION(_LOCAL), *DAMPING_PART_STIFFNESS(_SET),
+    *ELEMENT_SEATBELT_ACCELEROMETER, *SET_NODE_ADD/_GENERAL,
+    *SET_NODE_LIST_GENERATE (inclusive id ranges).
+  - New materials: *MAT_PLASTIC_KINEMATIC (003), *MAT_KELVIN-MAXWELL_
+    VISCOELASTIC (061), *MAT_FU_CHANG_FOAM (083), *MAT_PLASTICITY_COMPRESSION_
+    TENSION (124), *MAT_SPRING_MUSCLE (S15; negative parameter = load-curve id).
+  - Other physics: *EOS_GRUNEISEN (eos.py; form 4, 2 cards), *MAT_ADD_EROSION
+    (two failure cards parsed, optional cards 3-5 verbatim), and
+    *AIRBAG_SIMPLE_AIRBAG_MODEL (+_ID; airbag.py, core Card 1 parsed, the
+    RBID/CV-dependent cards kept verbatim).
+  - Writer fix: each *MAT_* and each *PART is written under its OWN keyword line
+    (GROUPABLE=False) -- LS-DYNA does not accept several materials/parts merged
+    under one header. *NODE/*ELEMENT_* stay grouped (valid there).
+  - Read/write perf: TableBody parse/write tuned for million-node decks.
+  - HBMToolbox.Tools.Binout: reads LS-DYNA binout output (merged LSDA reader,
+    mmap + numpy.frombuffer, cached time vector, one-shot DataFrame). pandas/h5py
+    are lazy imports in a [tools] extra. Example: scripts/readBinout.py.
+  - HBMToolbox.InjuryExtractor (its own package, set up to grow): brain-injury
+    criteria from binout results -- HIC (head-CG resultant acceleration), BrIC
+    (head angular-velocity peaks, Takhounts 2013 critical values), CSDM
+    (brain-volume fraction over a max-principal-strain threshold; strains from
+    elout, volumes from the deck geometry). Split into criteria.py (pure numpy
+    functions hic/bric/csdm + csdm_history, resultant, principal_max_strain),
+    filters.py (optional SAE J211 cfc_filter, lazy scipy, default off),
+    plots.py (matplotlib, lazy: plot_hic with the maximising window, plot_bric,
+    plot_csdm with damaged-volume + CSDM-fraction twin axes) and extractor.py
+    (the Binout-driven InjuryExtractor class; logs progress via logging). CSDM
+    reads the element-class sub-branch, default ("elout","solid"). Defaults are
+    kg-mm-ms. Example: scripts/extractInjuries.py (from a binout, --plot/-v).
+
+Implemented (Phases 0-8 complete; 161 tests passing, docs build clean):
+  - Examples: scripts/readWriteDeck.py (-m model [-o output] [--validate])
+    reads a deck, reports stats, optionally validates (opt-in: slow on huge
+    decks) and writes it back; scripts/readBinout.py (-b binout) summarises a
+    binout's branches (whole split family auto-detected from one member).
+  - Phase 8: float-fitting writer (no fixed-format overflow), LONG format
+    (*KEYWORD LONG= doubles field widths via a width-scale context; deck.long),
+    and deck.validate() (dangling references + duplicate ids). Remaining/deferred:
+    E-notation preservation, *ELEMENT_BEAM, *SECTION_BEAM.
+  - Phase 7: Geometry (deck.geometry) -- vectorised nodal transforms
+    (translate/scale/rotate/transform on a node selection), element
+    centroid/shell_area/solid_volume (hex+tet), bounding_box, part_mass
+    (solids vol*rho, shells area*t*rho), and stats().
+  - Phase 6: materials *MAT_ELASTIC, *MAT_PIECEWISE_LINEAR_PLASTICITY,
+    *MAT_SIMPLIFIED_RUBBER, *MAT_FABRIC, *MAT_RIGID, *MAT_NULL with _TITLE and
+    numeric aliases (*MAT_024 etc.). First card(s) parsed (mid/E/PR/SIGY/...),
+    deeper cards preserved verbatim. Graph material resolution now active.
+  - Phase 5: ModelGraph (deck.graph) with lazy cached id indices (nodes,
+    elements, parts, sections, hourglasses, materials, sets, curves), cross-ref
+    queries (node_coordinates, element_nodes, section/material/hourglass_of_part)
+    and dangling_references() detection.
+  - Phase 4: sets *SET_NODE, *SET_SEGMENT, and *SET_PART/_SHELL/_SOLID each in
+    _LIST (canonical) / _ADD / _GENERAL forms. *DEFINE_CURVE,
+    *DEFINE_CURVE_FUNCTION (verbatim), *DEFINE_COORDINATE_SYSTEM,
+    *DEFINE_TRANSFORMATION, and *DEFINE_TABLE with curve coupling (entries are
+    (value, curve_id); owned curves emitted after the table). *CONSTRAINED_
+    NODAL_RIGID_BODY / _EXTRA_NODES_NODE/_SET / _JOINT_*. *CONTACT_* family
+    (3 cards + _ID/_TITLE + verbatim extra cards). Registry gained class aliases
+    and family-prefix resolution.
+  - Phase 3: columnar TableBody (numpy int64/float64 columns; object fallback for
+    &refs). *NODE with (N,3) coordinates + set_coordinates. *ELEMENT_SOLID /
+    _SHELL / _MASS / _DISCRETE with (N,k) connectivity and trailing-zero
+    suppression. CardKeyword base + _TITLE option resolution; *PART (heading),
+    *SECTION_SOLID / _SHELL / _DISCRETE, *HOURGLASS (10-column fields). 200k-node
+    parse benchmark. Options: *ELEMENT_SHELL_THICKNESS, *PART_CONTACT,
+    *MAT_ELASTIC_FLUID. Deferred: *ELEMENT_BEAM, *SECTION_BEAM.
+
+Earlier (Phases 0-2):
+  - Project scaffold: pyproject.toml (hatchling, src layout, numpy dep,
+    [dev]/[docs] extras), requirements.txt, Sphinx (autodoc + furo) docs,
+    build.sh with tasks --test / --doc / --doc-serve / --release / --clear.
+  - Versioning: VERSION file is the source of truth; --release syncs it into
+    pyproject.toml + __init__.py; a .githooks/pre-commit bumps the last digit on
+    each commit (enable with: git config core.hooksPath .githooks).
+  - Core engine: Field (typed columns, &param refs, Fortran-float parsing),
+    Card, Keyword base, RawBlockKeyword, GenericKeyword, registry with the
+    canonical export order (export_rank).
+  - IO: formats (fixed/free split + format), lazy block-splitting reader, writer
+    (flat + structured export).
+  - Model: Deck (supported keywords + collected unsupported; parameters; resolve;
+    move between includes), IncludeFile / IncludeTree.
+  - Parameters: safe expression evaluator + ParameterTable (lazy resolution,
+    integer truncation, cycle detection); *PARAMETER / *PARAMETER_EXPRESSION.
+  - Keywords supported so far: *KEYWORD, *END, *TITLE, *PARAMETER,
+    *PARAMETER_EXPRESSION, *INCLUDE (fully), *INCLUDE_PATH / *INCLUDE_TRANSFORM
+    (passthrough).
+  - Policy: supported-only -- unsupported keywords are collected
+    (deck.unsupported_names), not exported.
+
+Remaining / deferred (not blocking): E-notation preservation on write, and
+  broader *MAT_* / *CONTROL_* / *DATABASE_* coverage as needed.
+  (*ELEMENT_BEAM / *SECTION_BEAM are now implemented -- base/common forms.)
+
+
+================================================================================
+1. KEY DESIGN DECISIONS (agreed)
+================================================================================
+- Language/stack: Python (repo is "pyHBMToolbox"). numpy is a core dependency
+  (columnar storage + vectorized parse/write for large decks; see section 8).
+- Keyword definitions: ONE CLASS PER KEYWORD with explicit, named fields.
+  A small declarative field/card infrastructure backs every class so the
+  boilerplate stays minimal and parse/write/validate is shared.
+- "Evaluation" means:
+    (a) Model graph / queries: cross-references (part -> section -> material,
+        sets, node/element id lookups) for navigation and querying.
+    (b) Numerical / mesh ops: element volumes, masses, centroids, mesh stats.
+    (c) Parameters: ANY field value may be a parameter reference. *PARAMETER and
+        *PARAMETER_EXPRESSION are read and RESOLVED INTO A LOOKUP TABLE, but the
+        references are NOT substituted back into the keywords. Resolution is
+        on-demand (lazy) so the original "&name" text round-trips unchanged.
+- Scope priority (see section 6):
+    Mesh core, Sets & defines, Control/global, plus selected materials:
+    *MAT_ELASTIC, *MAT_PIECEWISE_LINEAR_PLASTICITY, *MAT_SIMPLIFIED_RUBBER,
+    *MAT_FABRIC, *MAT_RIGID, *MAT_NULL. Other materials added later.
+- Supported-only policy: ONLY supported (registered) keywords are read and
+  exported. Unsupported keywords are NOT written out; they are collected on the
+  deck (deck.unsupported / deck.unsupported_names) so they can be implemented
+  later. They are retained in memory (raw block) for inspection but ignored by
+  the writer.
+- Round-trip fidelity is a hard requirement FOR SUPPORTED keywords: a supported
+  keyword must survive read -> write unchanged (semantic/normalized).
+
+
+================================================================================
+2. LS-DYNA FORMAT FACTS THE LIBRARY MUST HANDLE
+================================================================================
+- A deck is plain text. Lines classified by first character:
+    '*'  -> keyword line (starts a new block; "*NAME[_OPTION...]" possibly
+            followed by options on the keyword line, e.g. "*KEYWORD LONG=Y").
+    '$'  -> comment line (preserve; optionally attach to following block).
+    else -> data card line belonging to the current keyword.
+- Field layouts:
+    * Fixed format (default): 10 fields x 8 columns = 80 columns. Field types
+      I (int), F (float), A (string) per the manual.
+    * Free format: comma-separated values (line contains commas).
+    * Long format: "*KEYWORD LONG=Y/S/K" widens fields to 20 columns; some
+      keywords also have a "+"/I10 long variant. Width is a parse parameter.
+- Keyword OPTIONS are underscore suffixes that change the card structure, e.g.
+  *ELEMENT_SHELL vs *ELEMENT_SHELL_THICKNESS, *SET_NODE_LIST,
+  *MAT_PIECEWISE_LINEAR_PLASTICITY (== *MAT_024), and the generic _TITLE option.
+  The registry must resolve a raw "*NAME_..." to the right class + active option.
+- Repeating cards: many keywords have variable-length card sequences
+  (e.g. *NODE has N node cards until the next '*'). The card model supports
+  fixed cards, optional cards (option-gated), and repeatable card groups.
+- *INCLUDE family (*INCLUDE, *INCLUDE_PATH, *INCLUDE_TRANSFORM): the reader
+  resolves and parses included files, tracking provenance per keyword so the
+  deck can be written back out preserving the include structure.
+- *PARAMETER / *PARAMETER_EXPRESSION: typed parameters (R/I/C real/int/char),
+  references via "&name" (and "%name" in some contexts). Expressions evaluated
+  with a SAFE evaluator (no eval of arbitrary Python).
+- *END terminates input.
+
+
+================================================================================
+3. PROPOSED PACKAGE LAYOUT
+================================================================================
+  pyproject.toml                 # build + deps + tooling config
+  README.md
+  build.sh                       # tasks: --test (pytest), --doc (sphinx-build)
+  docs/conf.py                   # API + narrative docs (Sphinx autodoc + furo)
+  docs/                          # index, guide/ (narrative), api/ (stubs)
+  HBMToolbox/                    # package root (was src/), regular package
+    __init__.py                  # umbrella; `from HBMToolbox import DynaParser`
+    Tools/                       # sibling module: post-processing
+      __init__.py                # exposes Binout
+      binout.py                  # LS-DYNA binout reader (LSDA + Binout, mmap)
+    DynaParser/                  # the LS-DYNA keyword parser (this plan)
+      __init__.py                # public API surface
+      io/
+        reader.py                # line classification, block splitting, includes
+        writer.py                # serialize blocks -> fixed/free/long; canonical
+                                 #   keyword export order (section 6) per file
+        formats.py               # field splitting/formatting helpers, format detect
+      core/
+        field.py                 # Field descriptor (width, type, default, paramref)
+        card.py                  # Card / CardGroup (fixed, optional, repeatable)
+        table.py                 # columnar (array-backed) card body for bulk keywords
+        keyword.py               # Keyword base class + declarative machinery
+        structured.py            # CardKeyword base (fixed-card keywords)
+        registry.py              # *NAME[_OPTION] -> class resolution, GenericKeyword
+        generic.py               # GenericKeyword raw-field fallback (round-trip safe)
+      params/
+        table.py                 # ParameterTable, &name resolution
+        expression.py            # safe expression evaluator for *PARAMETER_EXPRESSION
+      keywords/                  # one module per keyword family; one class per keyword
+        include.py               # *KEYWORD, *END, *TITLE, *INCLUDE*
+        parameter.py             # *PARAMETER, *PARAMETER_EXPRESSION
+        control.py               # *CONTROL_*
+        database.py              # *DATABASE_* (ASCII, binary, cross-section, history)
+        airbag.py                # *AIRBAG_SIMPLE_AIRBAG_MODEL
+        eos.py                   # *EOS_* (Gruneisen)
+        node.py                  # *NODE
+        element.py               # *ELEMENT_SOLID/SHELL/MASS/DISCRETE...
+        part.py                  # *PART
+        section.py               # *SECTION_*
+        hourglass.py             # *HOURGLASS
+        set.py                   # *SET_*
+        define.py                # *DEFINE_* (curve/coordinate/transformation)
+        define_table.py          # *DEFINE_TABLE (+ owned curves)
+        constrained.py           # *CONSTRAINED_*
+        contact.py               # *CONTACT_*
+        damping.py               # *DAMPING_*
+        sensor.py                # *SENSOR_*
+        mat.py                   # selected *MAT_* cards
+      model/
+        deck/                    # Deck/Model: ordered keywords + API (topic mixins)
+        containers.py            # *Data containers (ControlData, NodeData, ...)
+        includes.py              # IncludeFile/IncludeTree, provenance, export modes
+        graph.py                 # cross-references (part/section/material, sets, ids)
+        geometry.py              # element volume/mass/centroid, mesh stats
+  tests/
+    data/
+      keywords/                  # one example keyfile per keyword/option (the
+                                 #   round-trip corpus; drop a file in -> new test)
+      decks/                     # larger multi-keyword / include sample decks
+      large/                     # synthetic big deck(s) for perf/memory checks
+    roundtrip.py                 # comparison helpers (normalize, semantic diff)
+    test_roundtrip.py            # parametrized over tests/data/keywords/*
+    test_*.py                    # focused unit tests
+
+
+================================================================================
+4. CORE ABSTRACTIONS
+================================================================================
+Field (core/field.py)
+  - Declares: name, column width, type (int/float/str), default, optional doc.
+  - Holds the raw string AND a parsed value. If the raw text is a parameter
+    reference ("&name"), value resolution is deferred to the ParameterTable;
+    the reference text is retained for writing.
+  - Knows how to parse from a slice and format back to fixed/free/long width.
+
+Card / CardGroup (core/card.py)
+  - Card  = ordered list of Fields = one logical data line.
+  - CardGroup = a repeatable sequence of cards (variable length lists),
+    plus optional/option-gated cards.
+
+TableBody (core/table.py)  [PERFORMANCE-CRITICAL keywords]
+  - Alternative card body for high-cardinality, fixed-row keywords (*NODE,
+    *ELEMENT_*, large *SET_* lists): instead of one Card/object per row, store
+    each column as a typed numpy array (ids, x, y, z, ...).
+  - Same declared field layout drives both representations; a keyword class
+    marks its repeatable body as "tabular" to opt into the columnar path.
+  - Vectorized parse (fixed-width slice -> array) and vectorized write.
+  - Per-row parameter references in bulk bodies are rare; handled via a sparse
+    side table (row -> "&name") so the common all-numeric case stays a pure
+    array. Keeps memory ~O(numeric data), not O(python objects).
+
+Keyword (core/keyword.py)
+  - Base class. Subclasses declare their cards declaratively (class-level
+    field/card definitions). Provides parse(lines) and write() using the shared
+    Field/Card machinery, plus validate().
+  - Holds: keyword name, active options, source provenance (file/line/include),
+    leading comments.
+
+Registry (core/registry.py)
+  - Maps normalized keyword names (with option suffix handling and numbered
+    aliases like *MAT_024) to keyword classes.
+  - Unknown keyword -> resolve() returns None; the reader collects it as an
+    (unsupported) GenericKeyword on deck.unsupported and the writer ignores it.
+  - Also provides export_rank(name) for the canonical export order (section 6).
+
+ParameterTable (params/table.py)
+  - Populated from *PARAMETER / *PARAMETER_EXPRESSION blocks.
+  - resolve(ref) -> typed value; supports expression dependencies.
+  - Lazy: keyword fields keep "&name"; numeric value computed only when asked.
+
+Deck / Model (model/deck/)
+  - Owns all keyword instances + the ParameterTable. Insertion order is retained
+    per keyword type (used as the tie-break within a type), but WRITE ORDER across
+    keyword types is the canonical export order of section 6, NOT source order.
+  - Exposes typed *Data containers (section 4b) as the convenient access layer.
+  - Entry points: read(path), write(path), iter/filter by keyword, id lookups.
+  - Hosts graph + geometry helpers.
+
+
+================================================================================
+4b. KEYWORD CONTAINERS — "*Data" DATABASE STRUCTURE (model/containers.py)
+================================================================================
+Rationale
+  Instead of one flat keyword list, group related keywords into typed container
+  objects for navigation, id lookup, and family-specific helpers.
+
+Ownership / round-trip
+  The Deck's ordered keyword list stays the single source of truth for WRITE
+  order. Each *Data container is a TYPED INDEX/VIEW over that list (it references
+  the same keyword objects, it does not copy them). add()/remove() on a container
+  mutate the Deck's ordered list too, preserving insertion semantics. This keeps
+  round-trip fidelity trivial (write = iterate the master list).
+
+Base class
+  KeywordContainer (in containers.py):
+    - holds the subset of keyword instances for its family,
+    - id index (where the family has ids), iteration, filter, by_id(),
+    - add()/remove() that delegate to the owning Deck,
+    - validate() for family-level checks (duplicate ids, dangling refs).
+
+Concrete containers (keyword family -> container)
+    ControlData    -> *CONTROL_*
+    DatabaseData   -> *DATABASE_*
+    NodeData       -> *NODE
+    ElementData    -> *ELEMENT_*            (solid/shell/beam/discrete/mass)
+    PartData       -> *PART, *SECTION_*, *HOURGLASS
+    MaterialData   -> *MAT_*                (a.k.a. *MATERIAL_*)
+    SetData        -> *SET_*
+    DefineData     -> *DEFINE_*
+    ConstrainedData-> *CONSTRAINED_*
+    ContactData    -> *CONTACT_*
+    IncludeData    -> *INCLUDE*
+    (ParameterTable already holds *PARAMETER* — see params/table.py)
+  Anything not matching a family stays in the Deck's ordered list and is reachable
+  via a generic/"other" view, so nothing is lost.
+
+Notes
+  - PartData intentionally bundles *PART + *SECTION_* + *HOURGLASS because they
+    are tightly coupled (a part references a section, material, and hourglass id);
+    the container can resolve part -> section/hourglass directly.
+  - Containers are populated during read() as each keyword is classified, and the
+    Deck routes each parsed keyword to the matching container by family.
+  - NodeData exposes the nodes' (N,3) coordinate array and the geometric
+    operators (translate/scale/rotate/transform/add/subtract) described in
+    section 5, applied across one or many *NODE keywords / includes.
+
+
+================================================================================
+5. EVALUATION LAYER
+================================================================================
+model/graph.py
+  - Build id indexes: nodes by NID, elements by EID, parts by PID, sets by SID,
+    sections by SECID, materials by MID, defines by ID.
+  - Resolve references: PART -> SECTION -> MAT; SET membership; element -> nodes.
+  - Detect dangling references (referenced id with no definition).
+
+model/geometry.py
+  - Node coordinate access (with parameter resolution).
+  - Element volume/area/length, centroid; part mass from section + material rho.
+  - Aggregate mesh statistics (counts, bounding box, total mass per part).
+
+Nodal coordinates as numpy (model/geometry.py + NodeData)
+  - *NODE coordinates are stored as a single contiguous (N, 3) float64 array
+    (the columnar TableBody for nodes), with a parallel (N,) id array and an
+    id -> row index map for lookup.
+  - Vectorized geometric operators act on the array in place or return a copy,
+    and accept a selection (all nodes, a *SET_NODE, a part's nodes, or an
+    explicit id/index array):
+      translate(offset)         # + vector, broadcast over selected rows
+      scale(factor, center=0)   # uniform or per-axis, about a center point
+      rotate(R | axis,angle | quaternion, center)   # 3x3 matmul about center
+      add(other) / subtract(other)                   # field-wise on coords
+      transform(4x4)            # general affine (homogeneous) transform
+  - Operators are pure numpy (matmul / broadcasting), so they stay fast on
+    HBM-sized meshes; selections are index slices, no per-node Python loop.
+  - The same affine machinery backs *INCLUDE_TRANSFORM flattening (section 9).
+  - Rotation about constraint: parameter-referenced coordinates ("&name") are
+    resolved to numeric values before a transform, then stored as plain numbers
+    (a transformed coordinate is no longer the original symbolic reference).
+
+
+================================================================================
+6. SUPPORTED KEYWORDS  ==  EXPORT ORDER
+================================================================================
+The supported keywords ARE the export order. Both live in one place: the
+Python list ``EXPORT_ORDER`` in ``HBMToolbox/DynaParser/core/registry.py``.
+
+SOURCE OF TRUTH: ``registry.EXPORT_ORDER`` is what the writer reads (via
+``export_rank``) to sort keywords on output -- top first, bottom last. To add a
+supported keyword or MANUALLY ADAPT THE OUTPUT ORDER, edit that list; nothing
+here is parsed at runtime. This document is deliberately kept free of a copy of
+the list so the two can never drift -- read/edit the registry directly.
+
+Rules (enforced by the writer / registry):
+  - *KEYWORD always first; *END always last for the model proper (see the
+    post-*END note below for *GROUP / PRIMER tree files).
+  - Each entry is a keyword; option suffixes like _TITLE / _LIST / _THICKNESS are
+    handled by the one class and do not get separate order slots unless listed.
+    Numeric material/EOS aliases (*MAT_006 == *MAT_VISCOELASTIC, ...) sit in the
+    registry next to their canonical name and share its slot.
+  - Within one keyword type, entries keep insertion order (ids are NOT resorted
+    unless explicitly requested).
+  - A supported keyword not listed in ``EXPORT_ORDER`` ranks just before *END.
+  - Unsupported keywords are NOT exported (supported-only policy, section 1);
+    they are collected on the deck for later implementation, not written.
+
+Notes
+  - Entries after *END in ``EXPORT_ORDER`` (*GROUP, and the PRIMER "tree file"
+    keywords) are emitted AFTER the terminator by design -- LS-DYNA/PRIMER place
+    them past *END. So "*END last" holds for the model proper; these post-*END
+    constructs follow it.
+  - *MAT / *EOS numeric aliases (same class, share the canonical name's slot):
+    *_ELASTIC==001, *_VISCOELASTIC==006, *_PIECEWISE_LINEAR_PLASTICITY==024,
+    *_SIMPLIFIED_RUBBER==181, *_FABRIC==034, *_RIGID==020, *_NULL==009,
+    *_PLASTIC_KINEMATIC==003, *_KELVIN-MAXWELL_VISCOELASTIC==061,
+    *_VISCOUS_FOAM==062, *_CRUSHABLE_FOAM==063, *_CABLE_DISCRETE_BEAM==071,
+    *_GENERAL_VISCOELASTIC==076, *_OGDEN_RUBBER==077_O,
+    *_PLASTICITY_WITH_DAMAGE==081, *_FU_CHANG_FOAM==083,
+    *_PLASTICITY_COMPRESSION_TENSION==124, *_SPRING_MUSCLE==S15.
+  - The *CONTROL_*, *DAMPING_* and *DATABASE_* keywords are listed individually
+    in ``EXPORT_ORDER`` (each gets its own order slot); a keyword not in the list
+    ranks just before *END. New *MAT_* / keywords are inserted into the list at
+    their proper slot as they are implemented.
+  - Each *MAT_* and each *PART is emitted under its OWN keyword line (they are
+    NOT merged under a shared header); *NODE/*ELEMENT_* remain grouped.
+  - The order applies PER OUTPUT FILE: in write_structured() each include file is
+    ordered independently; in write_flat() the whole model is ordered once.
+  - SUPPORTED OPTIONS (handled by the one class, no separate order slot):
+      _THICKNESS on *ELEMENT_SHELL  -> adds the optional second card carrying
+                 per-node thicknesses (and B-integration values); absent on the
+                 plain *ELEMENT_SHELL. The class emits the extra card only when
+                 the _THICKNESS option is active.
+      _TITLE     on *MAT_* (all listed materials), *SET_NODE/_PART/_SHELL/
+                 _SEGMENT, *DEFINE_CURVE/_TABLE/_TRANSFORMATION, *HOURGLASS,
+                 *CONTACT, *CONSTRAINED_* -> adds a leading 80-char TITLE card
+                 (a heading line). The registry resolves "*NAME_TITLE" to the
+                 base class with the title option set; the title round-trips and
+                 is exposed as keyword.title.
+  - *DEFINE_CURVE_FUNCTION: the function/expression is stored VERBATIM as a
+    string and is NOT evaluated by this library (LS-DYNA evaluates it at solve
+    time). It round-trips unchanged; the safe expression evaluator (params/) is
+    not applied to it. The string may span multiple cards -- preserved as written.
+  - SPECIAL CASE -- *DEFINE_TABLE / *DEFINE_CURVE coupling (see section 6b):
+    a table's referenced curves are NOT written in the generic *DEFINE_CURVE
+    slot; each *DEFINE_TABLE is immediately followed by its *DEFINE_CURVE
+    definitions in order of usage. Only curves NOT owned by any table are
+    written in the *DEFINE_CURVE slot.
+
+
+================================================================================
+6b. SPECIAL CASE — *DEFINE_TABLE references *DEFINE_CURVE
+================================================================================
+LS-DYNA requires the curves referenced by a *DEFINE_TABLE to be defined in the
+input immediately AFTER the table, in the same order as the table's value rows.
+This library models that relationship explicitly rather than positionally.
+
+Data model
+  - A *DEFINE_TABLE stores an ordered list of entries; each entry is a pair:
+        (value, curve_id)
+    i.e. the abscissa VALUE and the *DEFINE_CURVE id used at that value.
+  - Adding a data point: table.add_entry(value, curve_id) (or pass a curve
+    object, whose id is stored). Entries keep insertion/value order as authored.
+
+Export behavior (writer)
+  - Emit the *DEFINE_TABLE keyword, then emit each referenced *DEFINE_CURVE
+    immediately after, in the table's entry order ("order of usage").
+  - A curve emitted as part of a table is NOT also emitted in the global
+    *DEFINE_CURVE slot (de-duplicated).
+  - Curves referenced by no table are emitted normally in the *DEFINE_CURVE slot.
+
+Edge cases / to confirm
+  - Curve shared by multiple tables: emit at FIRST referencing table; later
+    tables reference the already-emitted id (LS-DYNA requires the curve to exist;
+    repeating the same LCID definition is invalid). Default: emit-at-first-use.
+  - Dangling table entry (value references a missing curve id): validate() flags
+    it; writer emits the id reference as-is (best effort) and warns.
+  - DefineData (section 4b) owns both tables and curves and computes this
+    table->curves grouping at write time so the membership stays consistent
+    even after curves/tables are added, removed, or moved between includes.
+
+
+================================================================================
+7. IMPLEMENTATION PHASES
+================================================================================
+Phase 0 - Scaffolding                                              [DONE]
+  - pyproject.toml, package skeleton, lint/format/test tooling, CI optional.
+  - Docs scaffold: docs/conf.py + docs/ (Sphinx autodoc + napoleon, furo theme),
+    NumPy docstring convention adopted (section 11).
+  - Add a few small sample .k decks under tests/data.
+  - build.sh tasks: --test, --doc, --doc-serve, --release (wheel+sdist), --clear
+    (remove generated files); requirements.txt for the runtime dependency.
+
+Phase 1 - Core engine + round-trip + test harness                  [DONE]
+  - Field, Card/CardGroup, Keyword base, Registry, GenericKeyword.
+  - io.reader (LAZY block splitting, comments, format detection) + io.writer.
+  - tests/roundtrip.py + parametrized test_roundtrip.py over tests/data/ (section
+    10). Each later phase ADDS example keyfiles for its keywords; the harness
+    needs no changes as the corpus grows.
+
+Phase 2 - Control/global + parameters + include tree               [DONE]
+  - *KEYWORD/*END/*TITLE/*PARAMETER/*PARAMETER_EXPRESSION/*INCLUDE classes
+    (*INCLUDE_PATH / *INCLUDE_TRANSFORM passthrough for now).
+  - ParameterTable + safe expression evaluator; lazy &name resolution.
+  - IncludeTree/IncludeFile, per-keyword provenance, write_structured/write_flat,
+    export_include, move() between includes (section 9).
+
+Phase 3 - Mesh core keywords (+ columnar bulk bodies)              [DONE]
+  - *NODE, *ELEMENT_SOLID/SHELL/MASS, *PART, *SECTION_SOLID/SHELL, *HOURGLASS.
+  - TableBody columnar path for *NODE/*ELEMENT_*.
+  - Performance benchmark on a large synthetic deck (section 8).
+  - Options done: _THICKNESS (*ELEMENT_SHELL), _CONTACT (*PART), _FLUID
+    (*MAT_ELASTIC). Deferred: *ELEMENT_BEAM, *SECTION_BEAM.
+
+Phase 4 - Sets & defines                                           [DONE]
+  - *SET_*, *DEFINE_* (incl. *DEFINE_TABLE coupling), *CONSTRAINED_*, *CONTACT_*.
+  - Registry: class aliases + family-prefix resolution.
+
+Phase 5 - Model graph / queries                                    [DONE]
+  - Id indexes, reference resolution, dangling-reference checks (deck.graph).
+
+Phase 6 - Selected materials                                       [DONE]
+  - The six *MAT_* cards above (+ _TITLE option, numeric aliases) + tests.
+  - First card(s) modelled; deeper cards preserved verbatim (lossless).
+
+Phase 7 - Numerical / mesh evaluation                              [DONE]
+  - geometry.py: nodal transforms (translate/scale/rotate/transform), element
+    volumes/areas/centroids, part mass, bounding box, mesh stats (deck.geometry).
+
+Phase 8 - Polish                                                   [DONE]
+  - Float-fitting writer (no overflow), LONG format, deck.validate().
+  - Writer fidelity edge cases (long/free format, fields wider than column),
+    validation reports, docs/examples, public API stabilization.
+  - Float formatting fidelity: emit reals in a controlled width/precision
+    (optionally preserving E-notation), instead of Python str(); currently
+    "2.10E+5" round-trips as "210000.0" (valid but reformatted).
+  - I10 / long format: support the wide-field variants where ids exceed 8 digits
+    -- *NODE/*ELEMENT_* use I10 (and coordinate/value fields widen) when triggered
+    by "*KEYWORD LONG=Y/S/K" or the "+" keyword suffix. The Field/Card/TableBody
+    layouts must switch column widths based on the active format, and the writer
+    must emit the matching width. (Currently fixed at I8 for mesh keywords.)
+
+
+================================================================================
+8. PERFORMANCE (very large keyword files)
+================================================================================
+Target: HBM decks with millions of nodes/elements, multi-GB across includes.
+
+Strategies
+  - Columnar bulk keywords: *NODE / *ELEMENT_* / large lists use TableBody
+    (numpy arrays per column), NOT one Python object per row. This is the single
+    biggest memory/speed lever. Per-entity access returns lightweight row views.
+  - Vectorized parse/write: split fixed-width columns with array slicing and
+    np.frombuffer / str-to-number in bulk, avoiding per-line Python loops for the
+    hot keywords. Free/long format handled with vectorized variants.
+  - Lazy block parsing: the reader first splits the file(s) into keyword blocks
+    cheaply (scan for lines starting with '*'), storing each block's byte/line
+    span. A block is fully parsed only on first access; untouched blocks keep raw
+    text -> fast load and cheap round-trip of regions you never read.
+  - Streaming / low-copy IO: read with buffered/byte access; avoid building giant
+    intermediate Python string lists. mmap considered for very large includes.
+  - Indices built lazily and incrementally; id maps use arrays/dicts sized once.
+  - Write path mirrors read: bulk keywords formatted column-wise into a buffer.
+  - Benchmarks + memory checks on a large synthetic deck are part of the tests.
+
+Implication for "class per keyword": preserved. A keyword class still defines its
+named fields; for tabular bodies those names map to array columns instead of
+per-row Field objects. Scalar/low-volume keywords keep the Field/Card object model.
+
+
+================================================================================
+9. INCLUDE STRUCTURE
+================================================================================
+Model (model/includes.py)
+  - IncludeTree: the hierarchy of files starting at the master deck, following
+    *INCLUDE / *INCLUDE_PATH / *INCLUDE_TRANSFORM (nesting supported).
+  - IncludeFile: one node = a file path + its options (e.g. transform) + the
+    ordered keywords that physically live in it.
+  - Provenance: on read(), EVERY keyword records the IncludeFile it came from
+    (keyword.source_include). The *INCLUDE keyword itself stays in its parent
+    file's stream so structure can be re-emitted.
+
+Operations
+  - move(keyword(s), target_include): reassign provenance; updates both the source
+    and target IncludeFile membership. (Validation may warn about broken refs.)
+  - export_include(include, path): write ONLY the keywords belonging to one
+    include file (its own slice), respecting original order within that file.
+  - write_structured(dir): write the master file plus every include file in the
+    tree, preserving the *INCLUDE references and per-file keyword membership.
+  - write_flat(path): inline everything into a single file (omit/expand *INCLUDE
+    keywords), emitting all keywords in global order. Optional: apply
+    *INCLUDE_TRANSFORM during flattening, or keep transforms as data (configurable).
+
+Interaction with containers (section 4b)
+  - *Data containers index keywords regardless of which include they live in;
+    each keyword still carries its source_include, so you can filter a container
+    by include file, or move members between includes without losing typing.
+
+Known constraint (canonical order x includes)
+  - Because each output file is independently re-ordered into the canonical
+    keyword order, flat(structured(model)) is only guaranteed to equal
+    flat(model) when a given keyword TYPE does not appear in multiple files
+    (real decks: *KEYWORD/*END/*TITLE live only in the master). When the same
+    type is split across files, the cross-file relative order of those entries
+    can change on re-flatten. Acceptable; revisit if a use case needs stable
+    cross-file ordering.
+
+Status (current)
+  - *INCLUDE fully modelled (child resolved + parsed, provenance, structured/flat
+    export, export_include, move). *INCLUDE_PATH is applied: its directories go
+    onto the deck's SearchPath (model/includes.py) as the deck is read, and an
+    *INCLUDE that is not beside its parent is looked for on it; _RELATIVE is an
+    option of the same class. *INCLUDE_TRANSFORM applies the *DEFINE_TRANSFORMATION
+    geometry only (id offsets and unit factors still not applied).
+
+
+================================================================================
+10. TESTING — PER-KEYWORD ROUND-TRIP CORPUS
+================================================================================
+Goal
+  Prove the parser/writer preserve every supported keyword: read a keyfile,
+  write it back, and compare source vs export.
+
+Corpus (extensible by just adding files)
+  - tests/data/keywords/ holds one small example keyfile per keyword (and per
+    relevant option, e.g. *ELEMENT_SHELL, *ELEMENT_SHELL_THICKNESS, *SET_NODE_LIST,
+    *MAT_PIECEWISE_LINEAR_PLASTICITY_TITLE, ...).
+  - test_roundtrip.py is PARAMETRIZED over a glob of that directory, so dropping
+    a new .k file in automatically adds a test case -- no test code changes.
+  - Examples are hand-written or transcribed from the manuals; kept minimal.
+
+What each case checks
+  1. Parse:   read(file) succeeds and classifies the keyword to a real class
+              (NOT GenericKeyword -- a fallback would mean "unsupported", and the
+              test asserts the intended class so silent fallbacks are caught).
+  2. Fidelity: write(deck) -> exported text; compare to source. Comparison is
+              SEMANTIC/normalized to ignore cosmetic-only differences while
+              catching any data change (see below). Because the writer reorders
+              keywords to the canonical export order (section 6), the fidelity
+              compare is ORDER-INSENSITIVE across keyword blocks (match by
+              keyword + id), not a positional text diff. Per-keyword example
+              files are single-keyword, so ordering rarely bites there; the
+              multi-keyword decks/ corpus exercises the reordering explicitly.
+  3. Idempotence: read(exported) -> write again -> assert BYTE-IDENTICAL to the
+              first export. This guarantees the writer is stable/canonical even
+              where it legitimately reformats the source.
+
+Comparison strategy (tests/roundtrip.py)
+  - Normalized text compare: trim trailing whitespace, normalize line endings and
+    trailing blank lines; optionally ignore comment-line ('$') reformatting.
+  - Field-level compare: re-parse both sides and diff keyword-by-keyword,
+    field-by-field (typed values, with float tolerance) so failures report the
+    exact keyword + field that diverged, not a raw text blob.
+  - Strict mode: byte-for-byte compare, used for examples already written in the
+    library's canonical output format (the strongest guarantee).
+  - Each example file may carry a sidecar/header directive selecting strict vs
+    normalized and the expected keyword class (default: normalized + idempotent).
+
+CI/perf
+  - The corpus runs in CI on every change; tests/data/large feeds a separate
+    benchmark/memory test (section 8) that can be marked slow/optional.
+
+
+================================================================================
+11. API DOCUMENTATION
+================================================================================
+Tooling
+  - Sphinx with autodoc + autosummary + napoleon (NumPy docstrings) and the
+    furo HTML theme. autodoc/autosummary/napoleon ship with Sphinx; furo is the
+    only extra theme dependency, sphinx-autobuild powers `--doc-serve`.
+  - API pages auto-generated from source: docstrings + type hints, no duplicated
+    hand-written signatures. Narrative pages (LS-DYNA format notes, keyword
+    coverage, include/transform guides, tutorials) live as reST alongside.
+  - Docstring style: NumPy (Parameters / Returns / Raises / Examples). Enforced
+    project-wide; public API must be documented.
+
+Layout (additions)
+  docs/
+    conf.py                      # Sphinx config (autodoc/napoleon/furo)
+    index.rst                    # overview / quickstart + toctree
+    guide/                       # narrative: format, keywords, includes, perf
+    api/                         # one page per package -> .. automodule:: ...
+  # build: `sphinx-build -b html docs docs/_build/html` (build.sh --doc)
+  # serve: `sphinx-autobuild docs docs/_build/html`     (build.sh --doc-serve)
+
+Conventions
+  - Type hints on all public functions/classes (also feed the docs).
+  - Doctest-able Examples in docstrings where practical; run under pytest
+    (--doctest-modules) so docs examples stay correct.
+  - Optionally publish via GitHub Pages / Read the Docs (deferred).
+
+Phase: docs scaffold lands in Phase 0; API stubs + guide pages grow per phase;
+polished in Phase 8.
+
+
+================================================================================
+12. OPEN QUESTIONS / TO CONFIRM LATER
+================================================================================
+- Package import name: RESOLVED -- the package root is HBMToolbox/ (was src/);
+  the parser is the HBMToolbox.DynaParser module (was "lsdyna"). Import as
+  `from HBMToolbox import DynaParser`. Post-processing lives in HBMToolbox.Tools.
+- Comment handling on write: re-emit original comments verbatim, or regenerate
+  the standard "$#" field-label headers? (Default: preserve originals.)
+- How aggressively to validate on read (strict vs lenient/best-effort).
+- Whether to extract keyword field tables from the PDFs semi-automatically or
+  transcribe by hand per class (default: hand-transcribe the in-scope set).
+================================================================================

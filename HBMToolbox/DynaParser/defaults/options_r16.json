@@ -1,0 +1,5903 @@
+{
+ "keywords": {
+  "*AIRBAG_REFERENCE_GEOMETRY": {
+   "iout": [
+    [
+     "0",
+     "Do not output the current reference node coordinates"
+    ],
+    [
+     "1",
+     "Store the current reference node coordinates for output to…"
+    ]
+   ]
+  },
+  "*AIRBAG_SHELL_REFERENCE_GEOMETRY": {
+   "iout": [
+    [
+     "0",
+     "Do not output the current reference node coordinates"
+    ],
+    [
+     "1",
+     "Store the current reference node coordinates for output to…"
+    ]
+   ]
+  },
+  "*BOUNDARY_PRESCRIBED_MOTION_NODE": {
+   "dof": [
+    [
+     "1",
+     "x-translational degree of freedom"
+    ],
+    [
+     "2",
+     "y-translational degree of freedom"
+    ],
+    [
+     "3",
+     "z-translational degree of freedom"
+    ],
+    [
+     "4",
+     "Translational motion in direction given by the VID"
+    ],
+    [
+     "-4",
+     "Translational motion in direction given by the VID"
+    ],
+    [
+     "5",
+     "x-rotational degree of freedom"
+    ],
+    [
+     "6",
+     "y-rotational degree of freedom"
+    ],
+    [
+     "7",
+     "z-rotational degree of freedom"
+    ],
+    [
+     "8",
+     "Rotational motion about an axis, parallel to vector VID…"
+    ],
+    [
+     "-8",
+     "Rotational motion about an axis, parallel to vector VID…"
+    ],
+    [
+     "9",
+     "Rotation with axis parallel to the x-axis and passing…"
+    ],
+    [
+     "-9",
+     "Rotation with axis parallel to the x-axis and passing…"
+    ],
+    [
+     "10",
+     "Rotation with axis parallel to the y-axis and passing…"
+    ],
+    [
+     "-10",
+     "Rotation with axis parallel to the y-axis and passing…"
+    ],
+    [
+     "11",
+     "Rotation with axis parallel to the z-axis and passing…"
+    ],
+    [
+     "-11",
+     "Rotation with axis parallel to the z-axis and passing…"
+    ],
+    [
+     "12",
+     "Translational motion in direction given by the normals to…"
+    ]
+   ],
+   "vad": [
+    [
+     "0",
+     "Velocity (rigid bodies and nodes)"
+    ],
+    [
+     "1",
+     "Acceleration (rigid bodies and nodes)"
+    ],
+    [
+     "2",
+     "Displacement (rigid bodies and nodes; see Remark 2)"
+    ],
+    [
+     "3",
+     "Velocity as a function of displacement"
+    ],
+    [
+     "4",
+     "Relative displacement"
+    ]
+   ]
+  },
+  "*CONSTRAINED_INTERPOLATION": {
+   "ddof": [
+    [
+     "1",
+     "x"
+    ],
+    [
+     "2",
+     "y"
+    ],
+    [
+     "3",
+     "z"
+    ],
+    [
+     "4",
+     "Rotation about x axis"
+    ],
+    [
+     "5",
+     "Rotation about y axis"
+    ],
+    [
+     "6",
+     "Rotation about z axis"
+    ]
+   ],
+   "fgm": [
+    [
+     "0",
+     "Use standard constraint processing for implicit"
+    ],
+    [
+     "1",
+     "Use special processing for this constraint for implicit only"
+    ]
+   ],
+   "ityp": [
+    [
+     "0",
+     "INID is a node ID"
+    ],
+    [
+     "1",
+     "INID is a node set ID"
+    ]
+   ]
+  },
+  "*CONSTRAINED_NODAL_RIGID_BODY": {
+   "drflag": [
+    [
+     "-7",
+     "Release the x, y, and z displacements in the global system"
+    ],
+    [
+     "-6",
+     "Release the z and x displacements in the global system"
+    ],
+    [
+     "-5",
+     "Release the y and z displacements in the global system"
+    ],
+    [
+     "-4",
+     "Release the x and y displacements in the global system"
+    ],
+    [
+     "-3",
+     "Release the z displacement in the global system"
+    ],
+    [
+     "-2",
+     "Release the y displacement in the global system"
+    ],
+    [
+     "-1",
+     "Release the x displacement in the global system"
+    ],
+    [
+     "0",
+     "Off for rigid body behavior"
+    ],
+    [
+     "1",
+     "Release the x displacement in the rigid body’s local system"
+    ],
+    [
+     "2",
+     "Release the y displacement in the rigid body’s local system"
+    ],
+    [
+     "3",
+     "Release the z displacement in the rigid body’s local system"
+    ],
+    [
+     "4",
+     "Release the x and y displacements in the rigid body’s…"
+    ],
+    [
+     "5",
+     "Release the y and z displacements in the rigid body’s…"
+    ],
+    [
+     "6",
+     "Release the z and x displacements in the rigid body’s…"
+    ],
+    [
+     "7",
+     "Release the x, y, and z displacements in the rigid body’s…"
+    ]
+   ],
+   "iprt": [
+    [
+     "1",
+     "Write data into rbdout"
+    ],
+    [
+     "2",
+     "Do not write data into rbdout"
+    ]
+   ],
+   "rrflag": [
+    [
+     "-7",
+     "Release the x, y, and z rotations in the global system"
+    ],
+    [
+     "-6",
+     "Release the z and x rotations in the global system"
+    ],
+    [
+     "-5",
+     "Release the y and z rotations in the global system"
+    ],
+    [
+     "-4",
+     "Release the x and y rotations in the global system"
+    ],
+    [
+     "-3",
+     "Release the z rotation in the global system"
+    ],
+    [
+     "-2",
+     "Release the y rotation in the global system"
+    ],
+    [
+     "-1",
+     "Release the x rotation in the global system"
+    ],
+    [
+     "0",
+     "Off for rigid body behavior"
+    ],
+    [
+     "1",
+     "Release the x rotation in the rigid body’s local system"
+    ],
+    [
+     "2",
+     "Release the y rotation in the rigid body’s local system"
+    ],
+    [
+     "3",
+     "Release z rotation in the rigid body’s local system"
+    ],
+    [
+     "4",
+     "Release the x and y rotations in the rigid body’s local…"
+    ],
+    [
+     "5",
+     "Release the y and z rotations in the rigid body’s local…"
+    ],
+    [
+     "6",
+     "Release the z and x rotations in the rigid body’s local…"
+    ],
+    [
+     "7",
+     "Release the x, y, and z rotations in the rigid body’s…"
+    ]
+   ]
+  },
+  "*CONSTRAINED_RIGID_BODIES": {
+   "iflag": [
+    [
+     "1",
+     "Update the center-of-gravity, the translational mass, and…"
+    ],
+    [
+     "0",
+     "The merged PIDC will not affect the properties defined in…"
+    ]
+   ]
+  },
+  "*CONSTRAINED_SPOTWELD": {
+   "sn": [
+    [
+     "0.0",
+     "The failure criterion is disabled"
+    ],
+    [
+     "GT.0.0",
+     "Normal force at spot weld failure"
+    ],
+    [
+     "LT.0.0",
+     "Curve ID which specifies the normal force at spot weld…"
+    ]
+   ],
+   "ss": [
+    [
+     "0.0",
+     "The failure criterion is disabled"
+    ],
+    [
+     "GT.0.0",
+     "Shear force at spot weld failure"
+    ],
+    [
+     "LT.0.0",
+     "Curve ID which specifies the shear force at spot weld…"
+    ]
+   ]
+  },
+  "*CONTACT_": {
+   "bt": [
+    [
+     "LT.0",
+     "Birth time is set to |BT|"
+    ],
+    [
+     "0",
+     "Birth time is inactive, meaning contact is always active"
+    ],
+    [
+     "GT.0",
+     "If DT = -9999, BT is interpreted as the curve or table ID…"
+    ]
+   ],
+   "dprfac": [
+    [
+     "0.0",
+     "Initial penetrations are always ignored"
+    ],
+    [
+     "GE.1.0",
+     "DPRFAC is a set ID used to limit the scope of DPRFAC"
+    ],
+    [
+     "LE.-1.0",
+     "|DPRFAC| is the load curve ID defining DPRFAC as a…"
+    ]
+   ],
+   "dt": [
+    [
+     "LT.0",
+     "If DT = -9999, BT is interpreted as the curve or table ID…"
+    ],
+    [
+     "0",
+     "DT defaults to 1020"
+    ],
+    [
+     "GT.0",
+     "DT sets the time at which the contact is deactivated. μ p3…"
+    ]
+   ],
+   "dtpchk": [
+    [
+     "0.0",
+     "Off (default)"
+    ],
+    [
+     "GT.0.0",
+     "Check and report segment penetrations at time intervals…"
+    ],
+    [
+     "LT.0.0",
+     "Check and report segment penetrations at time intervals…"
+    ]
+   ],
+   "dtstif": [
+    [
+     "0.0",
+     "Use the initial value that is used for time integration"
+    ],
+    [
+     "GT.0.0",
+     "Use the value specified"
+    ],
+    [
+     "LE.-1.0",
+     "|DTSTIF| is the ID of a curve that defines DTSTIF as a…"
+    ]
+   ],
+   "edgek": [
+    [
+     "0.0",
+     "Use the default penalty stiffness"
+    ],
+    [
+     "GT.0.0",
+     "Scale the stiffness by EDGEK"
+    ]
+   ],
+   "flangl": [
+    [
+     "0.0",
+     "No feature line is considered for surface fitting in…"
+    ],
+    [
+     "GT.0.0",
+     "Any edge with an angle between two contact segments bigger…"
+    ]
+   ],
+   "fs": [
+    [
+     "2",
+     "For a subset of SURFACE_TO_SURFACE type contacts (see…"
+    ],
+    [
+     "-2",
+     "If only one friction table is defined using *DEFINE_…"
+    ],
+    [
+     "-1",
+     "If the frictional coefficients defined in the *PART…"
+    ]
+   ],
+   "fstol": [
+    [
+     "0",
+     "No 2D belt initially inside a retractor is involved"
+    ],
+    [
+     "1",
+     "2D belts initially inside retractors are involved"
+    ]
+   ],
+   "i2d3d": [
+    [
+     "0",
+     "Search 2D elements (shells) before 3D elements (solids…"
+    ],
+    [
+     "1",
+     "Search 3D (solids, thick shells) elements before 2D…"
+    ]
+   ],
+   "igap": [
+    [
+     "LT.0",
+     "Like IGAP = 1 except the maximum distance between contact…"
+    ],
+    [
+     "1",
+     "Apply method to improve convergence (default)"
+    ],
+    [
+     "2",
+     "Do not apply method"
+    ],
+    [
+     "GT.2",
+     "Set IGAP = 1 for first IGAP − 2 converged equilibrium…"
+    ]
+   ],
+   "ignore": [
+    [
+     "LT.0",
+     "Applies only to the Mortar contact"
+    ],
+    [
+     "0",
+     "Take the default value from the fourth card of the…"
+    ],
+    [
+     "1",
+     "Allow initial penetrations to exist by tracking the…"
+    ],
+    [
+     "2",
+     "Allow initial penetrations to exist by tracking the…"
+    ],
+    [
+     "3",
+     "Applies only to the Mortar contact"
+    ],
+    [
+     "4",
+     "Applies only to the Mortar contact"
+    ]
+   ],
+   "ignroff": [
+    [
+     "0",
+     "Use default thicknesses"
+    ],
+    [
+     "1",
+     "Ignore the SURFA side thickness"
+    ],
+    [
+     "2",
+     "Ignore the SURFB side thickness"
+    ],
+    [
+     "3",
+     "Ignore the thickness of both sides"
+    ]
+   ],
+   "mpr": [
+    [
+     "0",
+     "Do not include"
+    ],
+    [
+     "1",
+     "SURFB side forces included"
+    ],
+    [
+     "2",
+     "Same as 1, but also allows for SURFB nodes to be written…"
+    ]
+   ],
+   "mstyp": [
+    [
+     "0",
+     "Segment set ID"
+    ],
+    [
+     "1",
+     "Shell element set ID"
+    ],
+    [
+     "2",
+     "Part set ID"
+    ],
+    [
+     "3",
+     "Part ID"
+    ],
+    [
+     "5",
+     "Include all non-spot-weld parts (SURFB field is ignored)"
+    ],
+    [
+     "6",
+     "Part set ID for exempted parts"
+    ],
+    [
+     "7",
+     "Branch ID"
+    ]
+   ],
+   "pstiff": [
+    [
+     "0",
+     "Default determined by the setting of PSTIFF on…"
+    ],
+    [
+     "1",
+     "Based on nodal masses or on material density and segment…"
+    ],
+    [
+     "2",
+     "Based on material density and segment dimensions"
+    ]
+   ],
+   "q2tri": [
+    [
+     "0",
+     "Off (default)"
+    ],
+    [
+     "1",
+     "On for all SURFA shell segments"
+    ],
+    [
+     "2",
+     "On for all SURFB shell segments"
+    ],
+    [
+     "3",
+     "On for all shell segments"
+    ],
+    [
+     "4",
+     "On for all shell segments of material type 34"
+    ]
+   ],
+   "sbopt": [
+    [
+     "1",
+     "Pinball edge-edge contact (not recommended)"
+    ],
+    [
+     "2",
+     "Assume planer segments (default)"
+    ],
+    [
+     "3",
+     "Warped segment checking"
+    ],
+    [
+     "4",
+     "Sliding option (not recommended when using DEPTH = 5, 25…"
+    ],
+    [
+     "5",
+     "Do options 3 and 4 (not recommended when using DEPTH = 5…"
+    ]
+   ],
+   "sfnbr": [
+    [
+     "0.0",
+     "Off (default)"
+    ],
+    [
+     "GT.0.0",
+     "Check neighbor segments for contact"
+    ],
+    [
+     "LT.0.0",
+     "Neighbor segment checking with improved energy balance…"
+    ]
+   ],
+   "sharec": [
+    [
+     "0",
+     "Segments that share constraints are not checked for contact"
+    ],
+    [
+     "1",
+     "Segments that share constraints are checked for contact"
+    ]
+   ],
+   "shledg": [
+    [
+     "0",
+     "Default to SHLEDG on *CONTROL_CONTACT"
+    ],
+    [
+     "1",
+     "Shell edges are assumed to be square and are flush with…"
+    ],
+    [
+     "2",
+     "Shell edges are assumed to be round with a radius equal to…"
+    ]
+   ],
+   "shloff": [
+    [
+     "0",
+     "The setting of CNTCO on *CONTROL_SHELL determines the…"
+    ],
+    [
+     "1",
+     "The contact reference plane coincides with shell reference…"
+    ]
+   ],
+   "shlthk": [
+    [
+     "0",
+     "Thickness is not considered"
+    ],
+    [
+     "1",
+     "Thickness is considered, but rigid bodies are excluded"
+    ],
+    [
+     "2",
+     "Thickness is considered including rigid bodies"
+    ]
+   ],
+   "snlog": [
+    [
+     "0",
+     "Logic is enabled (default)"
+    ],
+    [
+     "1",
+     "Logic is skipped (sometimes recommended for metal forming…"
+    ],
+    [
+     "2",
+     "Do a thick segment check and report the results to the…"
+    ],
+    [
+     "3",
+     "Do not do a thick segment check"
+    ]
+   ],
+   "soft": [
+    [
+     "0",
+     "Standard penalty formulation"
+    ],
+    [
+     "1",
+     "Soft constraint penalty formulation"
+    ],
+    [
+     "2",
+     "Segment-to-segment contact penalty formulation"
+    ],
+    [
+     "4",
+     "Constraint approach for FORMING contacts"
+    ],
+    [
+     "6",
+     "Special contact algorithm to handle sheet blank edge…"
+    ]
+   ],
+   "spr": [
+    [
+     "0",
+     "Do not include"
+    ],
+    [
+     "1",
+     "SURFA side forces included"
+    ],
+    [
+     "2",
+     "Same as 1 but also allows for SURFA nodes to be written as…"
+    ]
+   ],
+   "srnde": [
+    [
+     "0",
+     "Exterior shell edges have their usual treatment where the…"
+    ],
+    [
+     "1",
+     "The contact surface is rounded at exterior shell edges but…"
+    ],
+    [
+     "2",
+     "The shell edges are square"
+    ]
+   ],
+   "ssftyp": [
+    [
+     "0",
+     "Use SSF from the tracked segment as determined by the SOFT…"
+    ],
+    [
+     "1",
+     "Use the larger of the SSF values"
+    ],
+    [
+     "2",
+     "Use the smaller of the SSF values"
+    ]
+   ],
+   "sstyp": [
+    [
+     "0",
+     "Segment set ID for surface-to-surface contact"
+    ],
+    [
+     "1",
+     "Shell element set ID for surface-to-surface contact"
+    ],
+    [
+     "2",
+     "Part set ID"
+    ],
+    [
+     "3",
+     "Part ID"
+    ],
+    [
+     "4",
+     "Node set ID for nodes-to-surface contact"
+    ],
+    [
+     "5",
+     "Include all non-spot-weld parts (SURFA field is ignored)"
+    ],
+    [
+     "6",
+     "Part set ID for exempted parts"
+    ],
+    [
+     "7",
+     "Branch ID"
+    ]
+   ],
+   "swtpr": [
+    [
+     "0",
+     "Use full thickness constant segments"
+    ],
+    [
+     "1",
+     "Use tapered segments"
+    ]
+   ],
+   "tcso": [
+    [
+     "0",
+     "Off (default)"
+    ],
+    [
+     "1",
+     "Only consider segments in the contact definition"
+    ]
+   ],
+   "tetfac": [
+    [
+     "0.0",
+     "Same behavior as in R11 for backward compatibility"
+    ],
+    [
+     "GT.0.5",
+     "Scale factor is TETFAC"
+    ]
+   ],
+   "thkopt": [
+    [
+     "0",
+     "Default is taken from the control card"
+    ],
+    [
+     "1",
+     "Thickness offsets are included"
+    ],
+    [
+     "2",
+     "Thickness offsets are not included (old way)"
+    ]
+   ],
+   "tiedid": [
+    [
+     "0",
+     "Off (default)"
+    ],
+    [
+     "1",
+     "On"
+    ]
+   ]
+  },
+  "*CONTACT_2D": {
+   "soft": [
+    [
+     "0",
+     "Penalty formulation"
+    ],
+    [
+     "1",
+     "Soft constraint formulation The soft constraint may be…"
+    ]
+   ]
+  },
+  "*CONTROL_ACCURACY": {
+   "exacc": [
+    [
+     "0.0",
+     "Off (default)"
+    ],
+    [
+     "GT.0.0",
+     "On (see Remark 5)"
+    ]
+   ],
+   "iacc": [
+    [
+     "-1",
+     "Off"
+    ],
+    [
+     "0",
+     "On (only for implicit)"
+    ],
+    [
+     "1",
+     "On (only for implicit)"
+    ],
+    [
+     "2",
+     "On (partially also for explicit, for compatibility when…"
+    ]
+   ],
+   "inn": [
+    [
+     "-4",
+     "On for both shell and solid elements except triangular…"
+    ],
+    [
+     "-2",
+     "On for shell elements except triangular shells"
+    ],
+    [
+     "1",
+     "Off (default for explicit)"
+    ],
+    [
+     "2",
+     "On for shell and thick shell elements (default for implicit)"
+    ],
+    [
+     "3",
+     "On for solid elements"
+    ],
+    [
+     "4",
+     "On for shell, thick shell, and solid elements"
+    ]
+   ],
+   "osu": [
+    [
+     "0",
+     "Off (default)"
+    ],
+    [
+     "1",
+     "On"
+    ]
+   ],
+   "srtflg": [
+    [
+     "0",
+     "Off (default)"
+    ],
+    [
+     "1",
+     "On"
+    ]
+   ]
+  },
+  "*CONTROL_BULK_VISCOSITY": {
+   "btype": [
+    [
+     "0",
+     "The bulk viscosity is turned off for beams"
+    ],
+    [
+     "1",
+     "The bulk viscosity is turned on for beam types 1 and 11"
+    ],
+    [
+     "2",
+     "The bulk viscosity is turned on for beam type 1 and 11"
+    ]
+   ],
+   "tstype": [
+    [
+     "0",
+     "The bulk viscosity is turned off for thick shells"
+    ],
+    [
+     "1",
+     "The bulk viscosity is turned on for thick shells 5, 6, and 7"
+    ]
+   ],
+   "type": [
+    [
+     "-2",
+     "Same as -1 but the internal energy dissipated by the…"
+    ],
+    [
+     "-1",
+     "Same as 1 but also includes viscosity in shell…"
+    ],
+    [
+     "1",
+     "Standard bulk viscosity"
+    ],
+    [
+     "2",
+     "Richards-Wilkins bulk viscosity"
+    ]
+   ]
+  },
+  "*CONTROL_CONTACT": {
+   "ecdt": [
+    [
+     "0",
+     "Contact time size may control DT"
+    ],
+    [
+     "1",
+     "Contact is not considered in DT determination"
+    ]
+   ],
+   "enmass": [
+    [
+     "0",
+     "Eroded nodes are not considered in the contact algorithm"
+    ],
+    [
+     "1",
+     "Eroded nodes of solid elements remain active in the…"
+    ],
+    [
+     "2",
+     "Eroded nodes of solid and shell elements remain active in…"
+    ]
+   ],
+   "interm": [
+    [
+     "0",
+     "Off"
+    ],
+    [
+     "1",
+     "On"
+    ]
+   ],
+   "islchk": [
+    [
+     "1",
+     "No checking (default)"
+    ],
+    [
+     "2",
+     "Full check of initial penetration is performed"
+    ]
+   ],
+   "orien": [
+    [
+     "1",
+     "Active for automated (part) input only (default)"
+    ],
+    [
+     "2",
+     "Active for manual (segment) and automated (part) input"
+    ],
+    [
+     "3",
+     "Inactive for non-forming contact"
+    ],
+    [
+     "4",
+     "Inactive for *CONTACT_FORMING types and *CONTACT_DRAWBEAD"
+    ]
+   ],
+   "penopt": [
+    [
+     "1",
+     "Minimum of reference segment and tracked node (default for…"
+    ],
+    [
+     "2",
+     "Use reference segment stiffness (old way)"
+    ],
+    [
+     "3",
+     "Use tracked node value"
+    ],
+    [
+     "4",
+     "Use tracked node value, area or mass weighted"
+    ],
+    [
+     "5",
+     "Same as 4 but inversely proportional to the shell thickness"
+    ]
+   ],
+   "rwpnal": [
+    [
+     "LT.0.0",
+     "All nodes are treated by the penalty method"
+    ],
+    [
+     "0.0",
+     "The constraint method is used and nodal points which…"
+    ],
+    [
+     "GT.0.0",
+     "Rigid body nodes are treated by the penalty method, and…"
+    ]
+   ],
+   "shlthk": [
+    [
+     "0",
+     "Thickness is not considered"
+    ],
+    [
+     "1",
+     "Thickness is considered, but rigid bodies are excluded"
+    ],
+    [
+     "2",
+     "Thickness is considered, including rigid bodies"
+    ]
+   ],
+   "ssthk": [
+    [
+     "0",
+     "Default contact thickness may be controlled by shell…"
+    ],
+    [
+     "1",
+     "Default contact thickness is equal to the shell thickness"
+    ]
+   ],
+   "thkchg": [
+    [
+     "0",
+     "No consideration (default)"
+    ],
+    [
+     "1",
+     "Shell thickness changes are included"
+    ],
+    [
+     "2",
+     "Applies to MPP only"
+    ]
+   ],
+   "tiedprj": [
+    [
+     "0",
+     "Eliminate gaps by projection nodes"
+    ],
+    [
+     "1",
+     "Bypass projection"
+    ]
+   ]
+  },
+  "*CONTROL_COUPLING": {
+   "flipx": [
+    [
+     "0",
+     "off"
+    ],
+    [
+     "1",
+     "on"
+    ]
+   ],
+   "flipy": [
+    [
+     "0",
+     "off"
+    ],
+    [
+     "1",
+     "on"
+    ]
+   ],
+   "flipz": [
+    [
+     "0",
+     "off"
+    ],
+    [
+     "1",
+     "on"
+    ]
+   ],
+   "subcyl": [
+    [
+     "0",
+     "Set to 1"
+    ],
+    [
+     "GT.0",
+     "SUBCYL must be an integer equal to the number of LSDYNA…"
+    ]
+   ]
+  },
+  "*CONTROL_DYNAMIC_RELAXATION": {
+   "idrflg": [
+    [
+     "-999",
+     "Dynamic relaxation not activated even if specified on a…"
+    ],
+    [
+     "-3",
+     "Dynamic relaxation is activated as with IDRFLG = 1, but…"
+    ],
+    [
+     "-1",
+     "Dynamic relaxation is activated, and time history output…"
+    ],
+    [
+     "0",
+     "Not active"
+    ],
+    [
+     "1",
+     "Dynamic relaxation is activated"
+    ],
+    [
+     "2",
+     "Initialization to a prescribed geometry, see Remark 4"
+    ],
+    [
+     "3",
+     "Dynamic relaxation is activated as with IDRFLG = 1, but…"
+    ],
+    [
+     "5",
+     "Initialize implicitly"
+    ],
+    [
+     "6",
+     "Initialize implicitly but only for the part set specified…"
+    ]
+   ],
+   "irelal": [
+    [
+     "0",
+     "Not active"
+    ],
+    [
+     "1",
+     "Active"
+    ]
+   ]
+  },
+  "*CONTROL_ENERGY": {
+   "hgen": [
+    [
+     "1",
+     "Hourglass energy is not computed (default)"
+    ],
+    [
+     "2",
+     "Hourglass energy is computed and included in the energy…"
+    ]
+   ],
+   "irgen": [
+    [
+     "1",
+     "Initial reference geometry energy is not computed"
+    ],
+    [
+     "2",
+     "Initial reference geometry energy is computed and included…"
+    ]
+   ],
+   "rwen": [
+    [
+     "1",
+     "Energy dissipation is not computed"
+    ],
+    [
+     "2",
+     "Energy dissipation is computed and included in the energy…"
+    ]
+   ],
+   "rylen": [
+    [
+     "1",
+     "Energy dissipation is not computed (default)"
+    ],
+    [
+     "2",
+     "Energy dissipation is computed and included in the energy…"
+    ]
+   ],
+   "slnten": [
+    [
+     "1",
+     "Energy dissipation is not computed"
+    ],
+    [
+     "2",
+     "Energy dissipation is computed and included in the energy…"
+    ]
+   ]
+  },
+  "*CONTROL_HOURGLASS": {
+   "ihq": [
+    [
+     "0",
+     "See Remark 1"
+    ],
+    [
+     "1",
+     "Standard viscous form (may inhibit body rotation if solid…"
+    ],
+    [
+     "2",
+     "Viscous form, Flanagan-Belytschko integration for solid…"
+    ],
+    [
+     "3",
+     "Viscous form, Flanagan-Belytschko with exact volume…"
+    ],
+    [
+     "4",
+     "Stiffness form of type 2 (Flanagan-Belytschko)"
+    ],
+    [
+     "5",
+     "Stiffness form of type 3 (Flanagan-Belytschko) for solid…"
+    ],
+    [
+     "6",
+     "Belytschko-Bindeman [1993] assumed strain co-rotational…"
+    ],
+    [
+     "7",
+     "Linear total strain form of type 6 hourglass control"
+    ],
+    [
+     "8",
+     "Activates full projection warping stiffness for shell…"
+    ],
+    [
+     "9",
+     "Puso [2000] enhanced assumed strain stiffness form for 3D…"
+    ],
+    [
+     "10",
+     "Cosserat Point Element (CPE) developed by Jabareen and…"
+    ]
+   ]
+  },
+  "*CONTROL_MAT": {
+   "maef": [
+    [
+     "0",
+     "All *MAT_ADD_EROSION, *MAT_ADD_DAMAGE_- DIEM, and…"
+    ],
+    [
+     "1",
+     "Switch off all *MAT_ADD_EROSION, *MAT_ADD_- DAMAGE_DIEM…"
+    ]
+   ],
+   "umchk": [
+    [
+     "0",
+     "Warning is issued if only unmodified subroutines are called"
+    ],
+    [
+     "1",
+     "Error termination occurs if only unmodified subroutines…"
+    ]
+   ]
+  },
+  "*CONTROL_OUTPUT": {
+   "iaccop": [
+    [
+     "0",
+     "No average (default)"
+    ],
+    [
+     "1",
+     "Averaged between output intervals"
+    ],
+    [
+     "2",
+     "Accelerations for each time step are stored internally and…"
+    ]
+   ],
+   "ipnint": [
+    [
+     "0",
+     "100 elements with the smallest time step sizes are printed"
+    ],
+    [
+     "1",
+     "Time step sizes for all elements are printed"
+    ],
+    [
+     "GT.1",
+     "IPNINT elements with the smallest time step sizes are…"
+    ]
+   ],
+   "neecho": [
+    [
+     "0",
+     "All data printed"
+    ],
+    [
+     "1",
+     "Nodal printing is suppressed"
+    ],
+    [
+     "2",
+     "Element printing is suppressed"
+    ],
+    [
+     "3",
+     "Both nodal and element printing is suppressed"
+    ]
+   ],
+   "npopt": [
+    [
+     "0",
+     "No suppression"
+    ],
+    [
+     "1",
+     "Nodal coordinates, element connectivities, rigid wall…"
+    ]
+   ],
+   "nrefup": [
+    [
+     "0",
+     "Do not update reference node"
+    ],
+    [
+     "1",
+     "Update reference node"
+    ]
+   ]
+  },
+  "*CONTROL_PARALLEL": {
+   "numrhs": [
+    [
+     "0",
+     "Same as NCPU, always recommended"
+    ],
+    [
+     "1",
+     "Allocate only one"
+    ]
+   ],
+   "para": [
+    [
+     "0",
+     "Off"
+    ],
+    [
+     "1",
+     "On (see Remark 3)"
+    ],
+    [
+     "2",
+     "On (see Remark 3)"
+    ]
+   ]
+  },
+  "*CONTROL_RIGID": {
+   "jntf": [
+    [
+     "0",
+     "Incremental update"
+    ],
+    [
+     "1",
+     "Total formulation (exact)"
+    ],
+    [
+     "2",
+     "Total formulation intended for implicit analysis"
+    ]
+   ],
+   "lmf": [
+    [
+     "0",
+     "Penalty formulation for joints (default)"
+    ],
+    [
+     "1",
+     "Lagrange-multiplier-based formulation for joints"
+    ]
+   ],
+   "metalf": [
+    [
+     "0",
+     "Full treatment"
+    ],
+    [
+     "1",
+     "Fast update for metal forming applications"
+    ]
+   ],
+   "orthmd": [
+    [
+     "0",
+     "True"
+    ],
+    [
+     "1",
+     "False"
+    ]
+   ],
+   "partm": [
+    [
+     "0",
+     "True"
+    ],
+    [
+     "1",
+     "False"
+    ]
+   ],
+   "plotel": [
+    [
+     "0",
+     "No generation"
+    ],
+    [
+     "1",
+     "One part is generated for all nodal rigid bodies with the…"
+    ],
+    [
+     "2",
+     "One part is generated for each nodal rigid body in the…"
+    ]
+   ],
+   "rbsms": [
+    [
+     "0",
+     "Off"
+    ],
+    [
+     "1",
+     "On"
+    ]
+   ],
+   "sparse": [
+    [
+     "0",
+     "False"
+    ],
+    [
+     "1",
+     "True"
+    ]
+   ]
+  },
+  "*CONTROL_SHELL": {
+   "bwc": [
+    [
+     "1",
+     "Belytschko-Wong-Chiang warping stiffness added"
+    ],
+    [
+     "2",
+     "Belytschko-Tsay (default)"
+    ]
+   ],
+   "esort": [
+    [
+     "0",
+     "Do not sort (default)"
+    ],
+    [
+     "1",
+     "Sort (switch to C0 triangular shell formulation 4, or if a…"
+    ],
+    [
+     "2",
+     "Sort (switch to DKT triangular shell formulation 17, or if…"
+    ]
+   ],
+   "irnxx": [
+    [
+     "-2",
+     "Unique nodal fibers that are incrementally updated based…"
+    ],
+    [
+     "-1",
+     "Recomputed fiber directions each cycle (see Remark 1)"
+    ],
+    [
+     "0",
+     "Default set to -1"
+    ],
+    [
+     "1",
+     "Compute on restarts"
+    ]
+   ],
+   "istupd": [
+    [
+     "0",
+     "No thickness change (default)"
+    ],
+    [
+     "1",
+     "Membrane straining causes thickness change in 3 and 4 node…"
+    ],
+    [
+     "2",
+     "Membrane straining causes thickness change in 8 node thick…"
+    ],
+    [
+     "3",
+     "Options 1 and 2 apply"
+    ],
+    [
+     "4",
+     "Option 1 applies, but the elastic strains are neglected…"
+    ],
+    [
+     "5",
+     "Same as 1, but thickness changes are stored with double…"
+    ],
+    [
+     "6",
+     "Same as 4, but thickness changes are stored with double…"
+    ]
+   ],
+   "miter": [
+    [
+     "1",
+     "Iterative plasticity with 3 secant iterations (default)"
+    ],
+    [
+     "2",
+     "Full iterative plasticity"
+    ],
+    [
+     "3",
+     "Radial return noniterative plasticity"
+    ]
+   ],
+   "proj": [
+    [
+     "0",
+     "Drill projection"
+    ],
+    [
+     "1",
+     "Full projection"
+    ]
+   ],
+   "theory": [
+    [
+     "1",
+     "Hughes-Liu"
+    ],
+    [
+     "2",
+     "Belytschko-Tsay (default)"
+    ],
+    [
+     "3",
+     "BCIZ triangular shell (not recommended)"
+    ],
+    [
+     "4",
+     "C0 triangular shell"
+    ],
+    [
+     "5",
+     "Belytschko-Tsay membrane"
+    ],
+    [
+     "6",
+     "S/R Hughes Liu"
+    ],
+    [
+     "7",
+     "S/R co-rotational Hughes Liu"
+    ],
+    [
+     "8",
+     "Belytschko-Leviathan shell"
+    ],
+    [
+     "9",
+     "Fully integrated Belytschko-Tsay membrane"
+    ],
+    [
+     "10",
+     "Belytschko-Wong-Chiang"
+    ],
+    [
+     "11",
+     "Fast (co-rotational) Hughes-Liu"
+    ],
+    [
+     "12",
+     "Plane stress (xy-plane)"
+    ],
+    [
+     "13",
+     "Plane strain (xy-plane)"
+    ],
+    [
+     "14",
+     "Axisymmetric solid (y-axis of symmetry) – area weighted"
+    ],
+    [
+     "15",
+     "Axisymmetric solid (y-axis of symmetry) – volume weighted"
+    ],
+    [
+     "16",
+     "Fully integrated shell element (very fast)"
+    ],
+    [
+     "17",
+     "Discrete Kirchhoff triangular shell (DKT)"
+    ],
+    [
+     "18",
+     "Discrete Kirchhoff linear shell either quadrilateral or…"
+    ],
+    [
+     "20",
+     "C0 linear shell element with 6 DOF per node"
+    ],
+    [
+     "21",
+     "C0 linear shell element with 5 DOF per node with the…"
+    ],
+    [
+     "25",
+     "Belytschko-Tsay shell with thickness stretch"
+    ],
+    [
+     "26",
+     "Fully integrated shell with thickness stretch"
+    ],
+    [
+     "27",
+     "C0 triangular shell with thickness stretch"
+    ]
+   ]
+  },
+  "*CONTROL_SOLID": {
+   "esort": [
+    [
+     "0",
+     "No sorting (default)"
+    ],
+    [
+     "1",
+     "Sort tetrahedron to type 10"
+    ],
+    [
+     "2",
+     "Sort tetrahedron to type 10"
+    ],
+    [
+     "3",
+     "Same as 1 but also print switched elements in messag file"
+    ],
+    [
+     "4",
+     "Same as 2 but also print switched elements in messag file"
+    ],
+    [
+     "11",
+     "Same a 1 except sort tetrahedron to type 13"
+    ],
+    [
+     "12",
+     "Same a 2 except sort tetrahedron to type 13"
+    ],
+    [
+     "13",
+     "Same a 3 except sort tetrahedron to type 13"
+    ],
+    [
+     "14",
+     "Same a 4 except sort tetrahedron to type 13"
+    ]
+   ],
+   "fmatrx": [
+    [
+     "1",
+     "Update incrementally in time"
+    ],
+    [
+     "2",
+     "Directly compute F"
+    ]
+   ],
+   "swlocl": [
+    [
+     "1",
+     "Stresses in the global coordinate system (default)"
+    ],
+    [
+     "2",
+     "Stresses in the element coordinate system"
+    ]
+   ]
+  },
+  "*CONTROL_SOLUTION": {
+   "isnan": [
+    [
+     "0",
+     "No checking"
+    ],
+    [
+     "1",
+     "Checking is active"
+    ]
+   ],
+   "lcacc": [
+    [
+     "0",
+     "No truncation"
+    ],
+    [
+     "NE.0",
+     "Truncate"
+    ]
+   ],
+   "nocopy": [
+    [
+     "0",
+     "Not active"
+    ],
+    [
+     "1",
+     "Active"
+    ]
+   ],
+   "soln": [
+    [
+     "0",
+     "Structural analysis only"
+    ],
+    [
+     "1",
+     "Thermal analysis only"
+    ],
+    [
+     "2",
+     "Combined structural, multiphysics, and thermal analysis"
+    ]
+   ]
+  },
+  "*CONTROL_TERMINATION": {
+   "nosol": [
+    [
+     "0",
+     "Off (default)"
+    ],
+    [
+     "1",
+     "On"
+    ]
+   ]
+  },
+  "*CONTROL_TIMESTEP": {
+   "erode": [
+    [
+     "0",
+     "Calculation will terminate if the solution time step drops…"
+    ],
+    [
+     "1",
+     "Solid elements or thick shell elements that cause the time…"
+    ],
+    [
+     "10",
+     "Shell elements with time step below tsmin will erode"
+    ],
+    [
+     "11",
+     "Same as ERODE = 1 but shell elements will also erode"
+    ],
+    [
+     "100",
+     "Beam elements with time step below tsmin will erode"
+    ],
+    [
+     "101",
+     "Same as ERODE = 1 but beam elements will also erode"
+    ],
+    [
+     "110",
+     "Beam and shell elements will erode"
+    ],
+    [
+     "111",
+     "Same as ERODE = 1 but beam and shell elements will also…"
+    ]
+   ],
+   "ihdo": [
+    [
+     "0",
+     "Default method"
+    ],
+    [
+     "1",
+     "Modified method to improve time step continuity"
+    ]
+   ],
+   "imscl": [
+    [
+     "0",
+     "No selective mass scaling"
+    ],
+    [
+     "1",
+     "All parts undergo selective mass scaling"
+    ],
+    [
+     "LT.0",
+     "Recommended"
+    ]
+   ],
+   "isdo": [
+    [
+     "0",
+     "Characteristic length is given by area . min(longest side…"
+    ],
+    [
+     "1",
+     "Characteristic length is given by area . longest diagonal"
+    ],
+    [
+     "2",
+     "Based on bar wave speed and, area max [shortest side, ] .…"
+    ],
+    [
+     "3",
+     "This feature is currently unavailable"
+    ]
+   ],
+   "ms1st": [
+    [
+     "0",
+     "Mass scaling is considered throughout the analysis to…"
+    ],
+    [
+     "1",
+     "Added mass is calculated at the first time step and…"
+    ]
+   ],
+   "rmscl": [
+    [
+     "0.0",
+     "Only translational inertia are selectively mass scaled"
+    ],
+    [
+     "NE.0.0",
+     "Both translational and rotational inertia are selectively…"
+    ]
+   ]
+  },
+  "*DAMPING_GLOBAL": {
+   "lcid": [
+    [
+     "0",
+     "a constant damping factor as defined by VALDMP is used"
+    ],
+    [
+     "GT.0",
+     "system damping is given by load curve LCID (which must be…"
+    ]
+   ]
+  },
+  "*DAMPING_PART_STIFFNESS": {
+   "coef": [
+    [
+     "LT.0.0",
+     "Rayleigh damping coefficient in units of time, set based…"
+    ],
+    [
+     "0.0",
+     "Inactive"
+    ],
+    [
+     "GT.0.0",
+     "Unitless damping coefficient for stiffness weighted damping"
+    ]
+   ]
+  },
+  "*DATABASE_EXTENT_BINARY": {
+   "engflg": [
+    [
+     "1",
+     "Include (default)"
+    ],
+    [
+     "2",
+     "Exclude"
+    ]
+   ],
+   "epsflg": [
+    [
+     "1",
+     "Include (default)"
+    ],
+    [
+     "2",
+     "Exclude for shells, include for solids"
+    ],
+    [
+     "3",
+     "Exclude for shells and solids"
+    ]
+   ],
+   "rltflg": [
+    [
+     "1",
+     "Include (default)"
+    ],
+    [
+     "2",
+     "Exclude"
+    ]
+   ],
+   "sigflg": [
+    [
+     "1",
+     "Include (default)"
+    ],
+    [
+     "2",
+     "Exclude for shells, include for solids"
+    ],
+    [
+     "3",
+     "Exclude for shells and solids"
+    ]
+   ]
+  },
+  "*DATABASE_EXTENT_D3PART": {
+   "engflg": [
+    [
+     "1",
+     "Include (default)"
+    ],
+    [
+     "2",
+     "Exclude"
+    ]
+   ],
+   "epsflg": [
+    [
+     "1",
+     "Include (default)"
+    ],
+    [
+     "2",
+     "Exclude"
+    ]
+   ],
+   "rltflg": [
+    [
+     "1",
+     "Include (default)"
+    ],
+    [
+     "2",
+     "Exclude"
+    ]
+   ],
+   "sigflg": [
+    [
+     "1",
+     "Include (default)"
+    ],
+    [
+     "2",
+     "Exclude"
+    ]
+   ]
+  },
+  "*DATABASE_FORMAT": {
+   "ibinary": [
+    [
+     "0",
+     "64 bit format for binary output (default for double…"
+    ],
+    [
+     "1",
+     "32 bit IEEE format for binary output"
+    ]
+   ],
+   "iform": [
+    [
+     "0",
+     "LS-DYNA database format (default)"
+    ],
+    [
+     "1",
+     "Other database format (generally disabled since R12; see…"
+    ],
+    [
+     "2",
+     "Both database formats (generally…"
+    ]
+   ]
+  },
+  "*DEFINE_CURVE": {
+   "dattyp": [
+    [
+     "-100",
+     "For defining the proxy, α, from experiments for the…"
+    ],
+    [
+     "-2",
+     "For fabric stress as a function of strain curves (*MAT_…"
+    ],
+    [
+     "0",
+     "General case for time-dependent curves, force as a…"
+    ],
+    [
+     "1",
+     "For general (x, y) data curves whose abscissa values do…"
+    ],
+    [
+     "6",
+     "For general (r, s) data (coordinates in a 2D parametric…"
+    ]
+   ],
+   "sidr": [
+    [
+     "0",
+     "Load curve used in the normal analysis phase only or for…"
+    ],
+    [
+     "1",
+     "Load curve used in the dynamic relaxation phase but not…"
+    ],
+    [
+     "2",
+     "Load curve applies to both the dynamic relaxation phase…"
+    ]
+   ]
+  },
+  "*DEFINE_CURVE_FUNCTION": {
+   "sidr": [
+    [
+     "0",
+     "Load curve used in transient analysis only or for other…"
+    ],
+    [
+     "1",
+     "Load curve used in stress initialization but not transient…"
+    ],
+    [
+     "2",
+     "Load curve applies to both initialization and transient…"
+    ]
+   ]
+  },
+  "*DEFINE_CURVE_SMOOTH": {
+   "sidr": [
+    [
+     "0",
+     "Load curve is used in transient analysis only or for other…"
+    ],
+    [
+     "1",
+     "Load curve is used in stress initialization but not…"
+    ],
+    [
+     "2",
+     "Load curve applies to both initialization and transient…"
+    ]
+   ]
+  },
+  "*DEFINE_ELEMENT_DEATH_BEAM": {
+   "inout": [
+    [
+     "0",
+     "Elements inside the box"
+    ],
+    [
+     "1",
+     "Elements outside the box"
+    ]
+   ],
+   "percent": [
+    [
+     "0.0",
+     "When one element fails, all elements in the group will be…"
+    ],
+    [
+     "GT.0.0",
+     "Percentage of elements failed before elements in group…"
+    ]
+   ]
+  },
+  "*DEFINE_FRICTION": {
+   "icnep": [
+    [
+     "0",
+     "The existence of parts or part sets is checked, and an…"
+    ],
+    [
+     "1",
+     "The existence of parts or part sets is checked, and lines…"
+    ]
+   ]
+  },
+  "*DEFINE_SD_ORIENTATION": {
+   "iop": [
+    [
+     "0",
+     "deflections/rotations are measured and forces/moments…"
+    ],
+    [
+     "1",
+     "deflections/rotations are measured and forces/moments…"
+    ],
+    [
+     "2",
+     "deflections/rotations are measured and forces/moments…"
+    ],
+    [
+     "3",
+     "deflections/rotations are measured and forces/moments…"
+    ]
+   ]
+  },
+  "*DEFINE_TABLE_COMPACT": {
+   "inexetc": [
+    [
+     "0",
+     "Off"
+    ],
+    [
+     "1",
+     "On"
+    ]
+   ],
+   "iscale": [
+    [
+     "0",
+     "Off"
+    ],
+    [
+     "1",
+     "On"
+    ]
+   ],
+   "mathis": [
+    [
+     "0",
+     "Off"
+    ],
+    [
+     "1",
+     "On"
+    ]
+   ]
+  },
+  "*DEFORMABLE_TO_RIGID_AUTOMATIC": {
+   "code": [
+    [
+     "0",
+     "Switch takes place at time 1"
+    ],
+    [
+     "1",
+     "Switch takes place between time 1 and time 2 if rigid wall…"
+    ],
+    [
+     "2",
+     "Switch takes place between time 1 and time 2 if contact…"
+    ],
+    [
+     "3",
+     "Switch takes place between time 1 and time 2 if rigid wall…"
+    ],
+    [
+     "4",
+     "Switch takes place between time 1 and time 2 if contact…"
+    ],
+    [
+     "5",
+     "Switch is controlled by *SENSOR_CONTROL with TYPE = DEF2RIG"
+    ]
+   ],
+   "ncsf": [
+    [
+     "0",
+     "No change"
+    ],
+    [
+     "1",
+     "Delete"
+    ],
+    [
+     "2",
+     "Activate"
+    ]
+   ],
+   "nrbf": [
+    [
+     "0",
+     "No further action"
+    ],
+    [
+     "1",
+     "Delete all remaining nodal rigid bodies, that is, delete…"
+    ],
+    [
+     "2",
+     "Activate nodal rigid bodies"
+    ]
+   ],
+   "paired": [
+    [
+     "0",
+     "SWSET is not paired to another switch set"
+    ],
+    [
+     "1",
+     "SWSET is paired with switch set RELSW and is the first…"
+    ],
+    [
+     "-1",
+     "SWSET is paired with switch set RELSW and is the second…"
+    ]
+   ],
+   "rwf": [
+    [
+     "0",
+     "No change"
+    ],
+    [
+     "1",
+     "Delete"
+    ],
+    [
+     "2",
+     "Activate"
+    ]
+   ]
+  },
+  "*ELEMENT_INERTIA": {
+   "csid": [
+    [
+     "0",
+     "Components of the inertia tensor are input with…"
+    ],
+    [
+     "GE.1",
+     "Principal moments of inertias are input with orientation…"
+    ]
+   ]
+  },
+  "*ELEMENT_MASS_PART": {
+   "mwd": [
+    [
+     "0",
+     "non-structural mass is distributed by area (shell) /…"
+    ],
+    [
+     "1",
+     "non-structural mass is distributed by mass weighted, area…"
+    ]
+   ]
+  },
+  "*ELEMENT_SEATBELT_PRETENSIONER": {
+   "sbprty": [
+    [
+     "1",
+     "Pyrotechnic retractor with force limits (see Type 1)"
+    ],
+    [
+     "2",
+     "Pre-loaded spring becomes active (see Types 2 and 3)"
+    ],
+    [
+     "3",
+     "Lock spring removed (see Types 2 and 3)"
+    ],
+    [
+     "4",
+     "Force as a function of time retractor (see Type 4)"
+    ],
+    [
+     "5",
+     "Pyrotechnic retractor (older implementation of type 1) but…"
+    ],
+    [
+     "6",
+     "Combination of types 4 and 5 as described in Type 6 below"
+    ],
+    [
+     "7",
+     "Independent pretensioner/retractor (see Type 7)"
+    ],
+    [
+     "8",
+     "Energy as a function of time retractor pretensioner with…"
+    ],
+    [
+     "9",
+     "Energy as a function of time buckle or anchor pretensioner…"
+    ]
+   ]
+  },
+  "*ELEMENT_SEATBELT_RETRACTOR": {
+   "flopt": [
+    [
+     "0",
+     "LS-DYNA checks the status of the sensor switches based on…"
+    ],
+    [
+     "1",
+     "LS-DYNA checks the status of all unfired switches in curve…"
+    ],
+    [
+     "2",
+     "LS-DYNA checks the status of all switches of all data…"
+    ]
+   ]
+  },
+  "*ELEMENT_SEATBELT_SENSOR": {
+   "dof": [
+    [
+     "1",
+     "x"
+    ],
+    [
+     "2",
+     "y"
+    ],
+    [
+     "3",
+     "z"
+    ]
+   ],
+   "sbsfl": [
+    [
+     "0",
+     "sensor is not active during dynamic relaxation"
+    ],
+    [
+     "1",
+     "sensor can be triggered during dynamic relaxation"
+    ]
+   ],
+   "sbstyp": [
+    [
+     "1",
+     "acceleration of node"
+    ],
+    [
+     "2",
+     "retractor pull-out rate"
+    ],
+    [
+     "3",
+     "time"
+    ],
+    [
+     "4",
+     "distance between nodes"
+    ],
+    [
+     "5",
+     "retractor pull-out"
+    ]
+   ]
+  },
+  "*ELEMENT_SEATBELT_SLIPRING": {
+   "direct": [
+    [
+     "0",
+     "If the belt can move along both directions"
+    ],
+    [
+     "12",
+     "If the belt is only allowed to slip along the direction…"
+    ],
+    [
+     "21",
+     "If the belt is only allowed to slip along the direction…"
+    ]
+   ]
+  },
+  "*HOURGLASS": {
+   "ihq": [
+    [
+     "0",
+     "See Remark 9"
+    ],
+    [
+     "1",
+     "Standard LS-DYNA viscous form"
+    ],
+    [
+     "2",
+     "Flanagan-Belytschko viscous form"
+    ],
+    [
+     "3",
+     "Flanagan-Belytschko viscous form with exact volume…"
+    ],
+    [
+     "4",
+     "Flanagan-Belytschko stiffness form"
+    ],
+    [
+     "5",
+     "Flanagan-Belytschko stiffness form with exact volume…"
+    ],
+    [
+     "6",
+     "Belytschko-Bindeman [1993] assumed strain co-rotational…"
+    ],
+    [
+     "7",
+     "Linear total strain form of type 6 hourglass control"
+    ],
+    [
+     "8",
+     "Activates the full projection warping stiffness for shell…"
+    ],
+    [
+     "9",
+     "Puso [2000] enhanced assumed strain stiffness form for 3D…"
+    ],
+    [
+     "10",
+     "Cosserat Point Element (CPE) developed by Jabareen and…"
+    ]
+   ]
+  },
+  "*INITIAL_STRAIN_SHELL": {
+   "ilocal": [
+    [
+     "0",
+     "global"
+    ],
+    [
+     "1",
+     "local (not supported)"
+    ]
+   ],
+   "large": [
+    [
+     "0",
+     "off"
+    ],
+    [
+     "1",
+     "on"
+    ]
+   ]
+  },
+  "*INITIAL_STRESS_BEAM": {
+   "large": [
+    [
+     "0",
+     "Off"
+    ],
+    [
+     "1",
+     "On"
+    ]
+   ],
+   "local": [
+    [
+     "0",
+     "Stress components are defined in the global coordinate…"
+    ],
+    [
+     "1",
+     "Stress components are defined in the local beam system"
+    ]
+   ],
+   "rule": [
+    [
+     "1",
+     "1 × 1 Gauss quadrature"
+    ],
+    [
+     "2",
+     "2 × 2 Gauss quadrature (default beam)"
+    ],
+    [
+     "3",
+     "3 × 3 Gauss quadrature"
+    ],
+    [
+     "4",
+     "3 × 3 Lobatto quadrature"
+    ],
+    [
+     "5",
+     "4 × 4 Gauss quadrature"
+    ]
+   ]
+  },
+  "*INITIAL_STRESS_SECTION": {
+   "izshear": [
+    [
+     "0",
+     "Shear stresses are prescribed as zero during the time the…"
+    ],
+    [
+     "1",
+     "Shear stresses are allowed to develop during the time the…"
+    ],
+    [
+     "2",
+     "Shear and bending stresses are allowed to develop during…"
+    ]
+   ]
+  },
+  "*INITIAL_STRESS_SHELL": {
+   "large": [
+    [
+     "0",
+     "off"
+    ],
+    [
+     "1",
+     "on"
+    ]
+   ]
+  },
+  "*INITIAL_STRESS_SOLID": {
+   "iveflg": [
+    [
+     "0",
+     "Last history variable is used as normal"
+    ],
+    [
+     "1",
+     "Last history variable is used as the initial volume of the…"
+    ],
+    [
+     "2",
+     "Last two history variables are used to define the initial…"
+    ]
+   ],
+   "large": [
+    [
+     "0",
+     "off"
+    ],
+    [
+     "1",
+     "on"
+    ]
+   ]
+  },
+  "*INITIAL_VELOCITY": {
+   "irigid": [
+    [
+     "GE.1",
+     "part set ID, containing ID of parts to overwrite"
+    ],
+    [
+     "-1",
+     "Overwrite velocities for all rigid bodies defined with…"
+    ],
+    [
+     "-2",
+     "Overwrite velocities for all rigid bodies defined with…"
+    ]
+   ]
+  },
+  "*INITIAL_VELOCITY_GENERATION": {
+   "irigid": [
+    [
+     "0",
+     "*PART_INERTIA / *CONSTRAINED_NODAL_RIGID_- BODY_INERTIA…"
+    ],
+    [
+     "1",
+     "*INITIAL_VELOCITY_GENERATION controls initial velocities"
+    ]
+   ],
+   "ivatn": [
+    [
+     "0",
+     "Constrained parts are ignored"
+    ],
+    [
+     "1",
+     "Constrained parts and nodes constrained to parts will be…"
+    ]
+   ],
+   "phase": [
+    [
+     "0",
+     "Initial velocities are applied at t = 0 of the regular…"
+    ],
+    [
+     "1",
+     "Initial velocities of deformable bodies are based on…"
+    ]
+   ],
+   "styp": [
+    [
+     "1",
+     "Part set ID (see *SET_PART)"
+    ],
+    [
+     "2",
+     "Part ID (see *PART)"
+    ],
+    [
+     "3",
+     "Node set ID (see *SET_NODE)"
+    ]
+   ]
+  },
+  "*INTEGRATION_BEAM": {
+   "icst": [
+    [
+     "01",
+     "I-Shape"
+    ],
+    [
+     "12",
+     "Cross"
+    ],
+    [
+     "02",
+     "Channel"
+    ],
+    [
+     "13",
+     "H-Shape"
+    ],
+    [
+     "03",
+     "L-shape"
+    ],
+    [
+     "14",
+     "T-Shape 2"
+    ],
+    [
+     "04",
+     "T-shape"
+    ],
+    [
+     "15",
+     "I-Shape 3"
+    ],
+    [
+     "05",
+     "Tubular box"
+    ],
+    [
+     "16",
+     "Channel 2"
+    ],
+    [
+     "06",
+     "Z-Shape"
+    ],
+    [
+     "17",
+     "Channel 3"
+    ],
+    [
+     "07",
+     "Trapezoidal"
+    ],
+    [
+     "18",
+     "T-Shape 3"
+    ],
+    [
+     "08",
+     "Circular"
+    ],
+    [
+     "19",
+     "Box-Shape 2"
+    ],
+    [
+     "09",
+     "Tubular"
+    ],
+    [
+     "20",
+     "Hexagon"
+    ],
+    [
+     "10",
+     "I-Shape 2"
+    ],
+    [
+     "21",
+     "Hat-Shape"
+    ],
+    [
+     "11",
+     "Solid Box"
+    ],
+    [
+     "22",
+     "Hat-Shape 2"
+    ]
+   ]
+  },
+  "*INTEGRATION_SHELL": {
+   "esop": [
+    [
+     "0",
+     "Integration points are defined below"
+    ],
+    [
+     "1",
+     "Integration points are equally spaced through thickness…"
+    ]
+   ],
+   "failopt": [
+    [
+     "0",
+     "Element is deleted when the layers which include failure…"
+    ],
+    [
+     "1",
+     "Element failure cannot occur since some layers do not have…"
+    ]
+   ]
+  },
+  "*MAT_003": {
+   "vp": [
+    [
+     "0.0",
+     "scale yield stress (default)"
+    ],
+    [
+     "1.0",
+     "viscoplastic formulation (recommended)"
+    ]
+   ]
+  },
+  "*MAT_020": {
+   "cmo": [
+    [
+     "2.0",
+     "Constraints applied in global directions at the…"
+    ],
+    [
+     "1.0",
+     "Constraints applied in global directions"
+    ],
+    [
+     "0.0",
+     "No constraints"
+    ],
+    [
+     "-1.0",
+     "Constraints applied in local directions (SPC constraint)"
+    ],
+    [
+     "-2.0",
+     "Constraints applied in local directions (SPC constraint)…"
+    ]
+   ],
+   "con1": [
+    [
+     "0",
+     "No constraints"
+    ],
+    [
+     "1",
+     "Constrained x displacement"
+    ],
+    [
+     "2",
+     "Constrained y displacement"
+    ],
+    [
+     "3",
+     "Constrained z displacement"
+    ],
+    [
+     "4",
+     "Constrained x and y displacements"
+    ],
+    [
+     "5",
+     "Constrained y and z displacements"
+    ],
+    [
+     "6",
+     "Constrained z and x displacements"
+    ],
+    [
+     "7",
+     "Constrained x, y, and z displacements"
+    ]
+   ],
+   "con2": [
+    [
+     "0",
+     "No constraints"
+    ],
+    [
+     "1",
+     "Constrained x rotation"
+    ],
+    [
+     "2",
+     "Constrained y rotation"
+    ],
+    [
+     "3",
+     "Constrained z rotation"
+    ],
+    [
+     "4",
+     "Constrained x and y rotations"
+    ],
+    [
+     "5",
+     "Constrained y and z rotations"
+    ],
+    [
+     "6",
+     "Constrained z and x rotations"
+    ],
+    [
+     "7",
+     "Constrained x, y, and z rotations"
+    ],
+    [
+     "000000",
+     "No constraint"
+    ],
+    [
+     "100000",
+     "Constrained x translation"
+    ],
+    [
+     "010000",
+     "Constrained y translation"
+    ],
+    [
+     "001000",
+     "Constrained z translation"
+    ],
+    [
+     "000100",
+     "Constrained x rotation"
+    ],
+    [
+     "000010",
+     "Constrained y rotation"
+    ],
+    [
+     "000001",
+     "Constrained z rotation"
+    ]
+   ],
+   "couple": [
+    [
+     "-1",
+     "Attach VDA surface in ALIAS (defined in the eighth field)…"
+    ],
+    [
+     "0",
+     "The undeformed geometry input to LS-DYNA corresponds to…"
+    ],
+    [
+     "1",
+     "The undeformed geometry input to LS-DYNA corresponds to…"
+    ],
+    [
+     "2",
+     "Generate a mesh for the ellipsoids and planes internally…"
+    ]
+   ],
+   "n": [
+    [
+     "0",
+     "Use normal LS-DYNA rigid body updates"
+    ],
+    [
+     "GT.0",
+     "The rigid body is coupled to the MADYMO 5.4 ellipsoid…"
+    ],
+    [
+     "LT.0",
+     "The rigid body is coupled to MADYMO 5.4 plane number, |n|"
+    ]
+   ]
+  },
+  "*MAT_024": {
+   "fail": [
+    [
+     "LT.0.0",
+     "User defined failure subroutine, matusr_24 in dyn21.F, is…"
+    ],
+    [
+     "0.0",
+     "Failure is not considered"
+    ],
+    [
+     "GT.0.0",
+     "Effective plastic strain to failure"
+    ]
+   ],
+   "vp": [
+    [
+     "-1.0",
+     "Cowper-Symonds with effective deviatoric strain rate…"
+    ],
+    [
+     "0.0",
+     "Scale yield stress (default)"
+    ],
+    [
+     "1.0",
+     "Viscoplastic formulation"
+    ],
+    [
+     "3.0",
+     "Same as VP = 0, but with filtered effective total strain…"
+    ]
+   ]
+  },
+  "*MAT_034": {
+   "a0ref": [
+    [
+     "0.0",
+     "Default"
+    ],
+    [
+     "1.0",
+     "Use the reference geometry defined in…"
+    ]
+   ],
+   "aopt": [
+    [
+     "0.0",
+     "Locally orthotropic with material axes determined by…"
+    ],
+    [
+     "2.0",
+     "Globally orthotropic with material axes determined by…"
+    ],
+    [
+     "3.0",
+     "Locally orthotropic material axes determined by rotating…"
+    ],
+    [
+     "LT.0.0",
+     "The absolute value of AOPT is a coordinate system ID…"
+    ]
+   ],
+   "cse": [
+    [
+     "0.0",
+     "Do not eliminate compressive stresses (default)"
+    ],
+    [
+     "1.0",
+     "Eliminate compressive stresses"
+    ]
+   ],
+   "dt": [
+    [
+     "0.0",
+     "Strain rate is evaluated using a running average"
+    ],
+    [
+     "LT.0.0",
+     "Strain rate is evaluated using average of last 11 time steps"
+    ],
+    [
+     "GT.0.0",
+     "Strain rate is averaged over the last DT time units"
+    ]
+   ],
+   "form": [
+    [
+     "0.0",
+     "Default"
+    ],
+    [
+     "1.0",
+     "Invariant local membrane coordinate system"
+    ],
+    [
+     "2.0",
+     "Green-Lagrange strain formulation"
+    ],
+    [
+     "3.0",
+     "Large strain with nonorthogonal material angles"
+    ],
+    [
+     "4.0",
+     "Large strain with nonorthogonal material angles and…"
+    ],
+    [
+     "12.0",
+     "Enhanced version of formulation 2"
+    ],
+    [
+     "13.0",
+     "Enhanced version of formulation 3"
+    ],
+    [
+     "14.0",
+     "Enhanced version of formulation 4"
+    ],
+    [
+     "-14.0",
+     "Same as formulation 14 but invokes reading of Card 8"
+    ],
+    [
+     "24.0",
+     "Enhanced version of formulation 14"
+    ]
+   ],
+   "isrefg": [
+    [
+     "0.0",
+     "Default"
+    ],
+    [
+     "1.0",
+     "Active"
+    ]
+   ]
+  },
+  "*MAT_057": {
+   "bvflag": [
+    [
+     "0.0",
+     "no bulk viscosity (recommended)"
+    ],
+    [
+     "1.0",
+     "bulk viscosity active"
+    ]
+   ],
+   "fail": [
+    [
+     "0.0",
+     "tensile stress remains at cut-off value"
+    ],
+    [
+     "1.0",
+     "tensile stress is reset to zero"
+    ]
+   ],
+   "ref": [
+    [
+     "0.0",
+     "Off"
+    ],
+    [
+     "1.0",
+     "On"
+    ]
+   ]
+  },
+  "*MAT_061": {
+   "fo": [
+    [
+     "0.0",
+     "Maxwell"
+    ],
+    [
+     "1.0",
+     "Kelvin"
+    ]
+   ],
+   "so": [
+    [
+     "0.0",
+     "Maximum principal strain that occurs during the calculation"
+    ],
+    [
+     "1.0",
+     "Maximum magnitude of the principal strain values that…"
+    ],
+    [
+     "2.0",
+     "Maximum effective strain that occurs during the calculation"
+    ]
+   ]
+  },
+  "*MAT_063": {
+   "bvflag": [
+    [
+     "0.0",
+     "Bulk viscosity active (default)"
+    ],
+    [
+     "1.0",
+     "No bulk viscosity"
+    ]
+   ],
+   "model": [
+    [
+     "0",
+     "Original approach (default)"
+    ],
+    [
+     "1",
+     "Elliptical yield surface in p-q space with symmetric…"
+    ],
+    [
+     "2",
+     "Elliptical yield surface in p-q space with asymmetric…"
+    ]
+   ],
+   "rfiltf": [
+    [
+     "0.0",
+     "Plastic strain rates are used if LCID is a table (default)"
+    ],
+    [
+     "GT.0.0",
+     "Filtered total strain rates are used if LCID is a table"
+    ]
+   ]
+  },
+  "*MAT_068": {
+   "ryld": [
+    [
+     "0",
+     "Original method of determining plastic yielding (default)"
+    ],
+    [
+     "1",
+     "Compute yield displacement/rotation by taking the first…"
+    ]
+   ]
+  },
+  "*MAT_076": {
+   "ef": [
+    [
+     "0",
+     "The layer is viscoelastic"
+    ],
+    [
+     "1",
+     "The layer is elastic"
+    ]
+   ]
+  },
+  "*MAT_077_O": {
+   "data": [
+    [
+     "1.0",
+     "Uniaxial data (default)"
+    ],
+    [
+     "2.0",
+     "Biaxial data"
+    ],
+    [
+     "3.0",
+     "Pure shear data"
+    ]
+   ],
+   "n": [
+    [
+     "0",
+     "Allows you to specify the material parameters directly…"
+    ],
+    [
+     "-1",
+     "Same as N = 0 but invokes a thermal option: parameters MUi…"
+    ]
+   ],
+   "ref": [
+    [
+     "0.0",
+     "Off"
+    ],
+    [
+     "1.0",
+     "On"
+    ]
+   ]
+  },
+  "*MAT_083": {
+   "fail": [
+    [
+     "0.0",
+     "Tensile stress remains at cut-off value"
+    ],
+    [
+     "1.0",
+     "Tensile stress is reset to zero"
+    ],
+    [
+     "2.0",
+     "The element is eroded"
+    ]
+   ],
+   "ref": [
+    [
+     "0.0",
+     "Off"
+    ],
+    [
+     "1.0",
+     "On"
+    ]
+   ],
+   "rflag": [
+    [
+     "0.0",
+     "First principal direction"
+    ],
+    [
+     "1.0",
+     "Principal strain rates for each principal direction"
+    ],
+    [
+     "2.0",
+     "Volumetric strain rate"
+    ]
+   ],
+   "riuld": [
+    [
+     "0.0",
+     "Off"
+    ],
+    [
+     "1.0",
+     "On"
+    ]
+   ],
+   "sflag": [
+    [
+     "0.0",
+     "True constant strain rate"
+    ],
+    [
+     "1.0",
+     "Engineering strain rate"
+    ]
+   ],
+   "sraf": [
+    [
+     "LT.0.0",
+     "Use exponential moving average"
+    ],
+    [
+     "0.0",
+     "Use weighted running average"
+    ],
+    [
+     "1.0",
+     "Average the last twelve values"
+    ],
+    [
+     "GE.1.0001",
+     "SRAF − 1.0 is a filter window for averaging strain rates…"
+    ]
+   ],
+   "tflag": [
+    [
+     "0.0",
+     "Linear (follows E) in tension"
+    ],
+    [
+     "1.0",
+     "Input via load curves with the tensile response…"
+    ]
+   ]
+  },
+  "*MAT_100": {
+   "asff": [
+    [
+     "0",
+     "Damaged elements fail individually"
+    ],
+    [
+     "1",
+     "Damaged elements fail when first reaches failure criterion"
+    ]
+   ],
+   "ffcap": [
+    [
+     "0",
+     "Damage initiates"
+    ],
+    [
+     "GT.0",
+     "Damage or failure (see Remark 6)"
+    ]
+   ],
+   "fmode": [
+    [
+     "0",
+     "Damage initiates"
+    ],
+    [
+     "GT.0",
+     "Damage or failure (see Remark 6)"
+    ]
+   ],
+   "opt": [
+    [
+     "-9",
+     "OPT = 9 failure is evaluated and written to the swforc…"
+    ],
+    [
+     "-2",
+     "Same as option –1 but in addition, the peak value of the…"
+    ],
+    [
+     "-1",
+     "OPT = 0 failure is evaluated and written into the swforc…"
+    ],
+    [
+     "0",
+     "Resultant based failure"
+    ],
+    [
+     "1",
+     "Stress based failure computed from resultants (Toyota)"
+    ],
+    [
+     "2",
+     "User subroutine uweldfail to determine failure"
+    ],
+    [
+     "3",
+     "Notch stress-based failure (beam and hex assembly welds…"
+    ],
+    [
+     "4",
+     "Stress intensity factor at failure (beam and hex assembly…"
+    ],
+    [
+     "5",
+     "Structural stress at failure (beam and hex assembly welds…"
+    ],
+    [
+     "6",
+     "Stress based failure computed from resultants (Toyota)"
+    ],
+    [
+     "7",
+     "Stress based failure for solid elements (Toyota) with peak…"
+    ],
+    [
+     "8",
+     "Not used"
+    ],
+    [
+     "9",
+     "Stress based failure from resultants (Toyota)"
+    ],
+    [
+     "10",
+     "Stress based failure with rate effects"
+    ],
+    [
+     "11",
+     "Resultant based failure (beams only)"
+    ],
+    [
+     "12",
+     "User subroutine uweldfail12 with 22 material constants to…"
+    ],
+    [
+     "22",
+     "user subroutine uweldfail22 with 22 material constants to…"
+    ]
+   ],
+   "sigy": [
+    [
+     "GT.0",
+     "Initial yield stress"
+    ],
+    [
+     "0",
+     "Default to 1% of E"
+    ],
+    [
+     "LT.0",
+     "A yield curve or table is assigned by |SIGY|"
+    ]
+   ],
+   "ttopt": [
+    [
+     "0",
+     "TRUE_T behavior of version R9 and later (see Remark 8)"
+    ],
+    [
+     "1",
+     "TRUE_T behavior of version R8 and earlier (see Remark 8)"
+    ],
+    [
+     "2",
+     "Weld failure is invariant with respect to the node…"
+    ]
+   ]
+  },
+  "*MAT_105": {
+   "fail": [
+    [
+     "0.0",
+     "Failure due to plastic strain is not considered"
+    ],
+    [
+     "GT.0.0",
+     "Plastic strain to failure"
+    ]
+   ]
+  },
+  "*MAT_123": {
+   "eps0": [
+    [
+     "0.0",
+     "RTCL damage is inactive (default)"
+    ],
+    [
+     "GT.0.0",
+     "RTCL damage is active"
+    ]
+   ],
+   "fail": [
+    [
+     "LT.0.0",
+     "User defined failure subroutine, matusr_24 in dyn21.F, is…"
+    ],
+    [
+     "0.0",
+     "Failure is not considered"
+    ],
+    [
+     "GT.0.0",
+     "Plastic strain to failure"
+    ]
+   ],
+   "ips": [
+    [
+     "0",
+     "No prestrain added (default)"
+    ],
+    [
+     "1",
+     "Initial strain set with *INITIAL_STRAIN_SHELL will be used…"
+    ]
+   ],
+   "triax": [
+    [
+     "0.0",
+     "No limit (default)"
+    ],
+    [
+     "GT.0.0",
+     "Damage does not accumulate when triaxiality exceeds TRIAX"
+    ]
+   ],
+   "vp": [
+    [
+     "0.0",
+     "Scale yield stress (default)"
+    ],
+    [
+     "1.0",
+     "Viscoplastic formulation (recommended)"
+    ]
+   ]
+  },
+  "*MAT_124": {
+   "fail": [
+    [
+     "LT.0.0",
+     "User defined failure subroutine, matusr_24 in dyn21.F, is…"
+    ],
+    [
+     "0.0",
+     "Failure is not considered"
+    ],
+    [
+     "GT.0.0",
+     "Plastic strain to failure"
+    ]
+   ],
+   "pcutf": [
+    [
+     "0.0",
+     "Inactive"
+    ],
+    [
+     "1.0",
+     "Active"
+    ]
+   ],
+   "srflag": [
+    [
+     "0.0",
+     "total strain rate (based on the total strain tensor)"
+    ],
+    [
+     "1.0",
+     "effective strain rate (based on deviatoric portion of the…"
+    ],
+    [
+     "2.0",
+     "effective plastic strain rate (viscoplastic)"
+    ]
+   ]
+  },
+  "*MAT_156": {
+   "ssp": [
+    [
+     "LT.0.0",
+     "Absolute value gives load curve ID or table ID (see Remarks)"
+    ],
+    [
+     "0.0",
+     "Exponential function is used (see Remarks)"
+    ],
+    [
+     "GT.0.0",
+     "Constant value of 0.0 is used"
+    ]
+   ]
+  },
+  "*MAT_181": {
+   "avgopt": [
+    [
+     "LT.0.0",
+     "|AVGOPT| is a time window/interval over which the strain…"
+    ],
+    [
+     "0.0",
+     "Simple average of 12 time steps"
+    ],
+    [
+     "1.0",
+     "Running average of last 12 averages"
+    ]
+   ],
+   "hisout": [
+    [
+     "0.0",
+     "Default"
+    ],
+    [
+     "1.0",
+     "Principal strains are written to history variables 25, 26…"
+    ]
+   ],
+   "ref": [
+    [
+     "0.0",
+     "Off"
+    ],
+    [
+     "1.0",
+     "On"
+    ]
+   ],
+   "rtype": [
+    [
+     "0.0",
+     "True strain rate"
+    ],
+    [
+     "1.0",
+     "Engineering strain rate"
+    ]
+   ],
+   "tension": [
+    [
+     "-1.0",
+     "Rate effects are considered during tension and compression…"
+    ],
+    [
+     "0.0",
+     "Rate effects are considered for compressive loading only"
+    ],
+    [
+     "1.0",
+     "Rate effects are treated identically in tension and…"
+    ]
+   ],
+   "vflag": [
+    [
+     "0",
+     "Standard viscoelasticity formulation (default)"
+    ],
+    [
+     "1",
+     "Viscoelasticity formulation using instantaneous elastic…"
+    ]
+   ],
+   "visco": [
+    [
+     "0.0",
+     "Purely elastic"
+    ],
+    [
+     "1.0",
+     "Viscoelastic formulation (solids only)"
+    ]
+   ]
+  },
+  "*MAT_ADD_DAMAGE_GISSMO": {
+   "ecrit": [
+    [
+     "LT.0.0",
+     "|ECRIT| is either a load curve ID defining critical…"
+    ],
+    [
+     "0.0",
+     "Fixed value DCRIT defining critical damage is read (see…"
+    ],
+    [
+     "GT.0.0",
+     "Fixed value for stress-state independent critical…"
+    ]
+   ],
+   "instf": [
+    [
+     "0",
+     "F is incrementally updated, and FADEXP, if from a table…"
+    ],
+    [
+     "1",
+     "F is incrementally updated, and FADEXP is kept constant…"
+    ],
+    [
+     "2",
+     "F is only 0 or 1 (after ECRIT is reached), and FADEXP, if…"
+    ],
+    [
+     "3",
+     "F is only 0 or 1 (after ECRIT is reached), and FADEXP is…"
+    ]
+   ],
+   "lcsoft": [
+    [
+     "0",
+     "Inactive"
+    ],
+    [
+     "GT.0",
+     "Plastic failure strain, εf (LCSDG), and critical plastic…"
+    ],
+    [
+     "LT.0",
+     "Only plastic failure strain, εf (LCSDG), will be scaled by…"
+    ]
+   ],
+   "lp2bi": [
+    [
+     "0.0",
+     "Inactive"
+    ],
+    [
+     "1.0",
+     "Active"
+    ],
+    [
+     "2.0",
+     "Active"
+    ]
+   ],
+   "midfail": [
+    [
+     "0.0",
+     "Inactive"
+    ],
+    [
+     "1.0",
+     "Active"
+    ],
+    [
+     "2.0",
+     "Active"
+    ],
+    [
+     "3.0",
+     "Active"
+    ],
+    [
+     "4.0",
+     "Active"
+    ]
+   ],
+   "soft": [
+    [
+     "0.0",
+     "Inactive"
+    ],
+    [
+     "GT.0.0",
+     "Plastic failure strain, εf (LCSDG), and critical plastic…"
+    ],
+    [
+     "LT.0.0",
+     "Only plastic failure strain, εf (LCSDG), will be scaled by…"
+    ]
+   ]
+  },
+  "*MAT_ADD_EROSION": {
+   "idam": [
+    [
+     "0",
+     "No damage model is used"
+    ],
+    [
+     "NE.0",
+     "Damage models GISSMO or DIEM, see manuals of R10 and before"
+    ]
+   ]
+  },
+  "*MAT_B01": {
+   "cse": [
+    [
+     "0.0",
+     "don’t eliminate compressive stresses in shell fabric"
+    ],
+    [
+     "1.0",
+     "eliminate compressive stresses in shell fabric"
+    ]
+   ],
+   "eb": [
+    [
+     "0.0",
+     "The Young’s modulus along transverse direction is 10% of…"
+    ],
+    [
+     "LT.0.0",
+     "|EB| is the ratio of Young’s modulus along the transverse…"
+    ],
+    [
+     "GT.0.0",
+     "EB is the Young’s modulus along the transverse direction"
+    ]
+   ],
+   "ecoat": [
+    [
+     "0.0",
+     "ECOAT is the Young’s modulus determined by LS-DYNA"
+    ],
+    [
+     "GT.0.0",
+     "ECOAT is the Young’s modulus to be used for coat material"
+    ],
+    [
+     "LT.0.0",
+     "|ECOAT| is the ratio of coat material’s Young’s modulus to…"
+    ]
+   ]
+  },
+  "*MAT_CRUSHABLE_FOAM": {
+   "bvflag": [
+    [
+     "0.0",
+     "Bulk viscosity active (default)"
+    ],
+    [
+     "1.0",
+     "No bulk viscosity"
+    ]
+   ],
+   "model": [
+    [
+     "0",
+     "Original approach (default)"
+    ],
+    [
+     "1",
+     "Elliptical yield surface in p-q space with symmetric…"
+    ],
+    [
+     "2",
+     "Elliptical yield surface in p-q space with asymmetric…"
+    ]
+   ],
+   "rfiltf": [
+    [
+     "0.0",
+     "Plastic strain rates are used if LCID is a table (default)"
+    ],
+    [
+     "GT.0.0",
+     "Filtered total strain rates are used if LCID is a table"
+    ]
+   ]
+  },
+  "*MAT_DAMAGE_2": {
+   "fail": [
+    [
+     "0.0",
+     "Failure due to plastic strain is not considered"
+    ],
+    [
+     "GT.0.0",
+     "Plastic strain to failure"
+    ]
+   ]
+  },
+  "*MAT_FABRIC": {
+   "a0ref": [
+    [
+     "0.0",
+     "Default"
+    ],
+    [
+     "1.0",
+     "Use the reference geometry defined in…"
+    ]
+   ],
+   "aopt": [
+    [
+     "0.0",
+     "Locally orthotropic with material axes determined by…"
+    ],
+    [
+     "2.0",
+     "Globally orthotropic with material axes determined by…"
+    ],
+    [
+     "3.0",
+     "Locally orthotropic material axes determined by rotating…"
+    ],
+    [
+     "LT.0.0",
+     "The absolute value of AOPT is a coordinate system ID…"
+    ]
+   ],
+   "cse": [
+    [
+     "0.0",
+     "Do not eliminate compressive stresses (default)"
+    ],
+    [
+     "1.0",
+     "Eliminate compressive stresses"
+    ]
+   ],
+   "dt": [
+    [
+     "0.0",
+     "Strain rate is evaluated using a running average"
+    ],
+    [
+     "LT.0.0",
+     "Strain rate is evaluated using average of last 11 time steps"
+    ],
+    [
+     "GT.0.0",
+     "Strain rate is averaged over the last DT time units"
+    ]
+   ],
+   "form": [
+    [
+     "0.0",
+     "Default"
+    ],
+    [
+     "1.0",
+     "Invariant local membrane coordinate system"
+    ],
+    [
+     "2.0",
+     "Green-Lagrange strain formulation"
+    ],
+    [
+     "3.0",
+     "Large strain with nonorthogonal material angles"
+    ],
+    [
+     "4.0",
+     "Large strain with nonorthogonal material angles and…"
+    ],
+    [
+     "12.0",
+     "Enhanced version of formulation 2"
+    ],
+    [
+     "13.0",
+     "Enhanced version of formulation 3"
+    ],
+    [
+     "14.0",
+     "Enhanced version of formulation 4"
+    ],
+    [
+     "-14.0",
+     "Same as formulation 14 but invokes reading of Card 8"
+    ],
+    [
+     "24.0",
+     "Enhanced version of formulation 14"
+    ]
+   ],
+   "isrefg": [
+    [
+     "0.0",
+     "Default"
+    ],
+    [
+     "1.0",
+     "Active"
+    ]
+   ]
+  },
+  "*MAT_FU_CHANG_FOAM": {
+   "fail": [
+    [
+     "0.0",
+     "Tensile stress remains at cut-off value"
+    ],
+    [
+     "1.0",
+     "Tensile stress is reset to zero"
+    ],
+    [
+     "2.0",
+     "The element is eroded"
+    ]
+   ],
+   "ref": [
+    [
+     "0.0",
+     "Off"
+    ],
+    [
+     "1.0",
+     "On"
+    ]
+   ],
+   "rflag": [
+    [
+     "0.0",
+     "First principal direction"
+    ],
+    [
+     "1.0",
+     "Principal strain rates for each principal direction"
+    ],
+    [
+     "2.0",
+     "Volumetric strain rate"
+    ]
+   ],
+   "riuld": [
+    [
+     "0.0",
+     "Off"
+    ],
+    [
+     "1.0",
+     "On"
+    ]
+   ],
+   "sflag": [
+    [
+     "0.0",
+     "True constant strain rate"
+    ],
+    [
+     "1.0",
+     "Engineering strain rate"
+    ]
+   ],
+   "sraf": [
+    [
+     "LT.0.0",
+     "Use exponential moving average"
+    ],
+    [
+     "0.0",
+     "Use weighted running average"
+    ],
+    [
+     "1.0",
+     "Average the last twelve values"
+    ],
+    [
+     "GE.1.0001",
+     "SRAF − 1.0 is a filter window for averaging strain rates…"
+    ]
+   ],
+   "tflag": [
+    [
+     "0.0",
+     "Linear (follows E) in tension"
+    ],
+    [
+     "1.0",
+     "Input via load curves with the tensile response…"
+    ]
+   ]
+  },
+  "*MAT_GENERAL_VISCOELASTIC": {
+   "ef": [
+    [
+     "0",
+     "The layer is viscoelastic"
+    ],
+    [
+     "1",
+     "The layer is elastic"
+    ]
+   ]
+  },
+  "*MAT_KELVIN-MAXWELL_VISCOELASTIC": {
+   "fo": [
+    [
+     "0.0",
+     "Maxwell"
+    ],
+    [
+     "1.0",
+     "Kelvin"
+    ]
+   ],
+   "so": [
+    [
+     "0.0",
+     "Maximum principal strain that occurs during the calculation"
+    ],
+    [
+     "1.0",
+     "Maximum magnitude of the principal strain values that…"
+    ],
+    [
+     "2.0",
+     "Maximum effective strain that occurs during the calculation"
+    ]
+   ]
+  },
+  "*MAT_LOW_DENSITY_FOAM": {
+   "bvflag": [
+    [
+     "0.0",
+     "no bulk viscosity (recommended)"
+    ],
+    [
+     "1.0",
+     "bulk viscosity active"
+    ]
+   ],
+   "fail": [
+    [
+     "0.0",
+     "tensile stress remains at cut-off value"
+    ],
+    [
+     "1.0",
+     "tensile stress is reset to zero"
+    ]
+   ],
+   "ref": [
+    [
+     "0.0",
+     "Off"
+    ],
+    [
+     "1.0",
+     "On"
+    ]
+   ]
+  },
+  "*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY": {
+   "eps0": [
+    [
+     "0.0",
+     "RTCL damage is inactive (default)"
+    ],
+    [
+     "GT.0.0",
+     "RTCL damage is active"
+    ]
+   ],
+   "fail": [
+    [
+     "LT.0.0",
+     "User defined failure subroutine, matusr_24 in dyn21.F, is…"
+    ],
+    [
+     "0.0",
+     "Failure is not considered"
+    ],
+    [
+     "GT.0.0",
+     "Plastic strain to failure"
+    ]
+   ],
+   "ips": [
+    [
+     "0",
+     "No prestrain added (default)"
+    ],
+    [
+     "1",
+     "Initial strain set with *INITIAL_STRAIN_SHELL will be used…"
+    ]
+   ],
+   "triax": [
+    [
+     "0.0",
+     "No limit (default)"
+    ],
+    [
+     "GT.0.0",
+     "Damage does not accumulate when triaxiality exceeds TRIAX"
+    ]
+   ],
+   "vp": [
+    [
+     "0.0",
+     "Scale yield stress (default)"
+    ],
+    [
+     "1.0",
+     "Viscoplastic formulation (recommended)"
+    ]
+   ]
+  },
+  "*MAT_MUSCLE": {
+   "ssp": [
+    [
+     "LT.0.0",
+     "Absolute value gives load curve ID or table ID (see Remarks)"
+    ],
+    [
+     "0.0",
+     "Exponential function is used (see Remarks)"
+    ],
+    [
+     "GT.0.0",
+     "Constant value of 0.0 is used"
+    ]
+   ]
+  },
+  "*MAT_NONLINEAR_PLASTIC_DISCRETE_BEAM": {
+   "ryld": [
+    [
+     "0",
+     "Original method of determining plastic yielding (default)"
+    ],
+    [
+     "1",
+     "Compute yield displacement/rotation by taking the first…"
+    ]
+   ]
+  },
+  "*MAT_OGDEN_RUBBER": {
+   "data": [
+    [
+     "1.0",
+     "Uniaxial data (default)"
+    ],
+    [
+     "2.0",
+     "Biaxial data"
+    ],
+    [
+     "3.0",
+     "Pure shear data"
+    ]
+   ],
+   "n": [
+    [
+     "0",
+     "Allows you to specify the material parameters directly…"
+    ],
+    [
+     "-1",
+     "Same as N = 0 but invokes a thermal option: parameters MUi…"
+    ]
+   ],
+   "ref": [
+    [
+     "0.0",
+     "Off"
+    ],
+    [
+     "1.0",
+     "On"
+    ]
+   ]
+  },
+  "*MAT_PIECEWISE_LINEAR_PLASTICITY": {
+   "fail": [
+    [
+     "LT.0.0",
+     "User defined failure subroutine, matusr_24 in dyn21.F, is…"
+    ],
+    [
+     "0.0",
+     "Failure is not considered"
+    ],
+    [
+     "GT.0.0",
+     "Effective plastic strain to failure"
+    ]
+   ],
+   "vp": [
+    [
+     "-1.0",
+     "Cowper-Symonds with effective deviatoric strain rate…"
+    ],
+    [
+     "0.0",
+     "Scale yield stress (default)"
+    ],
+    [
+     "1.0",
+     "Viscoplastic formulation"
+    ],
+    [
+     "3.0",
+     "Same as VP = 0, but with filtered effective total strain…"
+    ]
+   ]
+  },
+  "*MAT_PLASTICITY_COMPRESSION_TENSION": {
+   "fail": [
+    [
+     "LT.0.0",
+     "User defined failure subroutine, matusr_24 in dyn21.F, is…"
+    ],
+    [
+     "0.0",
+     "Failure is not considered"
+    ],
+    [
+     "GT.0.0",
+     "Plastic strain to failure"
+    ]
+   ],
+   "pcutf": [
+    [
+     "0.0",
+     "Inactive"
+    ],
+    [
+     "1.0",
+     "Active"
+    ]
+   ],
+   "srflag": [
+    [
+     "0.0",
+     "total strain rate (based on the total strain tensor)"
+    ],
+    [
+     "1.0",
+     "effective strain rate (based on deviatoric portion of the…"
+    ],
+    [
+     "2.0",
+     "effective plastic strain rate (viscoplastic)"
+    ]
+   ]
+  },
+  "*MAT_PLASTICITY_WITH_DAMAGE": {
+   "vp": [
+    [
+     "0.0",
+     "Scale yield stress (default)"
+    ],
+    [
+     "1.0",
+     "Viscoplastic formulation"
+    ]
+   ]
+  },
+  "*MAT_PLASTIC_KINEMATIC": {
+   "vp": [
+    [
+     "0.0",
+     "scale yield stress (default)"
+    ],
+    [
+     "1.0",
+     "viscoplastic formulation (recommended)"
+    ]
+   ]
+  },
+  "*MAT_RIGID": {
+   "cmo": [
+    [
+     "2.0",
+     "Constraints applied in global directions at the…"
+    ],
+    [
+     "1.0",
+     "Constraints applied in global directions"
+    ],
+    [
+     "0.0",
+     "No constraints"
+    ],
+    [
+     "-1.0",
+     "Constraints applied in local directions (SPC constraint)"
+    ],
+    [
+     "-2.0",
+     "Constraints applied in local directions (SPC constraint)…"
+    ]
+   ],
+   "con1": [
+    [
+     "0",
+     "No constraints"
+    ],
+    [
+     "1",
+     "Constrained x displacement"
+    ],
+    [
+     "2",
+     "Constrained y displacement"
+    ],
+    [
+     "3",
+     "Constrained z displacement"
+    ],
+    [
+     "4",
+     "Constrained x and y displacements"
+    ],
+    [
+     "5",
+     "Constrained y and z displacements"
+    ],
+    [
+     "6",
+     "Constrained z and x displacements"
+    ],
+    [
+     "7",
+     "Constrained x, y, and z displacements"
+    ]
+   ],
+   "con2": [
+    [
+     "0",
+     "No constraints"
+    ],
+    [
+     "1",
+     "Constrained x rotation"
+    ],
+    [
+     "2",
+     "Constrained y rotation"
+    ],
+    [
+     "3",
+     "Constrained z rotation"
+    ],
+    [
+     "4",
+     "Constrained x and y rotations"
+    ],
+    [
+     "5",
+     "Constrained y and z rotations"
+    ],
+    [
+     "6",
+     "Constrained z and x rotations"
+    ],
+    [
+     "7",
+     "Constrained x, y, and z rotations"
+    ],
+    [
+     "000000",
+     "No constraint"
+    ],
+    [
+     "100000",
+     "Constrained x translation"
+    ],
+    [
+     "010000",
+     "Constrained y translation"
+    ],
+    [
+     "001000",
+     "Constrained z translation"
+    ],
+    [
+     "000100",
+     "Constrained x rotation"
+    ],
+    [
+     "000010",
+     "Constrained y rotation"
+    ],
+    [
+     "000001",
+     "Constrained z rotation"
+    ]
+   ],
+   "couple": [
+    [
+     "-1",
+     "Attach VDA surface in ALIAS (defined in the eighth field)…"
+    ],
+    [
+     "0",
+     "The undeformed geometry input to LS-DYNA corresponds to…"
+    ],
+    [
+     "1",
+     "The undeformed geometry input to LS-DYNA corresponds to…"
+    ],
+    [
+     "2",
+     "Generate a mesh for the ellipsoids and planes internally…"
+    ]
+   ],
+   "n": [
+    [
+     "0",
+     "Use normal LS-DYNA rigid body updates"
+    ],
+    [
+     "GT.0",
+     "The rigid body is coupled to the MADYMO 5.4 ellipsoid…"
+    ],
+    [
+     "LT.0",
+     "The rigid body is coupled to MADYMO 5.4 plane number, |n|"
+    ]
+   ]
+  },
+  "*MAT_S06": {
+   "beta": [
+    [
+     "0.0",
+     "Tensile and compressive yield with strain softening…"
+    ],
+    [
+     "NE.0.0",
+     "Kinematic hardening without strain softening"
+    ],
+    [
+     "1.0",
+     "Isotropic hardening without strain softening"
+    ]
+   ]
+  },
+  "*MAT_S15": {
+   "fpe": [
+    [
+     "LT.0.0",
+     "Absolute value gives load curve ID"
+    ],
+    [
+     "0.0",
+     "Exponential function is used (see Remarks)"
+    ],
+    [
+     "GT.0.0",
+     "Constant value of 0.0 is used"
+    ]
+   ]
+  },
+  "*MAT_SEATBELT": {
+   "cse": [
+    [
+     "0.0",
+     "don’t eliminate compressive stresses in shell fabric"
+    ],
+    [
+     "1.0",
+     "eliminate compressive stresses in shell fabric"
+    ]
+   ],
+   "eb": [
+    [
+     "0.0",
+     "The Young’s modulus along transverse direction is 10% of…"
+    ],
+    [
+     "LT.0.0",
+     "|EB| is the ratio of Young’s modulus along the transverse…"
+    ],
+    [
+     "GT.0.0",
+     "EB is the Young’s modulus along the transverse direction"
+    ]
+   ],
+   "ecoat": [
+    [
+     "0.0",
+     "ECOAT is the Young’s modulus determined by LS-DYNA"
+    ],
+    [
+     "GT.0.0",
+     "ECOAT is the Young’s modulus to be used for coat material"
+    ],
+    [
+     "LT.0.0",
+     "|ECOAT| is the ratio of coat material’s Young’s modulus to…"
+    ]
+   ]
+  },
+  "*MAT_SIMPLIFIED_RUBBER": {
+   "avgopt": [
+    [
+     "LT.0.0",
+     "|AVGOPT| is a time window/interval over which the strain…"
+    ],
+    [
+     "0.0",
+     "Simple average of 12 time steps"
+    ],
+    [
+     "1.0",
+     "Running average of last 12 averages"
+    ]
+   ],
+   "hisout": [
+    [
+     "0.0",
+     "Default"
+    ],
+    [
+     "1.0",
+     "Principal strains are written to history variables 25, 26…"
+    ]
+   ],
+   "ref": [
+    [
+     "0.0",
+     "Off"
+    ],
+    [
+     "1.0",
+     "On"
+    ]
+   ],
+   "rtype": [
+    [
+     "0.0",
+     "True strain rate"
+    ],
+    [
+     "1.0",
+     "Engineering strain rate"
+    ]
+   ],
+   "tension": [
+    [
+     "-1.0",
+     "Rate effects are considered during tension and compression…"
+    ],
+    [
+     "0.0",
+     "Rate effects are considered for compressive loading only"
+    ],
+    [
+     "1.0",
+     "Rate effects are treated identically in tension and…"
+    ]
+   ],
+   "vflag": [
+    [
+     "0",
+     "Standard viscoelasticity formulation (default)"
+    ],
+    [
+     "1",
+     "Viscoelasticity formulation using instantaneous elastic…"
+    ]
+   ],
+   "visco": [
+    [
+     "0.0",
+     "Purely elastic"
+    ],
+    [
+     "1.0",
+     "Viscoelastic formulation (solids only)"
+    ]
+   ]
+  },
+  "*MAT_SPOTWELD": {
+   "asff": [
+    [
+     "0",
+     "Damaged elements fail individually"
+    ],
+    [
+     "1",
+     "Damaged elements fail when first reaches failure criterion"
+    ]
+   ],
+   "ffcap": [
+    [
+     "0",
+     "Damage initiates"
+    ],
+    [
+     "GT.0",
+     "Damage or failure (see Remark 6)"
+    ]
+   ],
+   "fmode": [
+    [
+     "0",
+     "Damage initiates"
+    ],
+    [
+     "GT.0",
+     "Damage or failure (see Remark 6)"
+    ]
+   ],
+   "opt": [
+    [
+     "-9",
+     "OPT = 9 failure is evaluated and written to the swforc…"
+    ],
+    [
+     "-2",
+     "Same as option –1 but in addition, the peak value of the…"
+    ],
+    [
+     "-1",
+     "OPT = 0 failure is evaluated and written into the swforc…"
+    ],
+    [
+     "0",
+     "Resultant based failure"
+    ],
+    [
+     "1",
+     "Stress based failure computed from resultants (Toyota)"
+    ],
+    [
+     "2",
+     "User subroutine uweldfail to determine failure"
+    ],
+    [
+     "3",
+     "Notch stress-based failure (beam and hex assembly welds…"
+    ],
+    [
+     "4",
+     "Stress intensity factor at failure (beam and hex assembly…"
+    ],
+    [
+     "5",
+     "Structural stress at failure (beam and hex assembly welds…"
+    ],
+    [
+     "6",
+     "Stress based failure computed from resultants (Toyota)"
+    ],
+    [
+     "7",
+     "Stress based failure for solid elements (Toyota) with peak…"
+    ],
+    [
+     "8",
+     "Not used"
+    ],
+    [
+     "9",
+     "Stress based failure from resultants (Toyota)"
+    ],
+    [
+     "10",
+     "Stress based failure with rate effects"
+    ],
+    [
+     "11",
+     "Resultant based failure (beams only)"
+    ],
+    [
+     "12",
+     "User subroutine uweldfail12 with 22 material constants to…"
+    ],
+    [
+     "22",
+     "user subroutine uweldfail22 with 22 material constants to…"
+    ]
+   ],
+   "sigy": [
+    [
+     "GT.0",
+     "Initial yield stress"
+    ],
+    [
+     "0",
+     "Default to 1% of E"
+    ],
+    [
+     "LT.0",
+     "A yield curve or table is assigned by |SIGY|"
+    ]
+   ],
+   "ttopt": [
+    [
+     "0",
+     "TRUE_T behavior of version R9 and later (see Remark 8)"
+    ],
+    [
+     "1",
+     "TRUE_T behavior of version R8 and earlier (see Remark 8)"
+    ],
+    [
+     "2",
+     "Weld failure is invariant with respect to the node…"
+    ]
+   ]
+  },
+  "*MAT_SPRING_GENERAL_NONLINEAR": {
+   "beta": [
+    [
+     "0.0",
+     "Tensile and compressive yield with strain softening…"
+    ],
+    [
+     "NE.0.0",
+     "Kinematic hardening without strain softening"
+    ],
+    [
+     "1.0",
+     "Isotropic hardening without strain softening"
+    ]
+   ]
+  },
+  "*MAT_SPRING_MUSCLE": {
+   "fpe": [
+    [
+     "LT.0.0",
+     "Absolute value gives load curve ID"
+    ],
+    [
+     "0.0",
+     "Exponential function is used (see Remarks)"
+    ],
+    [
+     "GT.0.0",
+     "Constant value of 0.0 is used"
+    ]
+   ]
+  },
+  "*NODE_TRANSFORM": {
+   "immed": [
+    [
+     "0",
+     "Node transformation is performed after all input cards are…"
+    ],
+    [
+     "1",
+     "Node transformation is performed immediately after…"
+    ]
+   ]
+  },
+  "*PART": {
+   "adpopt": [
+    [
+     "LT.0",
+     "r-adaptive remeshing for 2D solids, |ADPOPT| gives the…"
+    ],
+    [
+     "0",
+     "Adaptive remeshing is inactive for this part ID"
+    ],
+    [
+     "1",
+     "h-adaptivity for 3D shells and shell/solid/shell sandwich…"
+    ],
+    [
+     "2",
+     "r-adaptive remeshing for 2D solids, 3D tetrahedrons and 3D…"
+    ],
+    [
+     "3",
+     "Axisymmetric r-adaptive remeshing for 3D solid (see Remark…"
+    ],
+    [
+     "9",
+     "Passive h-adaptivity for 3D shells"
+    ]
+   ],
+   "cparm8": [
+    [
+     "0",
+     "Flag is not set (default)"
+    ],
+    [
+     "1",
+     "Flag is set"
+    ],
+    [
+     "2",
+     "Flag is set"
+    ]
+   ],
+   "grav": [
+    [
+     "0",
+     "Part will be initialized only if included in the part set…"
+    ],
+    [
+     "1",
+     "Part will be initialized irrespective of PSID in *LOAD_…"
+    ]
+   ],
+   "ircs": [
+    [
+     "0",
+     "Global inertia tensor"
+    ],
+    [
+     "1",
+     "Local inertia tensor given in a system defined by the…"
+    ]
+   ],
+   "prbf": [
+    [
+     "0",
+     "Default is taken from *CONTROL_OUTPUT"
+    ],
+    [
+     "1",
+     "Write data into the rbdout file only"
+    ],
+    [
+     "2",
+     "Write data into the matsum file only"
+    ],
+    [
+     "3",
+     "Do not write data into rbdout and matsum"
+    ]
+   ]
+  },
+  "*PART_COMPOSITE": {
+   "adpopt": [
+    [
+     "0",
+     "No adaptivity"
+    ],
+    [
+     "1",
+     "h-adaptive for 3-D thin shells"
+    ]
+   ],
+   "irl": [
+    [
+     "0",
+     "Reduced Gauss-Legendre"
+    ],
+    [
+     "1",
+     "Gauss-Legendre"
+    ],
+    [
+     "2",
+     "Patchwise reduced Gauss-Legendre (for biquadratic NURBS…"
+    ]
+   ],
+   "nloc": [
+    [
+     "1.0",
+     "Top surface"
+    ],
+    [
+     "0.0",
+     "Mid-surface (default)"
+    ],
+    [
+     "-1.0",
+     "Bottom surface"
+    ]
+   ],
+   "thshel": [
+    [
+     "0",
+     "Default is governed by THSHEL on *CONTROL_SHELL"
+    ],
+    [
+     "1",
+     "Thick thermal shell"
+    ],
+    [
+     "2",
+     "Thin thermal shell"
+    ]
+   ],
+   "tshear": [
+    [
+     "0",
+     "Parabolic"
+    ],
+    [
+     "1",
+     "Constant through thickness"
+    ]
+   ]
+  },
+  "*PART_MOVE": {
+   "cid": [
+    [
+     "GT.0",
+     "Local coordinate system ID"
+    ],
+    [
+     "0",
+     "Global coordinate system"
+    ],
+    [
+     "LT.0",
+     "|CID| is a vector ID for a vector that points in the…"
+    ]
+   ],
+   "ifset": [
+    [
+     "0",
+     "Part ID is used"
+    ],
+    [
+     "1",
+     "Part set ID is used"
+    ]
+   ]
+  },
+  "*PART_SENSOR": {
+   "active": [
+    [
+     "0",
+     "part is active from time zero until a signal is received…"
+    ],
+    [
+     "1",
+     "part is inactive from time zero and becomes active when a…"
+    ]
+   ]
+  },
+  "*RIGIDWALL_PLANAR": {
+   "fric": [
+    [
+     "0.0",
+     "frictionless sliding after contact"
+    ],
+    [
+     "1.0",
+     "no sliding after contact"
+    ],
+    [
+     "2.0",
+     "node is welded after contact with frictionless sliding"
+    ],
+    [
+     "3.0",
+     "node is welded after contact with no sliding"
+    ]
+   ]
+  },
+  "*SECTION_BEAM": {
+   "cst": [
+    [
+     "0.0",
+     "Rectangular"
+    ],
+    [
+     "1.0",
+     "Tubular (circular only)"
+    ],
+    [
+     "2.0",
+     "Arbitrary (user defined integration rule)"
+    ]
+   ],
+   "elform": [
+    [
+     "1",
+     "Hughes-Liu with cross section integration (default)"
+    ],
+    [
+     "2",
+     "Belytschko-Schwer resultant beam (resultant)"
+    ],
+    [
+     "3",
+     "Truss (resultant)"
+    ],
+    [
+     "4",
+     "Belytschko-Schwer full cross-section integration"
+    ],
+    [
+     "5",
+     "Belytschko-Schwer tubular beam with cross-section…"
+    ],
+    [
+     "6",
+     "Discrete beam/cable"
+    ],
+    [
+     "7",
+     "2D plane strain shell element (xy-plane)"
+    ],
+    [
+     "8",
+     "2D axisymmetric volume weighted shell element (xy-plane…"
+    ],
+    [
+     "9",
+     "Spot weld beam"
+    ],
+    [
+     "11",
+     "Integrated warped beam"
+    ],
+    [
+     "12",
+     "Resultant warped beam"
+    ],
+    [
+     "13",
+     "Small displacement, linear Timoshenko beam with exact…"
+    ],
+    [
+     "14",
+     "Elbow integrated tubular beam element"
+    ]
+   ],
+   "naupd": [
+    [
+     "0",
+     "Not used"
+    ],
+    [
+     "1",
+     "Update the neutral axis when damage or failure occurs at…"
+    ]
+   ],
+   "qr": [
+    [
+     "1.0",
+     "One integration point"
+    ],
+    [
+     "2.0",
+     "2 × 2 Gauss or 4-point circular quadrature (default beam)"
+    ],
+    [
+     "3.0",
+     "3 × 3 Gauss or 9-point circular quadrature"
+    ],
+    [
+     "4.0",
+     "3 × 3 Lobatto or 9-point circular quadrature"
+    ],
+    [
+     "5.0",
+     "4 × 4 Gauss or 16-point circular quadrature"
+    ]
+   ],
+   "scoor": [
+    [
+     "-14.0",
+     "Like -13.0, but with improved rotational stability"
+    ],
+    [
+     "-13.0",
+     "Like -3.0, but with correction for beam rotation"
+    ],
+    [
+     "-12.0",
+     "Like -2.0, but with correction for beam rotation"
+    ],
+    [
+     "-3.0",
+     "Beam node 1"
+    ],
+    [
+     "-2.0",
+     "Beam node 1: The angular velocity of node 1 rotates triad…"
+    ],
+    [
+     "-1.0",
+     "Beam node 1"
+    ],
+    [
+     "0.0",
+     "Centered between beam nodes 1 and 2"
+    ],
+    [
+     "1.0",
+     "Beam node 2: The angular velocity of node 2 rotates the…"
+    ],
+    [
+     "2.0",
+     "Beam node 2: The angular velocity of node 2 rotates the…"
+    ],
+    [
+     "3.0",
+     "Beam node 2"
+    ],
+    [
+     "12.0",
+     "Like +2.0, but with correction for beam rotation"
+    ],
+    [
+     "13.0",
+     "Like +3.0, but with correction for beam rotation"
+    ],
+    [
+     "14.0",
+     "Like +13.0 but with improved rotational stability"
+    ]
+   ]
+  },
+  "*SECTION_DISCRETE": {
+   "dro": [
+    [
+     "0",
+     "the material describes a translational spring/damper"
+    ],
+    [
+     "1",
+     "the material describes a torsional spring/damper"
+    ]
+   ]
+  },
+  "*SECTION_SHELL": {
+   "elform": [
+    [
+     "1",
+     "Hughes-Liu"
+    ],
+    [
+     "2",
+     "Belytschko-Tsay"
+    ],
+    [
+     "3",
+     "BCIZ triangular shell"
+    ],
+    [
+     "4",
+     "C0 triangular shell"
+    ],
+    [
+     "5",
+     "Belytschko-Tsay membrane"
+    ],
+    [
+     "6",
+     "Selectively reduced Hughes-Liu"
+    ],
+    [
+     "7",
+     "Selectively reduced, co-rotational Hughes-Liu"
+    ],
+    [
+     "8",
+     "Belytschko-Leviathan shell"
+    ],
+    [
+     "9",
+     "Fully integrated Belytschko-Tsay membrane"
+    ],
+    [
+     "10",
+     "Belytschko-Wong-Chiang"
+    ],
+    [
+     "11",
+     "Fast (co-rotational) Hughes-Liu"
+    ],
+    [
+     "12",
+     "Plane stress (xy-plane)"
+    ],
+    [
+     "13",
+     "Plane strain (xy-plane)"
+    ],
+    [
+     "14",
+     "Axisymmetric solid (xy-plane, y-axis of symmetry) - area…"
+    ],
+    [
+     "15",
+     "Axisymmetric solid (xy-plane, y-axis of symmetry) - volume…"
+    ],
+    [
+     "16",
+     "Fully integrated shell element (very fast)"
+    ],
+    [
+     "-16",
+     "Fully integrated shell element modified for higher accuracy"
+    ],
+    [
+     "17",
+     "Fully integrated DKT, triangular shell element"
+    ],
+    [
+     "18",
+     "Fully integrated linear DK quadrilateral/triangular shell"
+    ],
+    [
+     "20",
+     "Fully integrated linear assumed strain C0 shell"
+    ],
+    [
+     "21",
+     "Fully integrated linear assumed strain C0 shell (5 DOF)"
+    ],
+    [
+     "22",
+     "Linear shear panel element. 3 DOF per node"
+    ],
+    [
+     "23",
+     "8-node quadratic quadrilateral shell (see IRQUAD in…"
+    ],
+    [
+     "24",
+     "6-node quadratic triangular shell"
+    ],
+    [
+     "25",
+     "Belytschko-Tsay shell with thickness stretch"
+    ],
+    [
+     "26",
+     "Fully integrated shell with thickness stretch"
+    ],
+    [
+     "27",
+     "C0 triangular shell with thickness stretch"
+    ],
+    [
+     "29",
+     "Cohesive shell element for edge-to-edge connection of shells"
+    ],
+    [
+     "-29",
+     "Cohesive shell element for edge-to-edge connection of…"
+    ],
+    [
+     "30",
+     "Fast fully integrated element with 2 in-plane integration…"
+    ],
+    [
+     "41",
+     "Mesh-free (EFG) shell local approach (more suitable for…"
+    ],
+    [
+     "42",
+     "Mesh-free (EFG) shell global approach (more suitable for…"
+    ],
+    [
+     "43",
+     "Mesh-free (EFG) plane strain formulation (xy-plane)"
+    ],
+    [
+     "44",
+     "Mesh-free (EFG) axisymmetric solid formulation (xy-plane…"
+    ],
+    [
+     "46",
+     "Cohesive element for two-dimensional plane strain, plane…"
+    ],
+    [
+     "47",
+     "Cohesive element for two-dimensional volumeweighted…"
+    ],
+    [
+     "52",
+     "Plane strain (xy-plane) XFEM, base element type 13 with…"
+    ],
+    [
+     "54",
+     "Shell XFEM, base element type defined by BASELM (default 2)"
+    ],
+    [
+     "55",
+     "8-node singular plane strain (xy-plane) finite element"
+    ],
+    [
+     "98",
+     "Interpolation shell"
+    ],
+    [
+     "99",
+     "Simplified linear element for time-domain vibration studies"
+    ],
+    [
+     "101",
+     "User defined shell"
+    ],
+    [
+     "102",
+     "User defined shell"
+    ],
+    [
+     "103",
+     "User defined shell"
+    ],
+    [
+     "104",
+     "User defined shell"
+    ],
+    [
+     "105",
+     "User defined shell"
+    ],
+    [
+     "201",
+     "Isogeometric shells with NURBS"
+    ],
+    [
+     "GE.1000",
+     "Generalized shell element formulation (user defined)"
+    ]
+   ],
+   "idof": [
+    [
+     "LT.0",
+     "Same as IDOF = 3 but the contact pressure is averaged over…"
+    ],
+    [
+     "1",
+     "The thickness field is continuous across the element edges…"
+    ],
+    [
+     "2",
+     "The thickness field is discontinuous across the element…"
+    ],
+    [
+     "3",
+     "The thickness strain is governed by stress from contact…"
+    ],
+    [
+     "11",
+     "Same as IDOF = 1 but the through thickness strain is…"
+    ],
+    [
+     "12",
+     "Same as IDOF = 2 but the through thickness strain is…"
+    ]
+   ],
+   "nip": [
+    [
+     "0.0",
+     "Set to 2 integration points for shell elements"
+    ],
+    [
+     "1.0",
+     "1 point (no bending)"
+    ],
+    [
+     "2.0",
+     "2 points"
+    ],
+    [
+     "3.0",
+     "3 points"
+    ],
+    [
+     "4.0",
+     "4 points"
+    ],
+    [
+     "5.0",
+     "5 points"
+    ],
+    [
+     "6.0",
+     "6 points"
+    ],
+    [
+     "7.0",
+     "7 points"
+    ],
+    [
+     "8.0",
+     "8 points"
+    ],
+    [
+     "9.0",
+     "9 points"
+    ],
+    [
+     "10.0",
+     "10 points"
+    ],
+    [
+     "GT.10.0",
+     "Trapezoidal or user defined rule Through thickness…"
+    ]
+   ],
+   "nloc": [
+    [
+     "1.0",
+     "Nodes are located at top surface of shell"
+    ],
+    [
+     "0.0",
+     "Nodes are located at mid-thickness of shell (default)"
+    ],
+    [
+     "-1.0",
+     "Nodes are located at bottom surface of shell"
+    ]
+   ],
+   "propt": [
+    [
+     "1.0",
+     "Average resultants and fiber lengths"
+    ],
+    [
+     "2.0",
+     "Resultants at plan points and fiber lengths"
+    ],
+    [
+     "3.0",
+     "Resultants, stresses at all points, fiber lengths"
+    ]
+   ],
+   "qr": [
+    [
+     "LT.0.0",
+     "Absolute value is specified rule number"
+    ],
+    [
+     "0.0",
+     "Gauss/Lobatto (up to 10 points are permitted)"
+    ],
+    [
+     "1.0",
+     "Trapezoidal, not recommended for accuracy reasons"
+    ]
+   ]
+  },
+  "*SECTION_SOLID": {
+   "aet": [
+    [
+     "0",
+     "Non-ambient"
+    ],
+    [
+     "1",
+     "Temperature (not currently available)"
+    ],
+    [
+     "2",
+     "Pressure and temperature (not currently available)"
+    ],
+    [
+     "3",
+     "Pressure outflow (obsolete)"
+    ],
+    [
+     "4",
+     "Pressure inflow/outflow (default for ELFORM 7)"
+    ],
+    [
+     "5",
+     "Receptor for blast load (See *LOAD_BLAST_ENHANCED.…"
+    ]
+   ],
+   "elform": [
+    [
+     "0",
+     "1 point corotational for *MAT_MODIFIED_HONEYCOMB (see…"
+    ],
+    [
+     "1",
+     "Constant stress solid element: default element type"
+    ],
+    [
+     "-1",
+     "8 point hexahedron intended for elements with poor aspect…"
+    ],
+    [
+     "-2",
+     "8 point hexahedron intended for elements with poor aspect…"
+    ],
+    [
+     "2",
+     "8 point hexahedron (see Remark 5)"
+    ],
+    [
+     "3",
+     "Fully integrated quadratic 8 node element with nodal…"
+    ],
+    [
+     "4",
+     "S/R quadratic tetrahedron element with nodal rotations"
+    ],
+    [
+     "5",
+     "1 point ALE"
+    ],
+    [
+     "6",
+     "1 point Eulerian"
+    ],
+    [
+     "7",
+     "1 point Eulerian ambient"
+    ],
+    [
+     "8",
+     "Acoustic"
+    ],
+    [
+     "9",
+     "1 point corotational for *MAT_MODIFIED_HONEYCOMB (see…"
+    ],
+    [
+     "10",
+     "1 point tetrahedron (see Remark 1)"
+    ],
+    [
+     "11",
+     "1 point ALE multi-material element (see Remark 4)"
+    ],
+    [
+     "12",
+     "1 point integration with single material and void"
+    ],
+    [
+     "13",
+     "1 point nodal pressure tetrahedron (see Remark 12)"
+    ],
+    [
+     "14",
+     "8 point acoustic"
+    ],
+    [
+     "15",
+     "2 point pentahedron element (see Remark 1)"
+    ],
+    [
+     "16",
+     "4 or 5 point 10-noded tetrahedron (see Remark 11)"
+    ],
+    [
+     "17",
+     "10-noded composite tetrahedron (see Remark 11)"
+    ],
+    [
+     "-18",
+     "8 point enhanced strain solid element with 13 incompatible…"
+    ],
+    [
+     "18",
+     "9 point enhanced strain solid element with 12 incompatible…"
+    ],
+    [
+     "-19",
+     "8-noded, 4 point cohesive element with or without offset…"
+    ],
+    [
+     "19",
+     "8-noded, 4 point cohesive element without offset for use…"
+    ],
+    [
+     "20",
+     "8-noded, 4 point cohesive element with offsets for use…"
+    ],
+    [
+     "-21",
+     "6-noded, 1 point pentahedron cohesive element with or…"
+    ],
+    [
+     "21",
+     "6-noded, 1 point pentahedron cohesive element without…"
+    ],
+    [
+     "22",
+     "6-noded, 1 point pentahedron cohesive element with offsets…"
+    ],
+    [
+     "23",
+     "20-node solid formulation"
+    ],
+    [
+     "24",
+     "27-noded, fully integrated S/R quadratic solid element…"
+    ],
+    [
+     "25",
+     "21-noded, quadratic pentahedron (see Remark 16)"
+    ],
+    [
+     "26",
+     "15-noded, quadratic tetrahedron (see Remark 16)"
+    ],
+    [
+     "27",
+     "20-noded, cubic tetrahedron (see Remark 16)"
+    ],
+    [
+     "28",
+     "40-noded, cubic pentahedron (see Remark 16)"
+    ],
+    [
+     "29",
+     "64-noded, cubic hexahedron (see Remark 16)"
+    ],
+    [
+     "41",
+     "Mesh-free (EFG) solid formulation (see Remark 19)"
+    ],
+    [
+     "42",
+     "Adaptive 4-noded mesh-free (EFG) solid formulation (see…"
+    ],
+    [
+     "43",
+     "Mesh-free enriched finite element"
+    ],
+    [
+     "45",
+     "Tied mesh-free enriched finite element"
+    ],
+    [
+     "47",
+     "Smoothed Particle Galerkin (SPG) method (see Remark 14)"
+    ],
+    [
+     "60",
+     "1 point tetrahedron (see Remark 15)"
+    ],
+    [
+     "62",
+     "8 point brick with incompatible modes by assumed strain…"
+    ],
+    [
+     "98",
+     "Interpolation solid"
+    ],
+    [
+     "99",
+     "Simplified linear element for time-domain vibration…"
+    ],
+    [
+     "101",
+     "User-defined solid"
+    ],
+    [
+     "102",
+     "User-defined solid"
+    ],
+    [
+     "103",
+     "User-defined solid"
+    ],
+    [
+     "104",
+     "User-defined solid"
+    ],
+    [
+     "105",
+     "User-defined solid"
+    ],
+    [
+     "115",
+     "1 point pentahedron element with hourglass control"
+    ],
+    [
+     "GE.201",
+     "Isogeometric solids with NURBS (see *ELEMENT_…"
+    ],
+    [
+     "GE.1000",
+     "Generalized user-defined solid element formulation (see…"
+    ]
+   ]
+  },
+  "*SECTION_TSHELL": {
+   "elform": [
+    [
+     "1",
+     "one point reduced integration (default)"
+    ],
+    [
+     "2",
+     "selective reduced 2 × 2 in plane integration"
+    ],
+    [
+     "3",
+     "assumed strain 2 × 2 in plane integration, see remark below"
+    ],
+    [
+     "5",
+     "assumed strain reduced integration with brick materials"
+    ],
+    [
+     "6",
+     "assumed strain reduced integration with shell materials"
+    ],
+    [
+     "7",
+     "assumed strain 2 × 2 in plane integration"
+    ]
+   ],
+   "propt": [
+    [
+     "1",
+     "average resultants and fiber lengths"
+    ],
+    [
+     "2",
+     "resultants at plan points and fiber lengths"
+    ],
+    [
+     "3",
+     "resultants, stresses at all points, fiber lengths"
+    ]
+   ],
+   "qr": [
+    [
+     "LT.0.0",
+     "absolute value is specified rule number"
+    ],
+    [
+     "0.0",
+     "Gauss (up to ten points are permitted)"
+    ],
+    [
+     "1.0",
+     "trapezoidal, not recommended for accuracy reasons"
+    ]
+   ],
+   "tshear": [
+    [
+     "0",
+     "Parabolic"
+    ],
+    [
+     "1",
+     "Constant through thickness"
+    ]
+   ]
+  },
+  "*SET_NODE_ADD": {
+   "solver": [
+    [
+     "1",
+     "Node set"
+    ],
+    [
+     "2",
+     "Shell set"
+    ],
+    [
+     "3",
+     "Beam set"
+    ],
+    [
+     "4",
+     "Solid set"
+    ],
+    [
+     "5",
+     "Segment set"
+    ],
+    [
+     "6",
+     "Discrete set"
+    ],
+    [
+     "7",
+     "Thick shell set"
+    ]
+   ]
+  }
+ },
+ "manual": {
+  "extracted": "2026-11-20",
+  "fields": 337,
+  "keywords": 109,
+  "sources": [
+   "LS-DYNA_Manual_Vol_II_R16.pdf",
+   "LS-DYNA_Manual_Vol_I_R16.pdf"
+  ],
+  "statistics": {
+   "dropped: two different lists": 9,
+   "variable lists of a keyword we do not support": 1344,
+   "variable without a field of ours (skipped)": 223
+  },
+  "version": "R16"
+ }
+}

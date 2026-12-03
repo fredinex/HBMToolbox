@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#
+# commit-msg: refuse a message that carries a forbidden name (.githooks/names.sh).
+
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+source "$ROOT/.githooks/names.sh"
+
+if hits="$(grep -v '^#' "$1" | names_found)"; then
+    echo "commit-msg: a forbidden name (.githooks/names.sh) is in the commit message:"
+    printf '%s\n' "$hits" | cut -c1-200
+    exit 1
+fi

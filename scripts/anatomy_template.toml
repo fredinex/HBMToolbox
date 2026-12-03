@@ -1,0 +1,69 @@
+# Anatomy file: how the parts of a model with separately modelled muscles are told
+# apart. This is a TEMPLATE for a lower-limb model with separately modelled muscles. Every regular
+# expression and id below is an EXAMPLE: replace them with the part headings and
+# ids of your own model, then run  python scripts/positionSoftTissue.py -m model.k -a this.toml
+# and check the report. Paths are relative to this file.
+#
+# A selector takes: titles (regex, re.search on the *PART heading), ids (ints or
+# "a-b" inclusive ranges), exclude_titles, exclude_ids. A part that two classes
+# select is reported as a conflict, not guessed.
+
+[classify.bone]
+titles = ["(?i)^(femur|tibia|fibula|patella|pelvis|talus|calcaneus)"]
+exclude_titles = ["(?i)cartilage"]
+
+[classify.muscle]
+titles = ["(?i)muscle", "(?i)^(rectus|vastus|gastrocnemius|soleus|biceps)"]
+exclude_titles = ["(?i)tendon", "(?i)fibre"]
+
+[classify.tendon]
+titles = ["(?i)tendon"]
+
+[classify.ligament]
+titles = ["(?i)ligament"]
+
+[classify.fibre]
+titles = ["(?i)fibre|fiber"]
+ids = ["9000000-9999999"]
+
+[classify.other]
+titles = ["(?i)skin|flesh|fat"]
+
+# Optional: name the bones yourself. Without this section bones are grouped by
+# shared nodes (cortical + trabecular of one bone become one) and named after the
+# group's largest part.
+# [bones]
+# femur_left = { titles = ["(?i)^left femur"] }
+# tibia_left = { titles = ["(?i)^left tibia"] }
+
+# Optional: which nodes of a tied contact's soft side count as attached. A node has to
+# be on its part's outer surface and at most max_distance from the bone's surface
+# (default: distance_factor x the finer node spacing of the two contact sides). The
+# report says how many tied nodes each contact leaves out.
+# [attachments]
+# max_distance    = 2.0        # model units
+# distance_factor = 0.5
+# surface_only    = true
+
+# Step 2, moving the bones. EVERYTHING below is an EXAMPLE for a knee: the file name,
+# the assembly titles and the part regexes/titles must be those of your own tree and
+# model. Uncomment and adapt.
+#
+# [tree]                       # the PRIMER tree file, if the deck has none (--tree overrides)
+# file  = "tree.key"           # relative to this file
+# dummy = 1                    # which *DUMMY_START, by label or title (optional)
+#
+# [pose]                       # degrees; key = assembly label or exact title (any case)
+# "Tibia" = 40.0               # a number: only for a 1-dof assembly (a hinge)
+# [pose."Left hip"]            # a table for a multi-dof joint, dof names as the report shows
+# X = 10.0                     # (X/Y/Z are intrinsic Euler angles in dof-digit order -- our
+# Y = 0.0                      # convention, not yet pinned against PRIMER)
+# Z = -5.0
+# # unlisted angles and the dummy's root stay 0 (the model as read is the reference pose);
+# # an angle outside the joint's bounds is kept and reported.
+#
+# [[follower]]                 # an assembly whose angle keeps a soft part's length
+# assembly    = "Patella"      # a 1-dof assembly (label or title) ...
+# keep_length = "Patellar tendon"   # ... and a tendon/ligament part (id or exact title)
+#                              # attached to exactly two bones; e.g. the patella follows the
+#                              # knee so that the patellar tendon keeps its length

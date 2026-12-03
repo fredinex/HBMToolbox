@@ -1,0 +1,47 @@
+# Documentations/ is a local folder for the reference manuals (LS-DYNA,
+# PRIMER) the extraction scripts read: large third-party files, never tracked.
+Documentations/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.env
+
+# Sphinx build output
+docs/_build/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Rust benchmark build artifacts
+
+# Rust benchmark build artifacts (any crate under benchmarks/)
+benchmarks/*/target/
+benchmarks/*/Cargo.lock
+
+# Rust DynaParser backend build artifacts -- crate at HBMToolbox/DynaParser/_rust,
+# the .so is built by its build.sh and copied next to it.
+HBMToolbox/DynaParser/_rust/target/
+HBMToolbox/DynaParser/_dynaparser_rs*.so
+
+# Third-party sources kept only on the development machine, never committed.
+# vendor/d3plot-origin.py (the lasso-python d3plot reader we consulted while
+# writing HBMToolbox/Tools/d3plot.py) was purged from history on 2026-08-13 --
+# keeping it ignored is what stops it coming back. Re-fetch with
+# `pip download lasso-python`. Anything else dropped in vendor/ is ignored too;
+# the tracked notes there are listed as exceptions below.
+vendor/*
+!vendor/README.md
+
+# Local load cases for testing (case data stays out of the repo).
+/Loadcases/

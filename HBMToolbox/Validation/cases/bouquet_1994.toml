@@ -1,0 +1,202 @@
+# Bouquet et al. (1994): hub impacts on the sternum and the pelvis.
+# OpenVT / HBM4VT case "bouquet_1994" (v1.1.x), four setups.
+#
+# Everything here is what the case's two notebooks set by hand; the rest
+# (ids, settling time, version, test data) is read from the case's files.
+# The format is described in HBMToolbox/Validation/config.py.
+
+[case]
+name = "bouquet_1994"
+title = "Bouquet et al. (1994), thoracic and pelvic hub impacts"
+catalogue = "OpenVT / HBM4VT"
+default_hbm = "THUMS_v4.1_50M"
+# The case's own definition files under data/metadata; the HBM's comes from
+# HBM_characteristics_<HBM>.csv.
+id_files = ["00_Bouquet_env_ID.def", "00_Bouquet_hub_ID.def"]
+# A run counts if it goes on this long after settling (ms).
+min_loading_ms = 50.0
+
+# Roles the evaluation needs -> object names in the definition files.
+[objects]
+contact = "HBM-to-hub-m"            # the force on the HBM from the hub
+impactor_node = "Hub"
+spine_node = "N_VERT_Bouquet_1994"  # chest compression: hub to this node
+ribs = "Ribs_Cort"                  # the cortical rib parts, one per rib
+hbm_parts = "HBM_all"               # every part of the HBM (an id range)
+
+# Values every setup takes unless it sets its own. Strings may name any key
+# of the setup in braces: {setup}, {region}, {speed}.
+[defaults]
+master = "00_Master_Hub_{setup}.k"
+arcgen = "ARCGen_Data_{setup}.csv"
+force_threshold = 0.01              # contact onset, in the tests' value unit
+
+[defaults.tests]
+file = "Test_data_{region}_{speed}_Force_Curves.csv"
+time_scale = 1000.0                 # the raw curves x 1000 -> ms
+value_scale = 0.01                  #                 x 0.01 -> kN
+time_unit = "ms"
+value_unit = "kN"
+
+[setup.Sternum_LS]
+region = "Sternum"
+speed = "LS"
+tests = { count = 4 }
+t_max = 57.0
+criteria = ["chest_deflection", "ribs"]
+
+[setup.Sternum_HS]
+region = "Sternum"
+speed = "HS"
+tests = { count = 4 }
+t_max = 57.0
+criteria = ["chest_deflection", "ribs"]
+
+[setup.Pelvis_LS]
+region = "Pelvis"
+speed = "LS"
+tests = { count = 7 }
+t_max = 36.0
+
+[setup.Pelvis_HS]
+region = "Pelvis"
+speed = "HS"
+tests = { count = 6 }
+t_max = 36.0
+
+# -- what a run is read for --------------------------------------------------- #
+# Signals are read from the run's binout in model units; see
+# HBMToolbox/Validation/signals.py for the keys.
+
+[signals.force]                     # the contact force on the HBM, CFC180
+branch = "rcforc"
+object = "contact"
+components = ["x_force", "y_force", "z_force"]
+combine = "resultant"
+quantity = "force"
+filter = { cfc = 180, method = "catalogue" }
+
+[signals.force_raw]                 # the same, unfiltered: where the windows start
+branch = "rcforc"
+object = "contact"
+components = ["x_force", "y_force", "z_force"]
+combine = "resultant"
+quantity = "force"
+
+[signals.compression]               # hub to spine, shortening positive
+branch = "nodout"
+objects = ["impactor_node", "spine_node"]
+components = ["x_coordinate", "y_coordinate", "z_coordinate"]
+combine = "distance"
+quantity = "length"
+zero = true
+sign = -1.0
+when = "chest_deflection"
+
+[signals.hbm_added_mass]            # mass scaling in the HBM's parts
+branch = "matsum"
+object = "hbm_parts"
+components = ["mass"]
+quantity = "mass"
+
+[signals.added_mass]
+branch = "glstat"
+components = ["added_mass"]
+quantity = "mass"
+
+[signals.kinetic_energy]
+branch = "glstat"
+components = ["kinetic_energy"]
+quantity = "energy"
+
+[signals.internal_energy]
+branch = "glstat"
+components = ["internal_energy"]
+quantity = "energy"
+
+[signals.hourglass_energy]
+branch = "glstat"
+components = ["hourglass_energy"]
+quantity = "energy"
+
+[signals.total_energy]
+branch = "glstat"
+components = ["total_energy"]
+quantity = "energy"
+
+[score]
+signal = "force"
+onset = "force"
+
+# Chest compression levels the rib strains are evaluated up to: 10 levels up
+# to 80 mm in 5 mm steps (the notebook's rib_max_defl / step_size_defl).
+[levels]
+signal = "compression"
+unit = "mm"
+top = 80.0
+step = 5.0
+count = 10
+start = "force_raw"
+when = "ribs"
+
+[checks]
+# The run's end: the sternum notebook reads it off the spine node, the pelvis
+# one off the contact force; both are written at the same interval.
+duration_signal = "force"
+duration_tolerance_ms = 1.0
+# The notebook takes the HBM's added mass at the first state.
+added_mass = { signal = "hbm_added_mass", at = "first", limit_percent = 5.0 }
+
+# Dynasaur's evaluation of a run (the case notebook's output), for checking
+# the library against it: signal = "group/name/column" of the CSV.
+[reference]
+file = "data/processed/sim_results/{setup}/Dynasaur_diagram_output_{hbm}.csv"
+force = "CONTACT/Contactforce_HBM_to_hub_CFC180/force"
+force_raw = "CONTACT/Contactforce_HBM_to_hub/force"
+hbm_added_mass = "HBM/HBM_added_mass_time/added_mass"
+added_mass = "MODEL/Added_mass_time/added_mass"
+kinetic_energy = "MODEL/Kinetic_Energy_time/kinetic_energy"
+internal_energy = "MODEL/Internal_Energy_time/internal_energy"
+hourglass_energy = "MODEL/Hourglass_Energy_time/hourglass_energy"
+total_energy = "MODEL/Total_Energy_time/total_energy"
+
+# -- rib fracture risk --------------------------------------------------------- #
+# Per rib (each part of the "ribs" object is one rib) the strain of its most
+# strained element, within the whole run and within each level window; the
+# notebook's default is Larsson (2021), Forman (2022) its alternative.
+
+[strains.ribs_tensile]              # MPS100 of the first principal strain
+object = "ribs"
+measure = "tension"
+integration_point = "max"           # the larger of the two shell surfaces
+element = "max"
+
+[strains.ribs_abs95]                # what the case feeds Forman (2022): MPS95 "overall"
+object = "ribs"
+measure = "overall"
+integration_point = "max"
+element = "percentile"
+percentile = 0.95
+
+[risk.larsson2021]
+strain = "ribs_tensile"
+function = "larsson"                # Larsson et al. (2021), the library's coefficients
+ages = [25, 50, 75]
+fractures = 3                       # P(0), P(1), P(2), P(3+)
+windows = ["run", "levels"]
+when = "ribs"
+reference = "RIBS/Overall_Rib_Risk_{age}YO_Larsson2021{step}/risk"
+
+[risk.forman2022_3plus]
+# Forman et al. (2022), IRC-22-97, Table II, 3+ level. Its erratum says the
+# functions were fitted on the 100th percentile; the case uses the 95th.
+strain = "ribs_abs95"
+function = "weibull"
+alpha = 3.3562
+beta_0 = -3.0665
+beta_1 = -0.0179
+ages = [25, 50, 75]
+fractures = 3
+windows = ["run", "levels"]
+when = "ribs"
+reference = "RIBS/Overall_Rib_Risk_{age}YO_Forman2022_3plus{step}/risk"

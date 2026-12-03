@@ -1,0 +1,52 @@
+# Runtime + development dependencies for pyHBMToolbox.
+# (Mirrors the optional-dependency groups in pyproject.toml.)
+
+# --- core runtime ---
+numpy>=1.23
+
+# --- HBMToolbox.Tools / InjuryExtractor extras ([tools]) ---
+# pandas for Binout.as_df(), h5py for save_hdf5(); scipy (SAE J211 filter) and
+# matplotlib (injury plots) back HBMToolbox.InjuryExtractor; numexpr gives a
+# ~8x faster max-principal-strain kernel for CSDM/ribfx (optional, auto-detected).
+# usd-core (the pxr modules) backs export_usd / scripts/export2USD.py.
+pandas>=2.0
+h5py>=3.8
+scipy>=1.10
+matplotlib>=3.7
+numexpr>=2.8
+usd-core>=23.11
+
+# --- the GL 3D view (HBMToolbox.GlView, [gl]) ---
+# PyOpenGL draws the mesh through a core-profile 3.3 context the caller owns.
+# GlView's numpy half (model, surface, camera, picking) needs none of it --
+# only the modules that talk to a graphics card do. The wheel is pure Python
+# over ctypes, so it installs anywhere without a compiler and finds the
+# system's libGL; where a distribution ships its own build against the local GL
+# stack, prefer that one (GlView.system_packages.borrow() is how a virtual
+# environment reaches it).
+PyOpenGL>=3.1
+
+# --- the MCP server (scripts-mcp/server.py, [mcp]) ---
+# Official Python SDK of the Model Context Protocol, 2.x API (MCPServer).
+# Only the server needs it; tests/test_mcp_server.py skips without it.
+mcp>=2.2
+
+# --- building the package / the optional Rust backend ([build-system]) ---
+# maturin is the build backend (mixed Python/Rust project). Building the Rust
+# parser backend also needs a Rust toolchain (rustc + cargo, https://rustup.rs);
+# without it the package still works, falling back to the pure-Python parser.
+maturin>=1.5,<2.0
+build>=1.0
+
+# --- tests + linting ([dev]) ---
+# ruff is configured in pyproject [tool.ruff] and run by .githooks/pre-commit
+# over the staged files; without it installed the hook skips the lint step.
+pytest>=7
+ruff>=0.6
+
+# --- documentation (Sphinx); also mirrored in pyproject.toml [docs] ---
+# autodoc / autosummary / napoleon ship with Sphinx itself; furo is the HTML
+# theme and sphinx-autobuild powers `build.sh --doc-serve` (live reload).
+sphinx>=7
+furo>=2024.1
+sphinx-autobuild>=2024.1

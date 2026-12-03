@@ -1,0 +1,26 @@
+[package]
+name = "dynaparser_rs"
+# The whole library shares one version (the repo-root VERSION file). build.sh
+# syncs this literal to VERSION before building, so "Compiling dynaparser_rs vX"
+# matches the library version; build.rs also injects VERSION as the module's
+# runtime version. (This internal crate is never published.)
+version = "0.8.1022"
+edition = "2021"
+description = "Rust backend for HBMToolbox.DynaParser (switchable parser)."
+
+[lib]
+name = "_dynaparser_rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.29", features = ["extension-module", "abi3-py311"] }
+# Zero-copy access to the caller's numpy arrays. Version-locked to pyo3:
+# rust-numpy 0.29 is the one built against pyo3 0.29. It resolves numpy's
+# C API at runtime through the module's capsule, so it needs no headers and
+# works under abi3 (where pyo3's own PyBuffer does not below Python 3.11).
+numpy = "0.29"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

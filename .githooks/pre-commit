@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+#
+# pre-commit: bump the last digit of VERSION so every commit creates a new
+# version, and stage the change so it is part of the commit.
+#
+# Enabled via:  git config core.hooksPath .githooks
+
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+VERSION_FILE="$ROOT/VERSION"
+[[ -f "$VERSION_FILE" ]] || exit 0
+
+version="$(tr -d '[:space:]' < "$VERSION_FILE")"
+[[ -n "$version" ]] || exit 0
+
+# Lint the staged Python files with the project's own rule set (pyproject.toml:
+# [tool.ruff.lint] select = E,F,I,UP,B) rather than a subset. The hook used to
+# enforce only F,B,I,UP because the E-family backlog (E501 line length, E741
+# ambiguous names, E402 import position, E702 compound statements) was not clear
+# repo-wide; it is now, so there is one source of truth and the drift cannot
+# resume. Keep it that way: clear a finding rather than narrowing this.
+mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACM -- '*.py')
+if [[ ${#staged[@]} -gt 0 ]] && command -v ruff >/dev/null 2>&1; then
+    if ! ruff check --output-format=concise "${staged[@]}"; then
+        echo
+        echo "pre-commit: ruff found issues in the staged files."
+        echo "            fix them, or run:  ruff check --fix <file>"
+        echo "            to bypass once:    git commit --no-verify"
+        exit 1
+    fi
+fi
+
+# Names that must not enter the repository (.githooks/names.sh): checked in the
+# lines this commit adds, in every staged text file, and in the names of the
+# files it adds.
+source "$ROOT/.githooks/names.sh"
+added="$(git diff --cached -U0 --no-color --diff-filter=ACMR -- . ':!.githooks/names.sh' \
+         | grep -E '^\+' | grep -vE '^\+\+\+ ' || true)"
+paths="$(git diff --cached --name-only --diff-filter=ACMR || true)"
+if hits="$( { printf '%s\n' "$added"; printf '%s\n' "$paths"; } | names_found )"; then
+    echo "pre-commit: a forbidden name (.githooks/names.sh) is in the staged changes:"
+    printf '%s\n' "$hits" | cut -c1-200 | head -20
+    echo "            remove it -- also from comments and docs."
+    exit 1
+fi
+
+# Every commit carries a changelog fragment (changelog.d/README.md). Only a
+# reminder: a commit that only collects the fragments has none, and that is fine.
+if ! git diff --cached --name-only -- changelog.d CHANGELOG.md | grep -q .; then
+    echo "pre-commit: no changelog.d/ fragment staged (see changelog.d/README.md)"
+fi
+
+# Bump last, so a commit the lint check refuses leaves VERSION untouched --
+# bumped first, the refused attempt left the new number staged and the retry
+# counted it a second time.
+base="${version%.*}"   # everything up to the last dot
+last="${version##*.}"  # the final segment
+
+if [[ "$last" =~ ^[0-9]+$ && "$base" != "$version" ]]; then
+    printf '%s.%s\n' "$base" "$((last + 1))" > "$VERSION_FILE"
+    git add "$VERSION_FILE"
+fi

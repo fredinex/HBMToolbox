@@ -1,0 +1,120 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+# Thin shim over maturin that pins pyproject + Cargo.toml versions to the VERSION
+# file before building, so the wheel and the crate always match VERSION.
+build-backend = "_build_backend"
+backend-path = ["."]
+
+[project]
+name = "HBMToolbox"
+version = "0.8.1022"
+description = "Read, evaluate, and write LS-DYNA keyword input decks (HBM-focused)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Dirk Fressmann" }]
+dependencies = [
+    "numpy>=1.23",
+]
+
+[project.optional-dependencies]
+tools = [
+    "pandas>=2.0",
+    "h5py>=3.8",
+    "scipy>=1.10",
+    "matplotlib>=3.7",
+    "numexpr>=2.8",   # optional: ~8x faster max-principal-strain (CSDM/ribfx)
+    "usd-core>=23.11",   # export_usd: OpenUSD stages for Omniverse
+]
+validation = [
+    # ObjectiveRatings.arcgen_ellipse -- the DTW variant of the OpenVT / HBM4VT
+    # load cases' ellipse score: their score_calculation.py imports it. Without
+    # it only the plain score is computed.
+    "dtwalign>=0.1.1",
+]
+gl = [
+    # HBMToolbox.GlView -- drawing a mesh through a core-profile 3.3 context
+    # the caller owns. Its numpy half (model, surface, camera, picking) needs
+    # none of this; only the modules that talk to a graphics card do, which is
+    # why it is an extra and not a dependency.
+    #
+    # A note for Linux: the wheel on PyPI is pure Python over ctypes and finds
+    # the system's libGL, so it installs anywhere -- but where a distribution
+    # ships its own PyOpenGL built against the local GL stack, that is the one
+    # to prefer. HBMToolbox.GlView.system_packages.borrow() is how an
+    # application reaches it from a virtual environment.
+    "PyOpenGL>=3.1",
+]
+mcp = [
+    # scripts-mcp/server.py -- the MCP server language-model clients drive.
+    # The 2.x API (MCPServer); 1.x called it FastMCP.
+    "mcp>=2.2",
+]
+dev = [
+    "pytest>=7",
+    "pytest-xdist>=3",  # pytest -n 4: the suite on four cores (./build.sh --test)
+    "build>=1.0",
+    "ruff>=0.6",      # .githooks/pre-commit lints staged files with it
+]
+docs = [
+    "sphinx>=7",
+    "furo>=2024.1",
+    "sphinx-autobuild>=2024.1",
+]
+
+[tool.maturin]
+# Mixed Python/Rust project: the pure-Python package HBMToolbox/ is shipped as-is
+# (so the python parser backend is always in the wheel), and the Rust crate at
+# HBMToolbox/DynaParser/_rust/ is compiled and dropped in as
+# HBMToolbox.DynaParser._dynaparser_rs. The crate is built abi3 (see its
+# Cargo.toml: pyo3 abi3-py311), so ONE compiled wheel per platform imports on
+# every CPython >=3.11 -- no per-version wheels.
+python-source = "."
+module-name = "HBMToolbox.DynaParser._dynaparser_rs"
+manifest-path = "HBMToolbox/DynaParser/_rust/Cargo.toml"
+# The crate lives INSIDE the python package, so keep its sources out of the WHEEL
+# (only the compiled .so belongs there); ship them + the VERSION file in the SDIST
+# so a source build can compile (build.rs injects VERSION).
+exclude = [{ path = "HBMToolbox/DynaParser/_rust/**/*", format = "wheel" }]
+include = [
+    { path = "HBMToolbox/DynaParser/_rust/**/*", format = "sdist" },
+    { path = "VERSION", format = "sdist" },
+    { path = "_build_backend.py", format = "sdist" },
+    { path = "LICENSE", format = "sdist" },
+]
+
+[tool.pytest.ini_options]
+# Make the package importable without an install (works on a fresh clone);
+# "scripts" for the tests that import a command-line script.
+pythonpath = [".", "scripts"]
+# Collect unit tests from tests/ and doctests from the package source.
+testpaths = ["tests", "HBMToolbox"]
+# tests/glview is the GlView library's own suite and is picked up by "tests".
+# HBMToolbox/GlView/conftest.py keeps --doctest-modules off the four modules
+# that import PyOpenGL, which is an extra rather than a dependency.
+# A test marked "gui" would need a display; none is left here (the GL tests draw
+# offscreen), and the marker stays deselected by default for any that comes.
+addopts = "--doctest-modules -m \"not gui\""
+python_files = ["test_*.py"]
+markers = [
+    "slow: performance/memory benchmark (deselect with '-m \"not slow\"')",
+    "gui: needs a working display -- run under xvfb-run with '-m gui'",
+]
+
+[tool.ruff]
+line-length = 100
+src = ["HBMToolbox", "tests"]
+# vendor/ holds third-party sources kept verbatim for reference (see its README).
+# They are not ours to restyle, and linting them buried our own findings.
+extend-exclude = ["vendor"]
+# Honour the exclude even when a path is named explicitly, so a pre-commit hook
+# passing staged filenames cannot drag vendor/ back in.
+force-exclude = true
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# smoothMesh.py puts the repo root on sys.path so it runs from a fresh clone
+# without an install, which has to happen before the HBMToolbox imports (E402).
+"scripts/smoothMesh.py" = ["E402"]
