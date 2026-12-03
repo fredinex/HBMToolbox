@@ -702,5 +702,9 @@ def test_open_viewer_without_a_viewer_says_so(monkeypatch, tmp_path):
     script = tmp_path / "viewer.py"
     script.write_text("")
     assert server.viewer_command(str(script)) == [sys.executable, str(script)]
+    # a relative path is made absolute: the viewer starts in another directory
+    monkeypatch.chdir(tmp_path.parent)
+    relative = f"{tmp_path.name}/viewer.py"
+    assert server.viewer_command(relative) == [sys.executable, str(script.resolve())]
     monkeypatch.setenv(server.VIEWER_ENV, str(script))
     assert server.default_viewer() == str(script)

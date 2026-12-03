@@ -42,6 +42,7 @@ if [[ -z "${VIRTUAL_ENV:-}" ]]; then
     # in the same working folder.
     for venv in "$ROOT/.venv" "$ROOT/../.venv"; do
         if [[ -d "$venv" ]]; then
+            venv="$(cd "$venv" && pwd)"   # no "..": Python warns at a prefix with one
             # shellcheck disable=SC1091
             source "$venv/bin/activate"
             break

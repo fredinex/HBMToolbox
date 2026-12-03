@@ -7,7 +7,7 @@ backend-path = ["."]
 
 [project]
 name = "HBMToolbox"
-version = "0.8.1022"
+version = "0.8.1024"
 description = "Read, evaluate, and write LS-DYNA keyword input decks (HBM-focused)."
 readme = "README.md"
 requires-python = ">=3.11"

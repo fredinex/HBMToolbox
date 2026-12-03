@@ -794,18 +794,25 @@ def default_viewer() -> str | None:
 
 def viewer_command(program: str | None) -> list[str]:
     """How *program* is started: a ``.py`` file with this interpreter, anything
-    else as it is. ``ToolError`` when there is none, or it cannot be found."""
+    else as it is. A path is made absolute against the server's working
+    directory -- the viewer is started in another one. ``ToolError`` when there
+    is none, or it cannot be found."""
     import shutil
 
     if not program:
         raise ToolError(NO_VIEWER)
+    path = Path(program).expanduser()
     if program.endswith(".py"):
-        if not Path(program).is_file():
+        if not path.is_file():
             raise ToolError(f"the viewer {program} does not exist; " + NO_VIEWER)
-        return [sys.executable, program]
-    if not (Path(program).is_file() or shutil.which(program)):
+        return [sys.executable, str(path.resolve())]
+    if path.is_file():
+        return [str(path.resolve())]
+    found = shutil.which(program)
+    if not found:
         raise ToolError(f"the viewer {program} cannot be found; " + NO_VIEWER)
-    return [program]
+    return [found]
+
 
 #: Changed parts drawn in the before / after pictures, at most; beyond it the whole model.
 PICTURE_PARTS = 200
