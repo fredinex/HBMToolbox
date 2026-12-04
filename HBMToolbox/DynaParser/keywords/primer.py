@@ -493,7 +493,9 @@ class AssemblyKeyword(_PrimerKeyword):
             obj.children.append(child)
 
         if dyna and idx < len(data):
-            obj.dyna_pos_nodes = [_int(v) for v in _fields(data[idx]) if v is not None]
+            # 0 is "no node" (what write() puts on the card of an empty list)
+            obj.dyna_pos_nodes = [n for n in (_int(v) for v in _fields(data[idx])
+                                              if v is not None) if n]
         return obj
 
     def write(self):
@@ -520,8 +522,10 @@ class AssemblyKeyword(_PrimerKeyword):
             if ch.soft is not None:
                 lines.append("".join(_e10(x) for x in ch.soft))
 
-        if (self.dyna_pos or 0) and self.dyna_pos_nodes:
-            lines.append("".join(_i10(v) for v in self.dyna_pos_nodes))
+        if self.dyna_pos or 0:
+            # PRIMER reads this card whenever dyna_pos is non-zero, so it is
+            # always written; with no nodes it is a 0 (a blank row would be lost)
+            lines.append("".join(_i10(v) for v in self.dyna_pos_nodes) or _i10(0))
         return lines
 
 

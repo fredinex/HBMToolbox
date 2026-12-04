@@ -983,6 +983,20 @@ def test_dyna_pos_nodes_offset_by_kind() -> None:
     assert _asm(plain).dyna_pos_nodes == [107, 108, 109]
 
 
+def test_dyna_pos_card_is_written_even_without_nodes() -> None:
+    from HBMToolbox.DynaParser.keywords.primer import AssemblyKeyword
+
+    asm = AssemblyKeyword("*ASSEMBLY", 1, "Neck")
+    assert len(asm.write()) == 3                       # dyna_pos 0: no card
+    asm.dyna_pos = 1
+    lines = asm.write()
+    assert lines[-1] == "         0"                   # read whenever dyna_pos != 0
+    back = AssemblyKeyword.from_block(lines[0], lines[0], lines[1:])
+    assert back.dyna_pos == 1 and back.dyna_pos_nodes == []
+    deck = _assembly_deck(1, nodes=(0, 0, 0))
+    assert _asm(deck).dyna_pos_nodes == []
+
+
 def test_a_node_set_named_only_by_dyna_pos_is_found_as_a_reference() -> None:
     from HBMToolbox.DynaParser.model import ids
 
