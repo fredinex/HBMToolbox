@@ -76,7 +76,7 @@ edit and post-process models.
 Python 3.11 or later; developed and tested on Linux.
 
 ```bash
-git clone https://github.com/privDirkFressmann/HBMToolbox.git
+git clone https://github.com/fredinex/HBMToolbox.git
 cd HBMToolbox
 python3 -m venv .venv
 source .venv/bin/activate
