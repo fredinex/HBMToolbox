@@ -221,10 +221,14 @@ class _ControlKeyword(Keyword):
     #: set it get named-field editing over the same verbatim ``cards`` storage.
     CARDS: list = []
 
+    #: ``{card index: base column width}`` of the cards not 10 wide.
+    ROW_WIDTHS: dict = {}
+
     def __init__(self, name: str, cards) -> None:
         super().__init__(name)
         #: The control cards parsed into typed rows (see ``core.cards.Cards``).
-        self.cards = cards if isinstance(cards, Cards) else Cards.parse(cards)
+        self.cards = (cards if isinstance(cards, Cards)
+                      else Cards.parse(cards, self.ROW_WIDTHS))
 
     @property
     def values(self) -> _CardValues:
@@ -256,7 +260,11 @@ class _ControlKeyword(Keyword):
 
     @classmethod
     def from_block(cls, keyword_line: str, name: str, body_lines: list[str]) -> _ControlKeyword:
-        data = [ln for ln in body_lines if ln.strip() and not ln.lstrip().startswith("$")]
+        # A blank line is a card (all its defaults), as LS-DYNA reads it: dropping
+        # it moved the cards after it up one place. Trailing blank lines are none.
+        data = [ln for ln in body_lines if not ln.lstrip().startswith("$")]
+        while data and not data[-1].strip():
+            data.pop()
         return cls(name, data)
 
     def write(self) -> list[str]:
@@ -264,7 +272,7 @@ class _ControlKeyword(Keyword):
         required, optional = rows[: self.REQUIRED], rows[self.REQUIRED :]
         last = max((i for i, row in enumerate(optional) if _row_has_value(row)),
                    default=-1)
-        return [self.name, *Cards(required + optional[: last + 1]).write()]
+        return [self.name, *Cards(required + optional[: last + 1], self.cards.widths).write()]
 
 
 @register
@@ -573,9 +581,11 @@ class ControlSolid(_ControlKeyword):
     """``*CONTROL_SOLID`` (card 1 required, cards 2-3 optional)."""
 
     keyword = "*CONTROL_SOLID"
-    #: Card 1 named; card 2 (PM1..PM10, eight wide) stays as read.
+    #: Card 1 named; card 2 (PM1..PM10, eight wide) and card 3 (TET13V, RINRT,
+    #: COHEQC) stay as read.
     CARDS = [_cf("esort", "fmatrx", "niptets", "swlocl", "psfail", "t10jtol", "icoh",
                  "tet13k")]
+    ROW_WIDTHS = {1: 8}
 
 
 @register

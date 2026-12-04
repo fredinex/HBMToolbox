@@ -46,30 +46,39 @@ class Cards:
     #: Column width in characters (doubled under LONG format via ``eff_width``).
     BASE_WIDTH = 10
 
-    def __init__(self, rows=None) -> None:
+    def __init__(self, rows=None, widths=None) -> None:
         self.rows: list[list] = [list(r) for r in (rows or [])]
+        #: ``{row index: base column width}`` for rows not :attr:`BASE_WIDTH`
+        #: wide (an 8-wide card among 10-wide ones); the format mode applies.
+        self.widths: dict[int, int] = dict(widths or {})
+
+    def _width(self, row: int) -> int:
+        return formats.eff_width(self.widths.get(row, self.BASE_WIDTH))
 
     @classmethod
-    def parse(cls, lines) -> Cards:
-        """Parse raw card lines into typed rows (trailing blank columns dropped)."""
-        width = formats.eff_width(cls.BASE_WIDTH)
-        rows: list[list] = []
-        for line in lines:
+    def parse(cls, lines, widths=None) -> Cards:
+        """Parse raw card lines into typed rows (trailing blank columns dropped).
+
+        *widths* maps a row index to its base column width where that is not
+        :attr:`BASE_WIDTH`; the rows keep it for :meth:`write`.
+        """
+        out = cls(None, widths)
+        for index, line in enumerate(lines):
             if formats.is_free_format(line):
                 tokens = [_parse_token(t) for t in formats.split_free(line)]
             else:
+                width = out._width(index)
                 tokens = [_parse_token(line[i:i + width])
                           for i in range(0, len(line), width)]
             while tokens and tokens[-1] is None:   # trailing blanks carry no value
                 tokens.pop()
-            rows.append(tokens)
-        return cls(rows)
+            out.rows.append(tokens)
+        return out
 
     def write(self) -> list[str]:
         """Reformat the typed rows back to fixed-width card lines."""
-        width = formats.eff_width(self.BASE_WIDTH)
-        return ["".join(_format_token(t, width) for t in row).rstrip()
-                for row in self.rows]
+        return ["".join(_format_token(t, self._width(i)) for t in row).rstrip()
+                for i, row in enumerate(self.rows)]
 
     def tokens(self):
         """Yield every non-blank token across all rows (for reference scans)."""
