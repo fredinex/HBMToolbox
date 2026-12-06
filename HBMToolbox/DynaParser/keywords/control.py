@@ -229,6 +229,8 @@ class _ControlKeyword(Keyword):
         #: The control cards parsed into typed rows (see ``core.cards.Cards``).
         self.cards = (cards if isinstance(cards, Cards)
                       else Cards.parse(cards, self.ROW_WIDTHS))
+        # The widths belong to the keyword: a Cards built elsewhere has none
+        self.cards.widths = {**self.ROW_WIDTHS, **self.cards.widths}
 
     @property
     def values(self) -> _CardValues:

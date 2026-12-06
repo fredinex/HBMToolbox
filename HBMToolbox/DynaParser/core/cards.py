@@ -77,8 +77,11 @@ class Cards:
 
     def write(self) -> list[str]:
         """Reformat the typed rows back to fixed-width card lines."""
-        return ["".join(_format_token(t, self._width(i)) for t in row).rstrip()
-                for i, row in enumerate(self.rows)]
+        lines = []
+        for i, row in enumerate(self.rows):
+            width = self._width(i)
+            lines.append("".join(_format_token(t, width) for t in row).rstrip())
+        return lines
 
     def tokens(self):
         """Yield every non-blank token across all rows (for reference scans)."""

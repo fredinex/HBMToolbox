@@ -84,3 +84,11 @@ def test_unit_conversion_keeps_control_solid_cards_2_and_3() -> None:
     convert_deck(deck, "kg-mm-ms", "kg-m-s")
     assert _kw(deck, "*CONTROL_SOLID").write()[1:] == ["         1", "",
                                                       "         1         2"]
+
+
+def test_control_solid_built_from_cards_writes_card_2_eight_wide() -> None:
+    from HBMToolbox.DynaParser.core.cards import Cards
+    from HBMToolbox.DynaParser.keywords.control import ControlSolid
+
+    solid = ControlSolid("*CONTROL_SOLID", Cards([[1], [1, 2, 3]]))
+    assert solid.write()[2] == "       1       2       3"
