@@ -34,8 +34,8 @@ of the items below are largely a matter of doing the same.
 ## Tools
 
 The first item is a check that can report success wrongly, and can be worked
-on from the model alone. Each of the others waits on an input the repository
-does not have, and says which.
+on from the model alone. The other waits on an input the repository does not
+have, and says which.
 
 - [ ] **`enforceContacts`: its own verdict is not the checker's.** After the
       fixes of 2026-11-14 (another sheet of the surface or a way round a rim
@@ -66,28 +66,6 @@ does not have, and says which.
       (`contacts_unanchored`): nodes a kriged part shares with parts that do
       not move deform those parts. Numbers and method:
       `changelog.d/Library/20261114-*`, `20261115-*`.
-- [ ] **Material audit: a strain-rate estimate off the model alone.**
-      `rates_from_run` measures each part's peak rate from a run's `elout`, and
-      `MaterialAudit(rates=...)` holds each material to its own parts' rates.
-      What a deck that has not been run still lacks is an estimate -- impact
-      velocity over a characteristic length per part is the obvious one -- and
-      it is a guess until compared against `rates_from_run` on a real run.
-      *Waits on:* a THUMS run with `STRFLG = 1` and history output on the parts
-      that matter; deliberately not built as an uncalibrated guess (2026-09-30).
-- [ ] **Rigid-body positioning: the PRIMER interchange.** The positioner itself
-      has landed (`Tools.positioning`, `scripts/positionModel.py`), and `*POSITION`
-      reads and writes as a posture (title, then per assembly a centroid and a 3x3
-      of direction cosines) — but a solved posture cannot be handed back to PRIMER.
-      *Remaining:* turning a solved `Posture` into a `*POSITION` (as a *further*
-      position, never over the reference one) and a `.daf` writer
-      (Primer23UsersManual 20.5) so PRIMER can read the angles. Four conventions
-      also need pinning — the notional centroid, the Euler order, the frame the dof
-      digits name without a joint stiffness, and which side of a joint the shared
-      node follows. Plan and phases:
-      [`HBMToolbox/Tools/positioning/planning.txt`](HBMToolbox/Tools/positioning/planning.txt).
-      *Waits on:* a model positioned in PRIMER to pin the four conventions against;
-      the writers without them would be guesses. (Positioning the *soft tissue*
-      of a model with separately modelled muscles is a project of its own.)
 - [ ] **Multi-dimensional tables: the fields that do not state their levels
       yet.** `Tools.units` converts `_3D` / `_{X}D`, `_COMPACT` and `_MATRIX`
       nests level by level from `CurveUse.nested`, which today covers GISSMO
