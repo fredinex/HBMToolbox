@@ -73,11 +73,17 @@ nothing reads as "these are the parts" when it is "these are the ones worth
 drawing".
 
 Two failures are outside what a binout can answer at all: **negative volumes** and
-**error terminations**, which live in ``d3hsp`` and ``messag``. A run that died on
-a negative volume can leave a binout whose every channel looks reasonable up to
-the moment it stopped, so :meth:`HealthReport.summary` always names them --
-:attr:`~.report.CheckReport.complete` is about channels this check was pointed at,
-and would stop meaning anything if a permanent limitation were folded into it.
+**error terminations**, which live in ``d3hsp``, ``messag`` and an MPP run's
+``mes*`` files. A run that died on a negative volume can leave a binout whose
+every channel looks reasonable up to the moment it stopped. Pass the run's
+messages (:func:`HBMToolbox.Results.messages.read_messages`) as
+``SolverHealth(binout, messages=...)`` and the report flags an error
+termination, a missing termination line, every negative volume and a NaN as
+issues. Without them :meth:`HealthReport.summary` names both failures as not
+covered -- :attr:`~.report.CheckReport.complete` is about channels this check
+was pointed at, and would stop meaning anything if a limitation of the input
+were folded into it. Messages that were asked for but the run has no file of
+are a skip.
 """
 
 from __future__ import annotations
@@ -126,6 +132,10 @@ _KIND_DESC = {
     "timestep_collapse": "timestep fell far below its initial value",
     "erosion": "energy lost with eroded elements",
     "short_run": "run stopped before its termination time",
+    "error_termination": "the run ended in an error termination",
+    "no_termination": "no termination line (the run was killed, or is still running)",
+    "negative_volume": "an element's volume went negative",
+    "nan": "NaN detected by the solver",
 }
 
 
@@ -331,6 +341,10 @@ class HealthReport(CheckReport):
     #: time to place it against. The one check whose history :attr:`curves`
     #: cannot hold, because there is one of it per part.
     part_curves: PartCurves | None = None
+    #: The run's messages (:class:`~HBMToolbox.Results.messages.RunMessages`)
+    #: the termination and negative-volume findings came from, or None where
+    #: none were passed.
+    messages: object | None = None
 
     def curve(self, quantity: str):
         """``(time, values)`` for one quantity, or ``None`` if it was not read.
@@ -386,8 +400,13 @@ class HealthReport(CheckReport):
             lines.append("  measured:")
             for name, value in sorted(self.metrics.items()):
                 lines.append(f"    {name:<28} {value:.6g}")
-        lines.append("  not covered by a binout: negative volumes, error "
-                     "termination (d3hsp / messag)")
+        if self.messages is None or not self.messages.files:
+            lines.append("  not covered by a binout: negative volumes, error "
+                         "termination (d3hsp / messag)")
+        else:
+            lines.append(f"  messages: {self.messages.ending()}, "
+                         f"{len(self.messages.errors)} error and "
+                         f"{len(self.messages.warnings)} warning numbers")
         return "\n".join(lines)
 
     def warn(self, log=print) -> bool:
@@ -515,6 +534,10 @@ class SolverHealth:
         default -- is the whole run, and ``None`` for either end leaves that end
         where the run has it. Added mass and the timestep are not windowed; see
         the module docstring for why.
+    messages : HBMToolbox.Results.messages.RunMessages, optional
+        The run's message files, read. Flags an error termination, a missing
+        termination line, each negative volume and a NaN; ``None`` (the
+        default) leaves those two failures named as not covered.
     part_curves : int, optional
         How many parts' energy histories to keep on
         :attr:`HealthReport.part_curves` -- the flagged parts first, then the
@@ -547,8 +570,9 @@ class SolverHealth:
 
     def __init__(self, binout, limits: HealthLimits | None = None,
                  window: tuple | None = None,
-                 part_curves: int = PART_CURVES) -> None:
+                 part_curves: int = PART_CURVES, messages=None) -> None:
         self.binout = binout
+        self.messages = messages
         self.limits = limits or HealthLimits()
         self.window = self._as_window(window)
         self.part_curves = int(part_curves)
@@ -628,6 +652,35 @@ class SolverHealth:
 
     # -- the checks ----------------------------------------------------------
 
+    def _check_messages(self, report: HealthReport) -> None:
+        """Termination, negative volumes and NaN from the run's message files."""
+        messages = self.messages
+        if messages is None:
+            return
+        report.messages = messages
+        if not messages.files:
+            report.skip("messages", "the run has no d3hsp, messag or mes* file")
+            return
+        end = messages.end_time
+        if messages.termination == "error":
+            first = messages.errors[0] if messages.errors else None
+            why = f"; first error {first.line()}" if first else ""
+            report.issues.append(HealthIssue(
+                "error_termination", 1.0, 0.0, time=end,
+                detail=f"error termination {messages.terminated_at}".rstrip() + why))
+        elif messages.termination is None:
+            report.issues.append(HealthIssue(
+                "no_termination", 1.0, 0.0, time=end,
+                detail="no file has a termination line"))
+        for volume in messages.negative_volumes:
+            report.issues.append(HealthIssue(
+                "negative_volume", 1.0, 0.0, time=volume.time,
+                detail=f"negative volume in {volume.line()} ({volume.where})"))
+        if messages.nan:
+            report.issues.append(HealthIssue(
+                "nan", float(messages.nan), 0.0, time=end,
+                detail=f"{messages.nan} 'NaN detected' line(s)"))
+
     #: What no binout can answer, named in every summary so that a clean report
     #: is not read as a wider claim than it makes.
     NOT_COVERED = ("negative volumes", "error termination")
@@ -645,6 +698,7 @@ class SolverHealth:
         window = (self.window if window is _KEEP_WINDOW
                   else self._as_window(window))
         report = HealthReport()
+        self._check_messages(report)
         branches = self._branches()
 
         if "glstat" not in branches:

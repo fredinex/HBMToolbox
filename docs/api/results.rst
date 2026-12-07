@@ -11,6 +11,12 @@ Runs
 .. automodule:: HBMToolbox.Results.run
    :members:
 
+Messages: how a run ended
+-------------------------
+
+.. automodule:: HBMToolbox.Results.messages
+   :members:
+
 Results: one reader per run, the mesh and its states
 ----------------------------------------------------
 

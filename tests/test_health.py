@@ -732,3 +732,53 @@ def test_no_matsum_time_means_no_part_curves_and_no_finding(tmp_path):
     assert not any("time" in s.what for s in report.skipped)
 
 
+
+
+# --------------------------------------------------------------------------- #
+# the run's message files
+# --------------------------------------------------------------------------- #
+
+def _messages(tmp_path, text):
+    from HBMToolbox.Results.messages import read_messages
+
+    directory = tmp_path / "run"
+    directory.mkdir(exist_ok=True)
+    (directory / "messag").write_text(text)
+    return read_messages(directory)
+
+
+def test_messages_turn_the_uncovered_failures_into_findings(tmp_path):
+    msgs = _messages(tmp_path,
+                     "     negative volume in solid element # 474 cycle 5857 time 1.9296E-01\n"
+                     " E r r o r   t e r m i n a t i o n   12/08/26 10:00:02\n")
+    binout = write_binout(tmp_path / "binout0000", glstat=healthy_glstat())
+    report = SolverHealth(binout, messages=msgs).run()
+    assert report.counts() == {"error_termination": 1, "negative_volume": 1}
+    assert report.by_kind("negative_volume")[0].time == pytest.approx(0.19296)
+    assert report.messages is msgs
+    assert "not covered by a binout" not in report.summary()
+    assert "messages: error termination" in report.summary()
+
+
+def test_a_normal_ending_adds_nothing(tmp_path):
+    msgs = _messages(tmp_path, " N o r m a l    t e r m i n a t i o n   12/08/26 10:00:01\n")
+    binout = write_binout(tmp_path / "binout0000", glstat=healthy_glstat())
+    report = SolverHealth(binout, messages=msgs).run()
+    assert report.ok
+    assert all(s.what != "messages" for s in report.skipped)   # matsum's skip stays
+
+
+def test_messages_asked_for_but_absent_are_a_skip(tmp_path):
+    from HBMToolbox.Results.messages import RunMessages
+
+    binout = write_binout(tmp_path / "binout0000", glstat=healthy_glstat())
+    report = SolverHealth(binout, messages=RunMessages()).run()
+    assert report.ok
+    assert "no d3hsp, messag or mes* file" in report.coverage()
+
+
+def test_messages_without_files_still_name_what_is_not_covered(tmp_path):
+    from HBMToolbox.Results.messages import RunMessages
+
+    binout = write_binout(tmp_path / "binout0000", glstat=healthy_glstat())
+    assert "not covered by a binout" in SolverHealth(binout, messages=RunMessages()).run().summary()

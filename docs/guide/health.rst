@@ -316,13 +316,47 @@ What a binout cannot answer
 ---------------------------
 
 Two failures leave no usable trace in the channels read here: **negative volumes**
-and **error terminations**. Both live in ``d3hsp`` and ``messag``, which this
-check does not read, and a run that died on a negative volume can leave a binout
-whose every channel looks reasonable right up to the moment it stopped.
+and **error terminations**. A run that died on a negative volume can leave a
+binout whose every channel looks reasonable right up to the moment it stopped.
+Both are in the run's message files -- ``d3hsp``, ``messag`` from an SMP run,
+``mes0000``, ``mes0001`` ... (one per process) from an MPP run -- and
+:func:`~HBMToolbox.Results.messages.read_messages` reads them:
 
-That is a permanent limitation rather than a missing channel, so it is *not*
-folded into ``complete`` -- which would then never be True and would stop meaning
-anything. Instead :meth:`~HBMToolbox.Tools.health.HealthReport.summary` names it
-every time, on every report, including the clean ones. Reading ``d3hsp`` for the
-part table and the termination status is the obvious extension, and is in
-``TODO.md``.
+.. code-block:: python
+
+   from HBMToolbox.Results.messages import read_messages
+   from HBMToolbox.Results.run import discover
+   from HBMToolbox.Tools import Binout, SolverHealth
+
+   files = discover("run_dir")
+   messages = read_messages(files)          # d3hsp, messag and every mes*
+   print(messages.summary())
+   binout = Binout(str(files.directory / "binout*"))
+   report = SolverHealth(binout, messages=messages).run()
+
+.. code-block:: text
+
+   run messages (d3hsp, mes0000, mes0001, mes0002, ... (5 files)): error
+     termination 12/08/26 10:00:02 at t=0.19296, cycle 5857
+     errors (2):
+       40509 (STR+509) x2: negative volume in solid element # 474 cycle 5857 ...
+     negative volumes (1):
+       solid element 474 at cycle 5857, t=0.19296
+
+With ``messages`` the health report flags ``error_termination``, a missing
+termination line (``no_termination``: the run was killed or is still running),
+each ``negative_volume`` and a solver ``nan``. Without it the summary names the
+two failures as not covered, on every report, the clean ones included; that is
+a limitation of what was passed, not a missing channel, so it is *not* folded
+into ``complete`` -- which would then never be True. Messages passed for a run
+that has no message file are a skip.
+
+The reader takes only the lines whose form is the same across releases: the
+termination line, the numbered ``*** Error`` / ``*** Warning`` blocks (grouped
+by number, with their text), negative volumes, ``NaN detected``, the closing
+``Problem time`` / ``Problem cycle`` and the last progress line. A line that
+announces an error or a negative volume but does not parse is listed under
+``unrecognised`` rather than guessed at. ``d3hsp`` repeats what ``messag``
+says, so each message is counted once per family of files, the ``mes`` files
+together. The part table and the timestep listing of ``d3hsp`` change layout
+between releases and are not read.

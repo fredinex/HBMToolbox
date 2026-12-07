@@ -2,7 +2,8 @@
 
 LS-DYNA writes a run into one directory, and the names say what is what --
 ``d3plot`` with ``d3plot01``, ``d3plot02`` ... after it, ``binout`` or, from an
-MPP run, ``binout0000``, ``binout0001`` ..., ``d3hsp``, ``messag``. The input
+MPP run, ``binout0000``, ``binout0001`` ..., ``d3hsp``, ``messag`` or (MPP)
+``mes0000``, ``mes0001`` .... The input
 deck is the one thing whose name is the user's. :func:`discover` reads a
 directory (or a file in it) for all of them; what it cannot decide -- several
 keyword files and nothing saying which one ran -- it leaves open and lists.
@@ -37,6 +38,7 @@ D3HSP_HEAD_LINES = 400
 
 _D3PLOT = re.compile(r"d3plot(\d{2,})?")
 _BINOUT = re.compile(r"binout(\d+)?")
+_MES = re.compile(r"mes\d{4,}")
 
 
 def _natural_key(path: Path) -> list:
@@ -51,6 +53,9 @@ class RunFiles:
     family in read order; ``binout`` the binout family. ``deck`` is the input
     deck when it could be decided, ``deck_candidates`` every keyword file of
     the directory (so a window can ask when ``deck`` is ``None``).
+    ``mes`` are an MPP run's message files, one per process
+    (:func:`HBMToolbox.Results.messages.read_messages` reads them with
+    ``d3hsp`` and ``messag``).
     """
 
     directory: Path
@@ -62,6 +67,7 @@ class RunFiles:
     d3hsp: Path | None = None
     messag: Path | None = None
     curves: tuple[Path, ...] = ()
+    mes: tuple[Path, ...] = ()
 
     @property
     def has_results(self) -> bool:
@@ -154,6 +160,7 @@ def discover(path: str | Path) -> RunFiles:
         d3hsp=d3hsp,
         messag=next((f for f in files if f.name == "messag"), None),
         curves=tuple(f for f in files if lower[f] in CURVE_SUFFIXES),
+        mes=tuple(f for f in files if _MES.fullmatch(f.name)),
     )
 
 

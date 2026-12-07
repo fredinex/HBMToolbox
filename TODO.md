@@ -111,17 +111,12 @@ have, and says which.
 
 ## SolverHealth
 
-- [ ] **Negative volumes and error terminations are not seen at all.** They are
-      the two failures that leave no usable trace in a binout — a run that died on
-      a negative volume can leave every channel looking reasonable up to the moment
-      it stopped — so `SolverHealth` names them in every summary rather than
-      pretending to cover them. Reading them means a **`d3hsp` reader**, which
-      nothing in the tree provides: the initial part table (mass, and the
-      per-part timestep listing), the negative-volume and error-termination
-      messages, and the normal-termination line. `messag` carries the same
-      terminations in a smaller file and is the cheaper half. Deliberately kept out
-      of `complete`, which is about channels this check was pointed at and would
-      stop meaning anything if a permanent limitation were folded in.
+- [ ] **The part table of `d3hsp`.** Terminations, numbered messages,
+      negative volumes and NaN are read (`Results.messages`, passed to
+      `SolverHealth(messages=...)`); the initial part table (mass, the per-part
+      timestep listing) is not, because its layout changes between releases and
+      SMP / MPP. *Waits on:* real `d3hsp` files from the production machine;
+      the same files should confirm the message forms the reader assumes.
 
 ## Optional features
 
