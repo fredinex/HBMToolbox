@@ -1300,15 +1300,19 @@ per keyword class):
 * **a set** -- the ids of a ``*SET_*_LIST`` / ``_ADD`` (and a part tree's
   components) are an unordered set; the report names the ids only the old or only
   the new deck has (``removed`` / ``added`` with ``field="ids"``), and a repeated
-  id means nothing. ``*SET_*_GENERATE`` ranges compare as the ids they cover.
+  id means nothing. ``*SET_*_GENERATE`` ranges compare as the ids they cover, and
+  a set listed in one deck and generated in the other compares by its members
+  (reported as ranges; the changed keyword is formal). The ``_COLLECT`` blocks of
+  one set id are one set, as LS-DYNA unites them.
 * **keyed rows** -- the rows of ``*BOUNDARY_SPC_NODE``, ``*INITIAL_VELOCITY_NODE``,
   ``*LOAD_NODE_POINT`` and the like each carry their own node (or part) id. The
   rows of every block with that name, id and header (a heading, a header card) are
   pooled -- how they are split over blocks is layout -- and each row is an entity
   of its own, ``*BOUNDARY_SPC_NODE nid=2`` (``nsid=`` for a ``_SET`` variant,
   where the value is a set id); a key that occurs twice keeps both rows
-  (``... #1``). Blocks whose headers differ are pools of their own, paired in
-  order, so a changed heading is one difference. A table whose keys are unique
+  (``... #1``). Headers are the same when their values are (within the tolerance,
+  a blank equal to its default). Blocks whose headers differ are pools of their
+  own, paired in order, so a changed heading is one difference. A table whose keys are unique
   is compared a column at a time.
 * **a sequence** -- curve points, ``*SET_*_GENERAL`` entries and function text
   keep their order, but are aligned (:class:`difflib.SequenceMatcher`) so that an
@@ -1317,7 +1321,8 @@ per keyword class):
   (``points.o[2]``). Beyond 5000 rows the alignment is skipped and the rows are
   compared by position. The same holds for the options of a
   ``*DEFINE_TRANSFORMATION``, the plies of a ``*PART_COMPOSITE``, the ids a
-  ``*DATABASE_HISTORY_*`` asks for and the owned curves of a ``*DEFINE_TABLE``
+  ``*DATABASE_HISTORY_*`` asks for (all its blocks with the same name and header
+  are one list, in deck order) and the owned curves of a ``*DEFINE_TABLE``
   (its values and curves, or the rows of a ``*DEFINE_TABLE_2D`` / ``_3D``),
   which the table's order makes meaningful.
 * **segments** -- a ``*SET_SEGMENT`` is a set of segments, each its ordered node
@@ -1346,6 +1351,17 @@ blank whatever the source held. How many optional cards a contact carries is
 not compared at all. And a keyword is paired by the name the writer gives it, so
 ``*CONTACT_..._ID_BEAM_OFFSET`` and ``..._BEAM_OFFSET_ID`` are one contact.
 THUMS AM50 V4.1 compares equal to its written output, exactly.
+
+A keyword defined once per model (the ``*CONTROL_*`` keywords,
+``compare_singleton``) is its last block: a deck that writes
+``*CONTROL_TERMINATION`` twice compares as the second one, and
+``report.diagnostics`` says so. A ``*CONTROL_*`` keyword keeps its cards as
+written, but they are compared by field name (``cards.endmas``), so a blank meets
+its documented default. ``*PARAMETER`` names are case insensitive, as the input
+is; a name defined twice is its first definition ("EQ.1: ... ignore the new
+definition (default)"), or its last where ``*PARAMETER_DUPLICATION`` accepts the
+new one (DFLAG 2 or 4), and a node or element id written twice is its last row --
+each named in ``report.diagnostics``.
 
 **Three outcomes.** LS-DYNA reads a blank field (or a card left out) as the
 field's default, which is not always zero. A blank against a value is therefore
@@ -1447,6 +1463,19 @@ default or ``None`` (building blocks in ``HBMToolbox.DynaParser.defaults.rules``
 in the deck whose field is blank: a blank ``nip`` of an ``ELFORM 13`` shell is
 judged against 1, a blank one of an ``ELFORM 2`` shell against 2. A rule that
 returns ``None`` leaves the static default (or none) in force.
+
+**Defaults another keyword decides.** A few blanks the manual leaves to another
+keyword of the same deck, and they are read there (in the deck the blank is in):
+``ELFORM`` of ``*SECTION_SHELL`` blank or 0 is ``THEORY`` of ``*CONTROL_SHELL``
+(2 without one); ``IHQ`` of ``*HOURGLASS`` blank or 0 is that of
+``*CONTROL_HOURGLASS`` (without one it depends on the element type, and nothing is
+claimed); a shell element's ``THIC1`` .. ``THIC4`` blank or 0 is the thickness of
+its part's ``*SECTION_SHELL``. So ``*ELEMENT_SHELL`` and an
+``*ELEMENT_SHELL_THICKNESS`` that writes the section's thickness compare equal
+(the keyword form is a formal difference where it differs only by ``_THICKNESS``
+or ``_OFFSET``). The rules are in ``compare._DeckContext``. ``*PART`` ``HGID 0``
+against an ``*HOURGLASS`` card with the control values is not one of them: an id
+against none is a change.
 
 **Is an explicit zero the default?** LS-DYNA's reader fills blank fields with 0
 and then replaces the 0 by the default (Appendix V), but "almost always" is not

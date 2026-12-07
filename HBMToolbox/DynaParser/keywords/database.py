@@ -279,6 +279,8 @@ class _DatabaseHistoryList(Keyword):
     """
     #: The requested ids, in output order: order counts, an inserted id is one difference.
     compare_collections = {"ids": "sequence"}
+    #: Each block adds its ids to the output: two blocks are one list.
+    compare_pool = "ids"
 
     LIST_TRUNCATES_ON_BLANK = True  # read to the next keyword; a blank truncates it
 
@@ -318,6 +320,8 @@ class _DatabaseHistoryId(Keyword):
     ``_DISCRETE_ID``).
     """
     compare_collections = {"entries": "sequence"}
+    #: Each block adds its entries to the output: two blocks are one list.
+    compare_pool = "entries"
 
     LIST_TRUNCATES_ON_BLANK = True  # read to the next keyword; a blank truncates it
 
@@ -361,6 +365,8 @@ class _DatabaseHistoryLocal(Keyword):
     for *nodal* output.
     """
     compare_collections = {"entries": "sequence"}
+    #: Each block adds its entries to the output: two blocks are one list.
+    compare_pool = "entries"
 
     LIST_TRUNCATES_ON_BLANK = True  # read to the next keyword; a blank truncates it
 

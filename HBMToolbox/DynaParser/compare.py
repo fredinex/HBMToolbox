@@ -49,6 +49,7 @@ is listed in :attr:`ComparisonReport.diagnostics` and does not change the status
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
 import math
 import re
@@ -267,11 +268,11 @@ class ComparisonReport:
             lines.append(f"decks are equal ({profile})")
         if self.indeterminate:
             lines.append(f"{len(self.indeterminate)} indeterminate "
-                         "(blank vs zero, no known default):")
+                         "(a zero against a blank or the default: meaning undecided):")
             lines.extend(f"  {d}" for d in self.indeterminate)
         if self.formal:
             lines.append(f"{len(self.formal)} formal difference(s) "
-                         "(blank vs known default):")
+                         "(blank vs known default, or the same written otherwise):")
             lines.extend(f"  {d}" for d in self.formal)
         if self.diagnostics:
             lines.append(f"{len(self.diagnostics)} diagnostic(s):")
@@ -362,6 +363,9 @@ def _compare_name(keyword) -> str:
         name = name[:-len("_TITLE")]
     if isinstance(keyword, MaterialKeyword):
         name = _material_name(type(keyword), name)
+    if getattr(keyword, "collect", None) is True:
+        # a _COLLECT block is a part of its set, not another kind of set
+        name = name.replace("_COLLECT", "", 1)
     return name
 
 
@@ -401,9 +405,52 @@ def _field_view(keyword, *, collections: bool = False) -> dict:
     skip = _SKIP_ATTRS if collections else _SKIP_ATTRS | _apart(keyword).keys()
     view: dict = {}
     for attr, value in vars(keyword).items():
-        if attr not in skip:
+        if attr in skip:
+            continue
+        schema = _card_schema(type(keyword)) if attr == "cards" and isinstance(value, Cards) \
+            else None
+        if schema:
+            _flatten_named(attr, value, schema, view)
+        else:
             _flatten(attr, value, view)
     return view
+
+
+_SCHEMAS: dict = {}
+
+
+def _card_schema(cls) -> dict:
+    """``{(card, column): field name}`` of a keyword that keeps its cards verbatim.
+
+    A ``*CONTROL_*`` keyword stores its cards as written (:attr:`cards`) and
+    names their fields in a ``CARDS`` schema; compared by position they would
+    be ``cards[0][4]``, a name no default is known by. Empty where there is no
+    schema (the keyword is then compared by position).
+    """
+    found = _SCHEMAS.get(cls)
+    if found is None:
+        found = {}
+        for i, card in enumerate(getattr(cls, "CARDS", None) or ()):
+            for j, f in enumerate(getattr(card, "fields", None) or ()):
+                if getattr(f, "name", None):
+                    found.setdefault((i, j), f.name)
+        if len(set(found.values())) != len(found):
+            found = {}                        # a name twice: positions stay unambiguous
+        _SCHEMAS[cls] = found
+    return found
+
+
+def _flatten_named(path: str, cards: Cards, schema: dict, view: dict) -> None:
+    """The cells of verbatim ``cards`` by field name (``cards.endmas``), the rest by position."""
+    for i, row in enumerate(cards.rows):
+        for j, token in enumerate(row):
+            name = schema.get((i, j))
+            view[f"{path}.{name}" if name else f"{path}[{i}][{j}]"] = token
+    for (i, j), name in schema.items():
+        # a card or column left out is a blank field: say so by name, so a
+        # value the other side wrote there meets the field's default
+        if i >= len(cards.rows) or j >= len(cards.rows[i]):
+            view.setdefault(f"{path}.{name}", None)
 
 
 def _raw_view(keyword) -> dict:
@@ -550,7 +597,7 @@ def _defaults_of(cls) -> dict:
 #: The class attributes that declare comparison behaviour: not cards to read defaults from.
 _DECLARATIONS = frozenset({"compare_defaults", "compare_zero_means_default",
                            "compare_default_rules", "compare_collections",
-                           "compare_set_columns"})
+                           "compare_set_columns", "compare_pool", "compare_singleton"})
 #: Marks a ``(ZERO, field name)`` entry of :func:`_defaults_of`.
 _ZERO = "zero means default"
 
@@ -601,6 +648,98 @@ def _rule_defaults(keyword, view: dict) -> dict:
         if value is not None:
             found[name] = value
     return found
+
+
+def _plain_number(value):
+    """``value`` as a float when it is a plain number (not a blank, text or ``&ref``)."""
+    number, _ = _as_number(value)
+    return None if number is None else float(number)
+
+
+_THICKNESS_FIELD = re.compile(r"(?:^|\.)thic([1-4])$")
+
+
+class _DeckContext:
+    """What a blank field of one deck stands for where *another* keyword decides it.
+
+    A field's own default and the rules of its keyword (:func:`_rule_defaults`)
+    are read from the keyword alone. A few blanks the manual leaves to another
+    keyword of the deck, and are read here, in the deck the blank is in:
+
+    * ``*SECTION_SHELL`` ELFORM: "A nonzero value of ELFORM ... overrides the
+      element formulation specified by THEORY in *CONTROL_SHELL" -- a blank or
+      zero is THEORY (itself 2 by default);
+    * ``*HOURGLASS`` IHQ: "EQ.0: See Remark 9" -- the IHQ of
+      ``*CONTROL_HOURGLASS``; where that is not set either, the default
+      depends on the element type and nothing is claimed;
+    * a shell element's THIC1..THIC4: "If a THIC value is omitted or input as
+      zero, the thickness will default to the value on the *SECTION_SHELL
+      card" of its part (T2..T4 blank there are T1).
+    """
+
+    def __init__(self, deck) -> None:
+        self.deck = deck
+        self._controls: dict | None = None
+        self._thickness: dict = {}
+
+    def control(self, cls, field: str):
+        """The value of ``field`` in the deck's (last) control keyword of class ``cls``,
+        its documented default where blank, ``None`` where neither is a number."""
+        if self._controls is None:
+            self._controls = {}
+            for kw in self.deck.keywords:
+                if getattr(kw, "compare_singleton", False):
+                    self._controls[type(kw)] = kw          # the last one counts
+        kw = self._controls.get(cls)
+        value = kw.values.get(field) if kw is not None else None
+        if value is None:
+            value = _defaults_of(cls).get(field)
+        return _plain_number(value)
+
+    def keyword_defaults(self, keyword) -> dict:
+        """``{field: default}`` (and the ``(ZERO, field)`` marks) of ``keyword`` here."""
+        from .keywords.control import ControlHourglass, ControlShell
+        from .keywords.hourglass import HourglassKeyword
+        from .keywords.section import SectionShellKeyword
+
+        found: dict = {}
+        if isinstance(keyword, SectionShellKeyword):
+            theory = self.control(ControlShell, "theory")
+            if theory:
+                found["elform"] = int(theory)
+            found[(_ZERO, "elform")] = True
+        elif isinstance(keyword, HourglassKeyword):
+            ihq = self.control(ControlHourglass, "ihq")
+            if ihq:
+                found["ihq"] = int(ihq)
+            found[(_ZERO, "ihq")] = True
+        return found
+
+    def shell_thickness(self, pid, node: int):
+        """The thickness at corner ``node`` (1..4) of the section of part ``pid``."""
+        key = (pid, node)
+        if key not in self._thickness:
+            value = None
+            part = self.deck.part(pid)
+            section = self.deck.shell_section(getattr(part, "secid", None)) \
+                if part is not None else None
+            if section is not None:
+                values = section.values
+                t1 = _plain_number(values.get("t1"))
+                value = _plain_number(values.get(f"t{node}")) if node > 1 else t1
+                if not value:
+                    value = t1
+            self._thickness[key] = value
+        return self._thickness[key]
+
+    def element_default(self, family: str, column: str, columns: dict, row: int):
+        """The default of one element's ``column`` here, as ``(default, zero)``, or ``None``."""
+        match = _THICKNESS_FIELD.search(column)
+        if family != "shell" or match is None or "pid" not in columns:
+            return None
+        pid = _int_of(_py(columns["pid"][row]))
+        value = None if pid is None else self.shell_thickness(pid, int(match.group(1)))
+        return None if value is None else (value, True)
 
 
 def _classify(a, b, default, tol: Tolerance, coordinate: bool = False, zero: bool = False):
@@ -674,9 +813,7 @@ def _diff_views(va: dict, vb: dict, entity: str, tol: Tolerance, out: list,
         a, b = va.get(key), vb.get(key)
         default = _default_for(key, defaults)
         if defaults_b is not None:
-            other = _default_for(key, defaults_b)
-            if other != default and (_nothing(b) or (_zero(b) and not _nothing(a))):
-                default = other
+            default = _pick_default(a, b, default, _default_for(key, defaults_b))
         kind = _classify(a, b, default, tol, False, _zero_means_default(key, defaults))
         if kind:
             out.append(Difference(kind, entity, prefix + key, a, b))
@@ -880,6 +1017,9 @@ def _stack_columns(blocks: list[dict], names) -> tuple[dict, set]:
 def _dedupe_last(ids: np.ndarray, cols: dict) -> tuple[np.ndarray, dict]:
     """Keep each id's LAST row, preserving row order (the dict-fill semantics).
 
+    How many rows were dropped is ``len(ids)`` before minus after: the caller
+    reports it, a repeated node or element id is not a model LS-DYNA accepts.
+
     In numpy: the first occurrence of each id in the *reversed* array is its
     last in the original. It was a Python loop over every node and element of
     the deck -- 2.2 million iterations to find, usually, that no id repeats.
@@ -907,8 +1047,9 @@ def _node_groups(deck) -> dict:
         return {}
     ids = np.concatenate([b["__ids__"] for b in blocks])
     cols, partial = _stack_columns(blocks, _NODE_FIELDS)
+    rows = len(ids)
     ids, cols = _dedupe_last(ids, cols)
-    return {"node": (ids, cols, partial, int)}
+    return {"node": (ids, cols, partial, int, _defaults_of(NodeKeyword), rows - len(ids))}
 
 
 #: The ``*NODE`` columns that are lengths, compared within the absolute ``eps``.
@@ -932,6 +1073,7 @@ def _element_groups(deck) -> dict:
     as it did when it was built row by row.
     """
     by_family: dict = {}
+    classes: dict = {}
     for kw in deck.keywords:
         if not (isinstance(kw, _ElementKeyword) and len(kw.table)):
             continue
@@ -948,6 +1090,7 @@ def _element_groups(deck) -> dict:
         block["__n__"] = n
         block["__ids__"] = np.asarray(kw.ids, dtype=np.int64)
         by_family.setdefault(kw.kind, []).append(block)
+        classes.setdefault(kw.kind, set()).add(type(kw))
 
     groups: dict = {}
     for family, blocks in by_family.items():
@@ -956,10 +1099,43 @@ def _element_groups(deck) -> dict:
             names.extend(k for k in b if not k.startswith("__") and k not in names)
         ids = np.concatenate([b["__ids__"] for b in blocks])
         cols, partial = _stack_columns(blocks, names)
+        rows = len(ids)
         ids, cols = _dedupe_last(ids, cols)
         groups[family] = (ids, cols, partial,
-                          lambda e, family=family: (family, e))
+                          lambda e, family=family: (family, e),
+                          _shared_defaults(classes[family]), rows - len(ids))
     return groups
+
+
+def _shared_defaults(classes) -> dict:
+    """The defaults of several keyword classes, minus the fields they disagree on."""
+    found: dict = {}
+    for cls in sorted(classes, key=lambda c: c.__name__):
+        for name, value in _defaults_of(cls).items():
+            if found.setdefault(name, value) != value:
+                found[name] = _AMBIGUOUS
+    return {k: v for k, v in found.items() if v is not _AMBIGUOUS}
+
+
+#: Element keyword options that only say which data cards follow; the data is
+#: compared column by column, so a block written with or without them is the
+#: same element. (``_BETA`` and ``_MCID`` are not: they say what the shared
+#: column means, and ``_BETA`` reads a blank angle otherwise than ``_THICKNESS``.)
+_DATA_OPTIONS = frozenset({"THICKNESS", "OFFSET"})
+
+
+def _element_type(name) -> tuple:
+    """An element keyword's name without :data:`_DATA_OPTIONS` (and ``_TITLE``)."""
+    return tuple(p for p in str(name).upper().split("_")
+                 if p not in _DATA_OPTIONS and p != "TITLE")
+
+
+def _pick_default(a, b, default_a, default_b):
+    """The default a pair of values is judged by: that of the side that is blank,
+    or the zero one when both are written -- a blank is read in its own deck."""
+    if default_a != default_b and (_nothing(b) or (_zero(b) and not _nothing(a))):
+        return default_b
+    return default_a
 
 
 def _parameter_value(entry):
@@ -981,14 +1157,52 @@ def _parameter_value(entry):
     return entry.raw
 
 
-def _parameter_records(deck) -> dict:
+def _duplication_flag(deck) -> int:
+    """DFLAG of the deck's ``*PARAMETER_DUPLICATION`` (the last one), else 1."""
+    flag = 1
+    for kw in (*deck.keywords, *deck.model_unsupported):
+        if kw.name.strip().upper() != "*PARAMETER_DUPLICATION":
+            continue
+        for line in getattr(kw, "body_lines", ()):
+            text = str(line).split("$", 1)[0].replace(",", " ").split()
+            if text:
+                with contextlib.suppress(ValueError):
+                    flag = int(float(text[0]))
+                break
+    return flag
+
+
+def _parameter_records(deck, notes: list | None = None) -> tuple[dict, dict]:
+    """``({NAME: record}, {NAME: name as written})`` of the ``*PARAMETER`` definitions.
+
+    The input is case insensitive, so a parameter is its name in upper case. A
+    name defined twice keeps the definition LS-DYNA keeps: the first ("EQ.1:
+    issue a warning and ignore the new definition (default)"), or the last
+    where ``*PARAMETER_DUPLICATION`` accepts the new one (DFLAG 2 or 4);
+    ``notes`` receives a line for each such name. (``*PARAMETER_LOCAL`` and
+    ``_MUTABLE`` are not modelled: their blocks are compared as text.)
+    """
+    later_wins = _duplication_flag(deck) in (2, 4)
     records: dict = {}
+    names: dict = {}
+    repeated: Counter = Counter()
     for kw in deck.keywords:
         if isinstance(kw, _ParameterBase):
             for entry in kw.entries:
-                records[entry.name] = {"ptype": entry.ptype, "raw": _parameter_value(entry),
-                                       "is_expression": entry.is_expression}
-    return records
+                key = entry.name.strip().upper()
+                if key in records:
+                    repeated[key] += 1
+                    if not later_wins:
+                        continue
+                names[key] = entry.name.strip()
+                records[key] = {"ptype": str(entry.ptype).upper(),
+                                "raw": _parameter_value(entry),
+                                "is_expression": entry.is_expression}
+    if notes is not None:
+        for key, n in sorted(repeated.items()):
+            notes.append(f"parameter {names[key]}: defined {n + 1} times, the "
+                         + ("last" if later_wins else "first") + " one counts")
+    return records, names
 
 
 def _column_unequal(a: np.ndarray, b: np.ndarray, tol: Tolerance,
@@ -1035,8 +1249,10 @@ def _row_payload(cols: dict, partial: set, i: int) -> dict:
 
 
 def _compare_column_groups(groups_a: dict, groups_b: dict, label, tol: Tolerance,
-                           out: list, coordinates=frozenset()) -> None:
-    """Compare two ``{group: (ids, columns, partial, key)}`` sets of columnar records.
+                           out: list, coordinates=frozenset(), context=None,
+                           notes: list | None = None) -> None:
+    """Compare two ``{group: (ids, columns, partial, key, defaults, repeated)}`` sets
+    of columnar records.
 
     *ids* is the group's ``int64`` id array, aligned with *columns*; *key* turns
     one id into the record's identity (a node's id itself, an element's
@@ -1058,18 +1274,31 @@ def _compare_column_groups(groups_a: dict, groups_b: dict, label, tol: Tolerance
 
     ``coordinates`` names the columns compared within ``tol.eps`` (a node's
     ``x`` / ``y`` / ``z``); the others follow the relative profile. A cell that
-    differs is classified like any field (:func:`_classify`): a blank (a column
-    one side lacks, a block without the option card) against a zero is
-    indeterminate, not changed.
+    differs is classified like any field (:func:`_classify`), against the
+    group's ``defaults`` (those of its keyword classes): a blank (a column one
+    side lacks, a block without the option card) against the default is
+    formal, against a zero indeterminate. ``context(side, group, column,
+    columns, row)`` (``side`` 0 for ``groups_a``) may name a default that
+    depends on the rest of that side's deck, as ``(default, zero means
+    default)``, or ``None``. The ``*type`` column (an element's keyword) differs
+    formally where the names differ by :data:`_DATA_OPTIONS` alone.
+
+    ``repeated`` counts the rows dropped for an id that occurs twice (the last
+    one is kept); ``notes`` receives a line for each group that had any.
     """
     families = sorted(set(groups_a) | set(groups_b))
     none = np.empty(0, dtype=np.int64)
 
     prepared = {}
+    for side, groups in (("old", groups_a), ("new", groups_b)):
+        for fam, group in sorted(groups.items()):
+            if group[5] and notes is not None:
+                notes.append(f"{side} deck: {fam}: {group[5]} row(s) dropped for a "
+                             "repeated id, the last one counts")
     for fam in families:
-        ia, ca, pa, key_a = groups_a.get(fam, (none, {}, set(), None))
-        ib, cb, pb, key_b = groups_b.get(fam, (none, {}, set(), None))
-        prepared[fam] = (ia, ca, pa, ib, cb, pb, key_a or key_b)
+        ia, ca, pa, key_a, da, _ = groups_a.get(fam, (none, {}, set(), None, {}, 0))
+        ib, cb, pb, key_b, db, _ = groups_b.get(fam, (none, {}, set(), None, {}, 0))
+        prepared[fam] = (ia, ca, pa, ib, cb, pb, key_a or key_b, {**db, **da})
 
     def in_report_order(ids: np.ndarray, rows: np.ndarray, key) -> list:
         """``(identity, row)`` for *rows*, ordered by the identity's string form."""
@@ -1079,20 +1308,20 @@ def _compare_column_groups(groups_a: dict, groups_b: dict, label, tol: Tolerance
         return keyed
 
     for fam in families:
-        ia, ca, pa, ib, _, _, key = prepared[fam]
+        ia, ca, pa, ib, _, _, key, _ = prepared[fam]
         gone = np.nonzero(~np.isin(ia, ib, assume_unique=True))[0]
         for identity, row in in_report_order(ia, gone, key):
             out.append(Difference("removed", label(identity), None,
                                   _row_payload(ca, pa, row), None))
     for fam in families:
-        ia, _, _, ib, cb, pb, key = prepared[fam]
+        ia, _, _, ib, cb, pb, key, _ = prepared[fam]
         new = np.nonzero(~np.isin(ib, ia, assume_unique=True))[0]
         for identity, row in in_report_order(ib, new, key):
             out.append(Difference("added", label(identity), None, None,
                                   _row_payload(cb, pb, row)))
 
     for fam in families:
-        ia, ca, _, ib, cb, _, key = prepared[fam]
+        ia, ca, _, ib, cb, _, key, defaults = prepared[fam]
         common, take_a, take_b = np.intersect1d(ia, ib, assume_unique=True,
                                                 return_indices=True)
         if not len(common):
@@ -1126,7 +1355,20 @@ def _compare_column_groups(groups_a: dict, groups_b: dict, label, tol: Tolerance
                     continue
                 va = _py(ca[name][take_a[i]]) if name in ca else None
                 vb = _py(cb[name][take_b[i]]) if name in cb else None
-                kind = _classify(va, vb, None, tol, name in coordinates)
+                if name == "*type":
+                    kind = "formal" if _element_type(va) == _element_type(vb) else "changed"
+                    out.append(Difference(kind, entity, name, va, vb))
+                    continue
+                default = _default_for(name, defaults)
+                zero = _zero_means_default(name, defaults)
+                if context is not None:
+                    found = (context(0, fam, name, ca, take_a[i]),
+                             context(1, fam, name, cb, take_b[i]))
+                    if found[0] or found[1]:
+                        da, za = found[0] or (default, zero)
+                        db, zb = found[1] or (default, zero)
+                        default, zero = _pick_default(va, vb, da, db), za or zb
+                kind = _classify(va, vb, default, tol, name in coordinates, zero)
                 if kind:
                     out.append(Difference(kind, entity, name, va, vb))
 
@@ -1146,22 +1388,90 @@ def _compare_records(old: dict, new: dict, label, tol: Tolerance, out: list) -> 
                                       fa.get(field), fb.get(field)))
 
 
-def _entries(deck) -> list:
+def _entries(deck, notes: list | None = None) -> list:
     """``[(keyword, identity or None)]`` for the card keywords, in deck order.
 
     Every keyword but the bulk ones (nodes, elements, parameters: compared
     column-wise), the structural markers (:data:`_STRUCTURAL_MARKERS`) and the
     keyed-row tables (:func:`_compare_keyed_rows`). The keywords the parser
     does not model (``deck.unsupported``) are in: their text is compared.
+    Blocks that LS-DYNA reads together are joined and a replaced definition is
+    left out (:func:`_pooled`; ``notes`` receives what was done).
     """
-    out = []
+    keywords = []
     for kw in (*deck.keywords, *deck.model_unsupported):
         if isinstance(kw, (NodeKeyword, _ElementKeyword, _ParameterBase)):
             continue
         if kw.name.upper() in _STRUCTURAL_MARKERS or _is_keyed(kw):
             continue
-        out.append((kw, _identity(kw)))
+        keywords.append(kw)
+    return [(kw, _identity(kw)) for kw in _pooled(keywords, notes)]
+
+
+def _pooled(keywords: list, notes: list | None = None) -> list:
+    """``keywords`` as LS-DYNA reads them together, in deck order.
+
+    Of a keyword defined once per model (``compare_singleton``) only the last
+    block counts. The blocks of a keyword whose collection accumulates
+    (``compare_pool``) -- with the same name and id, or, without an id, the
+    same header values -- become one keyword, a copy of the first block holding
+    the collections of all of them in deck order. ``notes`` receives a line for
+    each replaced definition and each joined keyword whose blocks' headers differ.
+    """
+    singles: dict = {}
+    for i, kw in enumerate(keywords):
+        if getattr(kw, "compare_singleton", False):
+            singles.setdefault(_compare_name(kw), []).append(i)
+    dropped: set = set()
+    for name, where in singles.items():
+        if len(where) > 1:
+            dropped.update(where[:-1])
+            if notes is not None:
+                notes.append(f"{name}: defined {len(where)} times, the last one counts")
+
+    pools: dict = {}
+    order: list = []
+    for i, kw in enumerate(keywords):
+        if i in dropped:
+            continue
+        attr = getattr(kw, "compare_pool", None)
+        if not attr:
+            order.append(kw)
+            continue
+        ident = _identity(kw)
+        key = (_compare_name(kw), attr, ident) if ident is not None else \
+            (_compare_name(kw), attr, None, _signature(_field_view(kw)))
+        if key not in pools:
+            pools[key] = []
+            order.append(key)
+        pools[key].append(kw)
+    out = []
+    for item in order:
+        if not isinstance(item, tuple):
+            out.append(item)
+            continue
+        blocks = pools[item]
+        out.append(_joined(blocks, item[1]))
+        if len(blocks) > 1 and notes is not None and \
+                len({_signature(_field_view(b)) for b in blocks}) > 1:
+            label = item[0] if item[2] is None else f"{item[0]} {item[2][1]}"
+            notes.append(f"{label}: {len(blocks)} blocks joined, their headers differ; "
+                         "the first block's is compared")
     return out
+
+
+def _joined(blocks: list, attr: str):
+    """One keyword holding the ``attr`` collections of ``blocks`` in order (a copy)."""
+    if len(blocks) == 1:
+        return blocks[0]
+    parts = [getattr(b, attr) for b in blocks]
+    if all(isinstance(p, np.ndarray) for p in parts):
+        value = np.concatenate(parts)
+    else:
+        value = [item for part in parts for item in part]
+    joined = copy.copy(blocks[0])
+    vars(joined)[attr] = value
+    return joined
 
 
 def _collisions(*entry_lists) -> frozenset:
@@ -1529,6 +1839,36 @@ def _diff_sequence(attr: str, old, new, entity: str, tol: Tolerance, out: list,
             out.append(Difference("added", entity, f"{attr}[{j}]", None, payload(rows_b[j])))
 
 
+def _diff_ranges(a: list, b: list, attr: str, entity: str, out: list) -> None:
+    """Two merged range lists: the ids only one side covers, as ranges."""
+    if a == b:
+        return
+    only_a, only_b = _range_minus(a, b), _range_minus(b, a)
+    if only_a:
+        out.append(Difference("removed", entity, attr, only_a, None))
+    if only_b:
+        out.append(Difference("added", entity, attr, None, only_b))
+
+
+def _range_minus(a: list, b: list) -> list:
+    """The parts of merged inclusive ranges ``a`` that merged ranges ``b`` do not cover."""
+    out = []
+    j = 0
+    for beg, end in a:
+        while j < len(b) and b[j][1] < beg:
+            j += 1
+        k = j
+        while beg <= end:
+            if k >= len(b) or b[k][0] > end:
+                out.append((beg, end))
+                break
+            if b[k][0] > beg:
+                out.append((beg, b[k][0] - 1))
+            beg = b[k][1] + 1
+            k += 1
+    return out
+
+
 def _collection_views(keyword, attrs) -> dict:
     """The collections ``attrs`` of ``keyword`` flattened by position (``{path: scalar}``)."""
     view: dict = {}
@@ -1539,9 +1879,59 @@ def _collection_views(keyword, attrs) -> dict:
     return view
 
 
+def _id_ranges(ids) -> list:
+    """Sorted ids as the fewest inclusive ``(beg, end)`` ranges that hold them."""
+    ids = sorted_unique(np.asarray(ids, dtype=np.int64))
+    if not ids.size:
+        return []
+    cuts = np.nonzero(np.diff(ids) != 1)[0]
+    begins = np.concatenate(([ids[0]], ids[cuts + 1]))
+    ends = np.concatenate((ids[cuts], [ids[-1]]))
+    return list(zip(begins.tolist(), ends.tolist(), strict=True))
+
+
+def _member_attrs(kw_a, kw_b):
+    """``(attr_a, mode_a, attr_b, mode_b)`` where one keyword lists the members of a
+    set and the other gives them as ranges (``*SET_NODE_LIST`` and
+    ``*SET_NODE_LIST_GENERATE`` of one id), else ``None``. Not for ``_ADD``,
+    whose ids are those of other sets."""
+    if "_ADD" in _compare_name(kw_a) or "_ADD" in _compare_name(kw_b):
+        return None
+    found = []
+    for kw in (kw_a, kw_b):
+        members = [(a, m) for a, m in _apart(kw).items() if m in ("set", "ranges")]
+        if len(members) != 1:
+            return None
+        found.extend(members[0])
+    # one attribute with two meanings is no shared one: compared by position
+    return tuple(found) if found[1] != found[3] and found[0] != found[2] else None
+
+
+def _as_ranges(keyword, attr: str, mode: str) -> list:
+    value = getattr(keyword, attr, None)
+    if value is None:
+        return []
+    return _merged_ranges(value) if mode == "ranges" else _id_ranges(value)
+
+
 def _diff_collections(kw_a, kw_b, entity: str, tol: Tolerance, out: list) -> None:
-    """Compare the collections two matched keywords declare (see ``compare_collections``)."""
+    """Compare the collections two matched keywords declare (see ``compare_collections``).
+
+    A collection one side does not hold is empty there. Members given as a list
+    on one side and as ranges on the other are compared as the ids they cover,
+    reported as ranges.
+    """
     modes = _apart(kw_a)
+    members = _member_attrs(kw_a, kw_b) if type(kw_a) is not type(kw_b) else None
+    if members is not None:
+        attr_a, mode_a, attr_b, mode_b = members
+        a, b = _as_ranges(kw_a, attr_a, mode_a), _as_ranges(kw_b, attr_b, mode_b)
+        _diff_ranges(a, b, "ranges" if mode_b == "ranges" else attr_b, entity, out)
+        rest_a = {k: m for k, m in _apart(kw_a).items() if k != attr_a}
+        rest_b = {k: m for k, m in _apart(kw_b).items() if k != attr_b}
+        _diff_views(_collection_views(kw_a, rest_a), _collection_views(kw_b, rest_b),
+                    entity, tol, out)
+        return
     if type(kw_a) is not type(kw_b):
         # Paired by name or id namespace but read into different classes (a raw
         # block against a modeled one, a material of another type): what both
@@ -1555,8 +1945,12 @@ def _diff_collections(kw_a, kw_b, entity: str, tol: Tolerance, out: list) -> Non
     defaults = _defaults_of(type(kw_a))
     for attr, mode in modes.items():
         old, new = getattr(kw_a, attr, None), getattr(kw_b, attr, None)
-        if old is None or new is None:
+        if old is None and new is None:
             continue
+        if old is None or new is None:            # not there is empty
+            empty = new if old is None else old
+            empty = empty[:0] if isinstance(empty, (np.ndarray, TableBody)) else []
+            old, new = (empty, new) if old is None else (old, empty)
         if mode == "set":
             a = sorted_unique(np.asarray(old, dtype=np.int64))
             b = sorted_unique(np.asarray(new, dtype=np.int64))
@@ -1566,14 +1960,7 @@ def _diff_collections(kw_a, kw_b, entity: str, tol: Tolerance, out: list) -> Non
             if only_b.size:
                 out.append(Difference("added", entity, attr, None, only_b.tolist()))
         elif mode == "ranges":
-            a, b = _merged_ranges(old), _merged_ranges(new)
-            in_b, in_a = set(b), set(a)
-            only_a = [r for r in a if r not in in_b]
-            only_b = [r for r in b if r not in in_a]
-            if only_a:
-                out.append(Difference("removed", entity, attr, only_a, None))
-            if only_b:
-                out.append(Difference("added", entity, attr, None, only_b))
+            _diff_ranges(_merged_ranges(old), _merged_ranges(new), attr, entity, out)
         elif mode == "sequence":
             _diff_sequence(attr, old, new, entity, tol, out, defaults)
 
@@ -1591,14 +1978,24 @@ def _label_columns(keyword, columns: tuple) -> tuple:
     return tuple(renamed.get(c, c) for c in columns)
 
 
-def _keyed_pools(deck) -> dict:
-    """``{(name, id_value): [[signature, key columns, tables, first keyword], ...]}``.
+def _same_header(view_a: dict, view_b: dict, defaults: dict, tol: Tolerance) -> bool:
+    """Whether two block headers are the same values: within the tolerance, a
+    blank equal to its known default."""
+    found: list = []
+    _diff_views(view_a, view_b, "", tol, found, defaults)
+    return all(d.kind == "formal" for d in found)
+
+
+def _keyed_pools(deck, tol: Tolerance) -> dict:
+    """``{(name, id_value): [[header view, key columns, tables, first keyword], ...]}``.
 
     The rows of every block with the same name, the same id (for an ``_ID``
     block) *and the same header* are one pool: how rows are divided into blocks
     is layout, what the block itself holds (a heading, a header card) is not,
     so blocks that differ in it are pools of their own and are never compared on
-    their first block alone. The pools of one name and id are in deck order.
+    their first block alone. Headers are the same as values are
+    (:func:`_same_header`), not as text. The pools of one name and id are in
+    deck order.
     """
     pools: dict = {}
     for kw in deck.keywords:
@@ -1607,34 +2004,36 @@ def _keyed_pools(deck) -> dict:
         for attr, mode in _collections_of(kw).items():
             if mode.startswith("keyed"):
                 group = pools.setdefault((_compare_name(kw), getattr(kw, "id_value", None)), [])
-                signature = _signature(_field_view(kw))
+                view = _field_view(kw)
+                defaults = _defaults_of(type(kw))
                 for pool in group:
-                    if pool[0] == signature:
+                    if _same_header(pool[0], view, defaults, tol):
                         break
                 else:
                     columns = tuple(mode.partition(":")[2].split(","))
-                    pool = [signature, columns, [], kw]
+                    pool = [view, columns, [], kw]
                     group.append(pool)
                 pool[2].append(getattr(kw, attr))
     return pools
 
 
-def _pair_pools(pools_old: list, pools_new: list, label: str, notes: list) -> list:
+def _pair_pools(pools_old: list, pools_new: list, label: str, notes: list,
+                tol: Tolerance) -> list:
     """``[(old pool or None, new pool or None)]`` for the pools of one name and id.
 
-    Pools with the same header meet; the leftovers, whose headers differ, are
-    paired in order -- the header is then reported as changed, not every row as
-    removed and added again -- and say so in ``notes``.
+    Pools with the same header (:func:`_same_header`) meet; the leftovers, whose
+    headers differ, are paired in order -- the header is then reported as
+    changed, not every row as removed and added again -- and say so in ``notes``.
     """
-    by_signature: dict = {}
-    for j, pool in enumerate(pools_new):
-        by_signature.setdefault(pool[0], deque()).append(j)
     paired: list = [None] * len(pools_old)
+    taken: set = set()
     for i, pool in enumerate(pools_old):
-        queue = by_signature.get(pool[0])
-        if queue:
-            paired[i] = queue.popleft()
-    taken = {j for j in paired if j is not None}
+        defaults = _defaults_of(type(pool[3]))
+        for j, other in enumerate(pools_new):
+            if j not in taken and _same_header(pool[0], other[0], defaults, tol):
+                paired[i] = j
+                taken.add(j)
+                break
     left_new = deque(j for j in range(len(pools_new)) if j not in taken)
     for i, j in enumerate(paired):
         if j is None and left_new:
@@ -1682,7 +2081,7 @@ def _by_key(keys: list, cols: dict) -> dict:
 
 
 def _compare_by_column(blocks_a: list, blocks_b: list, key: str, label,
-                       tol: Tolerance, out: list) -> bool:
+                       tol: Tolerance, out: list, defaults: dict | None = None) -> bool:
     """The vectorised path of :func:`_compare_keyed_rows`; False when it does not apply.
 
     It applies when the key is an integer column in every block and no key is
@@ -1707,7 +2106,7 @@ def _compare_by_column(blocks_a: list, blocks_b: list, key: str, label,
         if len(sorted_unique(ids)) != len(ids):
             return False
         cols, partial = _stack_columns(parts, names)
-        groups.append({"rows": (ids, cols, partial, lambda v: v)})
+        groups.append({"rows": (ids, cols, partial, lambda v: v, defaults or {}, 0)})
     _compare_column_groups(groups[0], groups[1], label, tol, out)
     return True
 
@@ -1719,11 +2118,12 @@ def _compare_keyed_rows(old, new, tol: Tolerance, out: list, notes: list) -> Non
     both rows (the later ones get ``#<n>``). A table whose key is one integer
     column that no row repeats is compared a column at a time, like nodes.
     """
-    pools_old, pools_new = _keyed_pools(old), _keyed_pools(new)
+    pools_old, pools_new = _keyed_pools(old, tol), _keyed_pools(new, tol)
     for group in sorted(set(pools_old) | set(pools_new), key=str):
         name, id_value = group
         base = name if id_value is None else f"{name} {id_value}"
-        pairs = _pair_pools(pools_old.get(group, []), pools_new.get(group, []), base, notes)
+        pairs = _pair_pools(pools_old.get(group, []), pools_new.get(group, []), base, notes,
+                            tol)
         for n, (entry_a, entry_b) in enumerate(pairs):
             prefix = base if n == 0 else f"{base} #{n}"
             _, columns, _, first = entry_a or entry_b
@@ -1742,7 +2142,7 @@ def _compare_keyed_rows(old, new, tol: Tolerance, out: list, notes: list) -> Non
             blocks_a = entry_a[2] if entry_a else []
             blocks_b = entry_b[2] if entry_b else []
             if len(columns) == 1 and _compare_by_column(blocks_a, blocks_b, columns[0],
-                                                        label, tol, out):
+                                                        label, tol, out, defaults):
                 continue
             keys_a, cols_a = _keyed_rows(blocks_a, columns)
             keys_b, cols_b = _keyed_rows(blocks_b, columns)
@@ -1877,17 +2277,29 @@ def compare(old, new, *, eps: float = DEFAULT_EPS, rtol: float = DEFAULT_RTOL,
     tol = Tolerance(eps, rtol, atol, zero_is_default)
     diffs: list[Difference] = []
     notes: list[str] = []
+    contexts = (_DeckContext(old), _DeckContext(new))
 
     # Nodes and elements are the bulk of a deck and live in numpy columns, so they
     # are compared column-wise (see _compare_columns) rather than a dict per row.
     _compare_column_groups(_node_groups(old), _node_groups(new),
-                           lambda nid: f"node {nid}", tol, diffs, _COORDINATES)
-    _compare_column_groups(_element_groups(old), _element_groups(new),
-                           lambda key: f"{key[0]} {key[1]}", tol, diffs)
-    _compare_records(_parameter_records(old), _parameter_records(new),
-                     lambda name: f"parameter {name}", tol, diffs)
+                           lambda nid: f"node {nid}", tol, diffs, _COORDINATES, notes=notes)
+    _compare_column_groups(
+        _element_groups(old), _element_groups(new), lambda key: f"{key[0]} {key[1]}",
+        tol, diffs, notes=notes,
+        context=lambda side, *args: contexts[side].element_default(*args))
+    read_old, read_new = [], []
+    params_old, names_old = _parameter_records(old, read_old)
+    params_new, names_new = _parameter_records(new, read_new)
+    notes.extend(f"old deck: {n}" for n in read_old)
+    notes.extend(f"new deck: {n}" for n in read_new)
+    _compare_records(params_old, params_new,
+                     lambda key: f"parameter {names_new.get(key) or names_old[key]}",
+                     tol, diffs)
 
-    skip = _collisions(_entries(old), _entries(new))
+    read_old, read_new = [], []
+    skip = _collisions(_entries(old, read_old), _entries(new, read_new))
+    notes.extend(f"old deck: {n}" for n in read_old)
+    notes.extend(f"new deck: {n}" for n in read_new)
     for ident in sorted(skip, key=str):
         notes.append(f"{ident[0]} {ident[1]}: the identity occurs more than once, "
                      "its keywords are matched by content")
@@ -1899,7 +2311,8 @@ def compare(old, new, *, eps: float = DEFAULT_EPS, rtol: float = DEFAULT_RTOL,
     def compare_pair(name, kw_a, kw_b, view_a, view_b) -> None:
         # a value-dependent default is read in the context of the side that is blank
         base = {**_defaults_of(type(kw_a)), **_defaults_of(type(kw_b))}
-        rules_a, rules_b = _rule_defaults(kw_a, view_a), _rule_defaults(kw_b, view_b)
+        rules_a = {**_rule_defaults(kw_a, view_a), **contexts[0].keyword_defaults(kw_a)}
+        rules_b = {**_rule_defaults(kw_b, view_b), **contexts[1].keyword_defaults(kw_b)}
         _diff_views(view_a, view_b, name, tol, diffs, {**base, **rules_a},
                     defaults_b={**base, **rules_b} if (rules_a or rules_b) else None)
         _diff_collections(kw_a, kw_b, name, tol, diffs)
@@ -1922,8 +2335,11 @@ def compare(old, new, *, eps: float = DEFAULT_EPS, rtol: float = DEFAULT_RTOL,
         name = _label(key, kw_b)
         if _compare_name(kw_a) != _compare_name(kw_b):
             # one id namespace, so one entity whose keyword changed (a material
-            # of another type): the views are then compared as far as they go
-            diffs.append(Difference("changed", name, "keyword",
+            # of another type): the views are then compared as far as they go.
+            # A set listed on one side and generated on the other is the same
+            # set written otherwise: its members decide.
+            kind = "formal" if _member_attrs(kw_a, kw_b) else "changed"
+            diffs.append(Difference(kind, name, "keyword",
                                     _compare_name(kw_a), _compare_name(kw_b)))
         compare_pair(name, kw_a, kw_b, _field_view(kw_a), _field_view(kw_b))
     for name, kw_a, kw_b, view_a, view_b in unkeyed:

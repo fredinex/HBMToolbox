@@ -156,6 +156,11 @@ class _SetListBase(_SetBase):
         one set (``deck.graph`` unions them) instead of being duplicates."""
         return "_COLLECT" in self.name.upper()
 
+    @property
+    def compare_pool(self) -> str | None:
+        """The ``_COLLECT`` blocks of one SID are one set (see :attr:`collect`)."""
+        return "ids" if self.collect else None
+
     @classmethod
     def from_block(cls, keyword_line: str, name: str, body_lines: list[str]) -> _SetListBase:
         title, header, rest = cls._split_block(name, body_lines, cls.HAS_TITLE_OPTION)

@@ -159,6 +159,19 @@ class Keyword:
     #: comes from.
     compare_default_rules: dict[str, Callable[[dict, str], object]] = {}
 
+    #: The collection LS-DYNA accumulates over the blocks of this keyword, or
+    #: ``None``: the blocks with the same name, id (if the keyword has one) and
+    #: header values add up to one entity, whose collection is theirs joined in
+    #: deck order (``*DATABASE_HISTORY_NODE`` written in two blocks, the
+    #: ``_COLLECT`` blocks of a set). How they are split is layout. An instance
+    #: may decide (a property: only a ``_COLLECT`` set pools).
+    compare_pool: str | None = None
+
+    #: The keyword is defined once per model: a later block replaces an earlier
+    #: one, so only the last one is compared (``*CONTROL_TERMINATION`` written
+    #: twice is the second one).
+    compare_singleton: bool = False
+
     def __init__(self, name: str) -> None:
         self.name = name
         self.source_include = None

@@ -70,8 +70,8 @@ CASES = {
     # reduce keeps what the parts need: the control cards stay behind
     "extract_parts": ({"parts": [2]}, "the model is now 1 part(s)",
                       ["nodes", "elements", "section", "parts", "control"], [1, 3]),
-    "scale_thickness": ({"parts": [2], "factor": 1.5}, "2 x1.5", ["element options", "thickness"],
-                        [2]),
+    # _THICKNESS added to the block is formal: the values on its card are the change
+    "scale_thickness": ({"parts": [2], "factor": 1.5}, "2 x1.5", ["thickness"], [2]),
     "translate_parts": ({"parts": [3], "offset": [0, 0, 1]}, "also belong to other parts",
                         ["geometry"], [2, 3]),
     "colour_parts": ({"parts": [2], "colour": "grey"}, "code 7c445560", ["parts"], [2]),

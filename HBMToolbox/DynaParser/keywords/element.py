@@ -698,6 +698,10 @@ class ElementShellKeyword(_CompositePlies, _ElementKeyword):
     MIDSIDE_FIELDS = [Field(f"thic{i}", float, 16) for i in range(5, 9)]
     #: Card 4.
     OFFSET_FIELDS = [Field("offset", float, 16)]
+    #: "BETA ... If blank, the default is set to zero"; MCID 0 is no system, the
+    #: OFFSET card's default row 0. (A blank THIC is the section's thickness:
+    #: the comparison reads it there.)
+    compare_defaults = {"beta": 0.0, "mcid": 0, "offset": 0.0}
     #: Card 5: NS1..NS4 sit under N1..N4, behind two blank I8 columns --
     #: declared text, because the numeric fast writer would print them as 0.
     DOF_FIELDS = [Field("blank1", str, 8, reserved=True),

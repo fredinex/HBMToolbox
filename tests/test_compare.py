@@ -474,8 +474,46 @@ def test_generated_ranges_compare_as_the_ids_they_cover() -> None:
     b = "*SET_NODE_GENERATE\n         1\n         6        10         1         5\n"
     assert _diffs(a, b).equal
     diffs = _diffs(a, "*SET_NODE_GENERATE\n         1\n         1        12\n").differences
+    # the ids only one side covers, as ranges
     assert [(d.kind, d.field, d.old, d.new) for d in diffs] == \
-        [("removed", "ranges", [(1, 10)], None), ("added", "ranges", None, [(1, 12)])]
+        [("added", "ranges", None, [(11, 12)])]
+    diffs = _diffs(a, "*SET_NODE_GENERATE\n         1\n         1         4         6        12\n"
+                   ).differences
+    assert [(d.kind, d.old, d.new) for d in diffs] == \
+        [("removed", [(5, 5)], None), ("added", None, [(11, 12)])]
+
+
+def test_a_listed_and_a_generated_set_compare_by_their_members() -> None:
+    listed = "*SET_NODE_LIST\n         1\n         1         2         3         7\n"
+    generated = "*SET_NODE_LIST_GENERATE\n         1\n         1         3         7         7\n"
+    report = _diffs(listed, generated)
+    assert report.equal
+    assert [(d.field, d.old, d.new) for d in report.formal] == \
+        [("keyword", "*SET_NODE_LIST", "*SET_NODE_LIST_GENERATE")]
+    other = "*SET_NODE_LIST_GENERATE\n         1\n         1         5\n"
+    assert [(d.kind, d.field, d.old, d.new) for d in _diffs(listed, other).differences] == [
+        ("removed", "ranges", [(7, 7)], None), ("added", "ranges", None, [(4, 5)])]
+
+
+def test_collect_blocks_of_one_set_are_one_set() -> None:
+    split = ("*SET_NODE_LIST_COLLECT\n         1\n         1         2\n"
+             "*SET_NODE_LIST_COLLECT\n         1\n         3\n")
+    assert _diffs(split, "*SET_NODE_LIST\n         1\n         1         2         3\n").equal
+    other = ("*SET_NODE_LIST_COLLECT\n         1\n         1\n"
+             "*SET_NODE_LIST_COLLECT\n         1\n         3         2\n")
+    report = _diffs(split, other)
+    assert report.equal and not report.diagnostics
+    more = _diffs(split, "*SET_NODE_LIST\n         1\n         1         2         3         4\n")
+    assert [(d.kind, d.new) for d in more.differences] == [("added", [4])]
+
+
+def test_history_blocks_are_one_list() -> None:
+    one = "*DATABASE_HISTORY_NODE\n         1         2         3\n"
+    split = "*DATABASE_HISTORY_NODE\n         1         2\n*DATABASE_HISTORY_NODE\n         3\n"
+    assert _diffs(one, split).equal
+    # the order is the output's: still counted
+    swapped = "*DATABASE_HISTORY_NODE\n         3\n*DATABASE_HISTORY_NODE\n         1         2\n"
+    assert not _diffs(one, swapped).equal
 
 
 def test_general_set_entries_are_a_sequence() -> None:
@@ -912,11 +950,20 @@ def test_diagnostics_name_identities_given_up_and_guessed_pairings() -> None:
     one = "*DEFINE_CURVE\n         5\n0,0\n1,1\n*DEFINE_CURVE\n         5\n0,0\n9,9\n"
     report = _diffs(one, one)
     assert report.status == "equal" and any("more than once" in d for d in report.diagnostics)
-    a = "*CONTROL_TERMINATION\n0.1\n*CONTROL_TERMINATION\n0.2\n"
+    a = "*FOO_BAR\n1,2,3\n*FOO_BAR\n4,5,6\n"
     assert _diffs(a, a).diagnostics == []
-    edited = _diffs(a, a.replace("0.2", "0.25"))
+    edited = _diffs(a, a.replace("5", "7"))
     assert any("by similarity" in d or "by position" in d for d in edited.diagnostics)
     assert edited.status == "different"
+
+
+def test_a_control_keyword_defined_twice_is_its_last_definition() -> None:
+    twice = "*CONTROL_TERMINATION\n0.2\n*CONTROL_TERMINATION\n0.1\n"
+    report = _diffs(twice, "*CONTROL_TERMINATION\n0.1\n")
+    assert report.equal
+    assert report.diagnostics == [
+        "old deck: *CONTROL_TERMINATION: defined 2 times, the last one counts"]
+    assert not _diffs(twice, "*CONTROL_TERMINATION\n0.2\n").equal
 
 
 def test_collections_of_keywords_of_different_classes_are_still_compared() -> None:
@@ -948,3 +995,101 @@ def test_collections_of_keywords_of_different_classes_are_still_compared() -> No
 def test_a_single_block_paired_by_similarity_needs_no_diagnostic() -> None:
     report = _diffs("*FOO_BAR\n1,2\n", "*FOO_BAR\n1,3\n")
     assert not report.diagnostics
+
+
+# -- defaults read by name, from other keywords, and blocks read together --------- #
+
+def test_control_keywords_compare_their_fields_by_name() -> None:
+    # *CONTROL_* keep their cards verbatim; the fields are named by CARDS, so a
+    # blank meets its documented default (ENDMAS 1e8) instead of "changed".
+    blank = "*CONTROL_TERMINATION\n       0.1\n"
+    explicit = ("*CONTROL_TERMINATION\n"
+                "       0.1         0       0.0       0.0 1.000E+08         0\n")
+    report = _diffs(blank, explicit)
+    assert report.equal
+    assert {d.field for d in report.formal} >= {"cards.endmas", "cards.dtmin"}
+    changed = _diffs(blank, "*CONTROL_TERMINATION\n       0.2\n").differences
+    assert [(d.field, d.old, d.new) for d in changed] == [("cards.endtim", 0.1, 0.2)]
+
+
+def test_parameters_are_case_insensitive_and_the_first_definition_counts() -> None:
+    assert _diffs("*PARAMETER\nRTend     0.1\n", "*PARAMETER\nRTEND     0.1\n").equal
+    twice = "*PARAMETER\nRa        1.0\n*PARAMETER\nRa        2.0\n"
+    report = _diffs(twice, "*PARAMETER\nRa        1.0\n")
+    assert report.equal
+    assert report.diagnostics == ["old deck: parameter a: defined 2 times, the first one counts"]
+    accepted = "*PARAMETER_DUPLICATION\n         2\n" + twice
+    report = _diffs(accepted, "*PARAMETER_DUPLICATION\n         2\n*PARAMETER\nRa        2.0\n")
+    assert report.equal
+
+
+_SHELL_MODEL = (
+    "*SECTION_SHELL\n         1         2\n       1.5\n"
+    "*PART\np\n         3         1         7\n"
+    "*NODE\n       1             0.0             0.0             0.0\n"
+    "       2             1.0             0.0             0.0\n"
+    "       3             1.0             1.0             0.0\n")
+
+
+def test_a_blank_shell_thickness_is_the_sections() -> None:
+    plain = _SHELL_MODEL + "*ELEMENT_SHELL\n      10       3       1       2       3       1\n"
+    thick = (_SHELL_MODEL + "*ELEMENT_SHELL_THICKNESS\n      10       3       1       2       3"
+             "       1\n             1.5             1.5             0.0             1.5\n")
+    report = _diffs(plain, thick)
+    assert report.equal
+    assert {d.field for d in report.formal} == {
+        "*type", "thic.beta", "thic.thic1", "thic.thic2", "thic.thic3", "thic.thic4"}
+    other = thick.replace("             1.5             1.5             0.0",
+                          "             2.0             1.5             0.0")
+    assert [(d.field, d.new) for d in _diffs(plain, other).differences] == [("thic.thic1", 2.0)]
+
+
+def test_a_blank_shell_formulation_is_theory_of_control_shell() -> None:
+    blank = "*SECTION_SHELL\n         1\n       1.0\n"
+    assert _diffs(blank, "*SECTION_SHELL\n         1         2\n       1.0\n").equal
+    assert _diffs("*SECTION_SHELL\n         1         0\n       1.0\n",
+                  "*SECTION_SHELL\n         1         2\n       1.0\n").equal
+    theory = "*CONTROL_SHELL\n      20.0         0        -1         0        16\n"
+    assert _diffs(theory + blank,
+                  theory + "*SECTION_SHELL\n         1        16\n       1.0\n").equal
+    assert not _diffs(blank, "*SECTION_SHELL\n         1        16\n       1.0\n").equal
+
+
+def test_a_blank_hourglass_type_is_that_of_control_hourglass() -> None:
+    control = "*CONTROL_HOURGLASS\n         4\n"
+    assert _diffs(control + "*HOURGLASS\n         1\n",
+                  control + "*HOURGLASS\n         1         4\n").equal
+    # without one the default depends on the element: nothing is claimed
+    assert not _diffs("*HOURGLASS\n         1\n", "*HOURGLASS\n         1         4\n").equal
+
+
+def test_keyed_blocks_whose_headers_are_equal_values_are_one_pool() -> None:
+    one = ("*AIRBAG_REFERENCE_GEOMETRY_BIRTH\n       0.1\n"
+           "       1             1.0             0.0             0.0\n"
+           "       2             2.0             0.0             0.0\n")
+    split = ("*AIRBAG_REFERENCE_GEOMETRY_BIRTH\n       0.1\n"
+             "       1             1.0             0.0             0.0\n"
+             "*AIRBAG_REFERENCE_GEOMETRY_BIRTH\n0.10000000000001\n"
+             "       2             2.0             0.0             0.0\n")
+    report = _diffs(one, split)
+    assert report.equal and not report.diagnostics
+
+
+def test_a_collection_one_side_lacks_is_empty() -> None:
+    import numpy as np
+    from HBMToolbox.DynaParser.compare import Tolerance, _diff_collections
+    from HBMToolbox.DynaParser.keywords.set import SetNodeKeyword
+
+    a = SetNodeKeyword("*SET_NODE_LIST", {"sid": 1}, np.array([1, 2]))
+    b = SetNodeKeyword("*SET_NODE_LIST", {"sid": 1}, None)
+    out: list = []
+    _diff_collections(a, b, "*SET_NODE_LIST 1", Tolerance(), out)
+    assert [(d.kind, d.old) for d in out] == [("removed", [1, 2])]
+
+
+def test_a_repeated_node_id_is_reported() -> None:
+    node = "*NODE\n       1             0.0             0.0             0.0\n"
+    report = _diffs(node + node, node)
+    assert report.equal
+    assert report.diagnostics == [
+        "old deck: node: 1 row(s) dropped for a repeated id, the last one counts"]

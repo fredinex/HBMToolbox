@@ -216,6 +216,9 @@ class _ControlKeyword(Keyword):
     #: Number of leading cards that are always written (the rest are optional).
     REQUIRED = 1
 
+    #: One per model: a later block replaces an earlier one.
+    compare_singleton = True
+
     #: Optional field schema (list of :class:`Card`) enabling the field editor.
     #: Empty by default -> the keyword is edited as verbatim text; subclasses that
     #: set it get named-field editing over the same verbatim ``cards`` storage.
