@@ -152,8 +152,18 @@ def family_total(deck, family: str) -> int:
         elif isinstance(kw, _ElementKeyword):
             total += len(kw.table) if kw.kind == family else 0
         elif family.startswith("*") and _strip_title(kw.name) == family:
-            total += 1
+            total += _entities_in(kw)
     return total
+
+
+def _entities_in(kw) -> int:
+    """How many entities a keyword block is: the rows of a keyed table (each row
+    is one, ``*BOUNDARY_SPC_NODE nid=2``), else 1."""
+    for attr, mode in (getattr(type(kw), "compare_collections", None) or {}).items():
+        if mode.startswith("keyed"):
+            rows = getattr(kw, attr, None)
+            return len(rows) if rows is not None else 0
+    return 1
 
 
 def _strip_title(name: str) -> str:

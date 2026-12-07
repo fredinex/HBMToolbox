@@ -20,11 +20,14 @@ absolutely. A value the writer merely reformatted (``210000.0`` vs
 The report says, per keyword family (``node``, ``shell``, ``*MAT_ELASTIC``, ...),
 how many entities were added, removed or changed, which fields, the largest
 change and the family's size in each deck; for nodes the displacement range.
-Then per part what happened to it. With ``--detail N`` (default 3) it also
-names every entity, the include files holding them, and spells out N per
-family -- the changed fields ``old -> new``, the part or title, and **where it
-sits in each deck as ``file:line``** with the line itself (``--no-locate``
-skips re-reading the files for that). ``-v`` spells out all of them.
+The families are sorted under their topic (mesh; parts, sections, materials;
+sets; contacts; ...; control and output). Then per part what happened to it,
+and last the comparison's notes (a keyword defined twice, a repeated id).
+With ``--detail N`` (default 3) it also names every entity, the include files
+holding them (where a deck has several), and spells out N per family -- the
+changed fields ``old -> new``, the part or title, and **where it sits in each
+deck as ``file:line``** with the line itself (``--no-locate`` skips re-reading
+the files for that). ``-v`` spells out all of them.
 
 ``--only`` restricts the comparison to a bundle of kinds that reference each
 other: ``mesh``, ``materials`` (with their curves), ``parts`` (with section,

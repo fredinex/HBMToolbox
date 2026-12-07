@@ -89,8 +89,7 @@ def test_moved_nodes_are_counted_once_per_part_with_the_largest_move():
     assert report.parts[2].max_displacement == pytest.approx(1.5)
     assert report.parts[3].nodes_moved == 2          # 11 and 12 are shared
     assert report.parts[1].nodes_moved == 2          # 6 and 7 belong to the block too
-    assert report.groups[0].line() == ("node: 4 changed [z x4]; largest node 11.z: 10 -> 11.5 "
-                                      "(was 12, now 12)")
+    assert report.groups[0].line() == "node (12): 4 changed [z x4]; largest 11.z: 10 -> 11.5"
     assert report.groups[0].displacement == pytest.approx((1.5, 1.5, 1.5))
     assert {"validation", "quality", "penetration", "connections"} <= {
         a.name for a in report.audits}
@@ -344,3 +343,38 @@ def test_a_requested_audit_that_has_nothing_to_look_at_is_a_gap():
     report = ChangeCheck(before, after, audits=("quality",)).run()
     assert not report.complete
     assert any(s.what == "quality" for s in report.skipped)
+
+
+def test_the_report_text_sorts_families_by_topic_and_ends_with_the_notes():
+    from HBMToolbox.Tools.change import ChangeReport, Group, topic
+
+    assert topic("node") == topic("shell") == 0
+    assert topic("*MAT_ELASTIC") < topic("*SET_NODE_LIST") < topic("*CONTACT_AUTOMATIC")
+    assert topic("*CONTROL_TERMINATION") > topic("parameter")
+    assert topic("*FOO_BAR") == len(__import__("HBMToolbox.Tools.change",
+                                               fromlist=["TOPICS"]).TOPICS)
+    groups = [Group("*CONTROL_TERMINATION", changed=1), Group("node", changed=5),
+              Group("*MAT_ELASTIC", changed=2, before_total=3, after_total=3),
+              Group("solid", removed=1, before_total=1, after_total=0)]
+    report = ChangeReport(differences=[object()], groups=groups, audited=False,
+                          notes=["old deck: *CONTROL_TERMINATION: defined 2 times, "
+                                 "the last one counts"])
+    text = report.text()
+    order = [text.index(s) for s in ("  Mesh", "    node: 5 changed", "    solid (1 -> 0)",
+                                     "  Parts, sections, materials",
+                                     "    *MAT_ELASTIC (3): 2 changed",
+                                     "  Control and output", "Notes:", "defined 2 times")]
+    assert order == sorted(order)
+
+
+def test_a_family_names_its_files_only_where_a_deck_has_several():
+    from collections import Counter
+
+    from HBMToolbox.Tools.change import Group
+
+    g = Group("node", changed=2, files_before=Counter({"a.k": 2}),
+              files_after=Counter({"a.k": 2}))
+    assert g.lines()[1:] == ["  files: a.k (2)"]
+    g.files_after = Counter({"b.k": 2})
+    assert g.lines()[1:] == ["  files (old): a.k (2)", "  files (new): b.k (2)"]
+    assert g.lines(files=False) == [g.line()]

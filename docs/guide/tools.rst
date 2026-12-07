@@ -182,7 +182,11 @@ material), ``contacts`` (with their sets) or a single kind. ``detail=N`` names
 every entity and the include files holding them, and spells out *N* per family
 -- changed fields, part or title, ``file:line`` and the line itself in each deck,
 or the card lines that differ; the largest node moves come first. Keyword
-blocks whose count differs are listed apart.
+blocks whose count differs are listed apart. ``report.text()`` sorts the
+families under their topic (:data:`~HBMToolbox.Tools.change.TOPICS`; the ``top``
+largest are shown), heads each with its size in the decks (``*SECTION_SHELL
+(640): 2 changed [t1 x2]; largest 81000101.t1: 1 -> 1.2 (+20.0%)``), and ends with
+the comparison's notes (``report.notes``).
 
 Reading results
 ---------------

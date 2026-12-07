@@ -120,17 +120,21 @@ Inspecting
     :class:`~HBMToolbox.Tools.change.ChangeCheck`, the same report an agent's
     ``check`` reads. Fields are compared one by one, reals within ``--rel`` of
     their size (and ``--tol`` absolutely), so a reformatted value is not a
-    difference. Reported per keyword family (``node``, ``shell``,
-    ``*MAT_ELASTIC``, ...) with its size in each deck, then per part;
-    ``--only`` restricts to ``mesh`` (nodes + elements), ``materials`` (materials
-    + curves), ``parts`` (parts + section / hourglass / material), ``contacts``
-    (contacts + sets) or a single kind::
+    difference. Reported per keyword family (``node (762997): 50 changed``,
+    ``*MAT_ELASTIC``, ...) with its size in the decks, the families sorted under
+    their topic (mesh; parts, sections, materials; sets; contacts; ...; control
+    and output), then per part, then the comparison's notes (a keyword defined
+    twice, a repeated id); each section under its heading. ``--only``
+    restricts to ``mesh`` (nodes + elements), ``materials`` (materials + curves),
+    ``parts`` (parts + section / hourglass / material), ``contacts`` (contacts +
+    sets) or a single kind::
 
         compareModels.py OLD.k NEW.k --only parts
         compareModels.py OLD.k NEW.k --only mesh --tol 1e-4
 
     Each family also says where its differences live: every entity, the
-    **include file** of each deck holding them, and a ``detail`` block that
+    **include file** of each deck holding them (where a deck has more than one
+    file), and a ``detail`` block that
     spells a few out -- the changed fields as ``old -> new``, the part or title,
     and the position in each deck as ``file:line``, echoing the source line
     (nodes, elements, parameters) or the differing card lines (parts, materials,

@@ -58,6 +58,7 @@ from __future__ import annotations
 
 import math
 import re
+import textwrap
 from collections import Counter
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from functools import cache
@@ -73,6 +74,16 @@ from .report import CheckReport
 #: Default relative tolerance for reals.
 REL = 1e-9
 
+#: Width the lists of entities in :meth:`Group.lines` are wrapped to.
+_WIDTH = 100
+
+
+def _field_name(name) -> str:
+    """A field as a report names it: without the container it sits in
+    (``values.ro`` -> ``ro``, ``cards.endtim`` -> ``endtim``)."""
+    return str(name).removeprefix("values.").removeprefix("cards.").removeprefix("header.")
+
+
 #: Categories a change can fall into, in the order they are reported.
 CATEGORIES = ("geometry", "nodes", "connectivity", "elements", "element parts",
               "element options", "thickness", "section", "material", "parts",
@@ -83,6 +94,33 @@ _NODE_FIELDS = re.compile(r"^n\d+$")
 _THICKNESS_FIELDS = re.compile(r"^(values\.)?(t[1-4]|thic\d+|thick?|nloc)$")
 _ELEMENT_FAMILIES = {"shell", "solid", "beam", "discrete", "mass", "tshell",
                      "inertia", "seatbelt"}
+
+#: The topics :meth:`ChangeReport.text` sorts the keyword families under, in
+#: order: ``(heading, keyword name prefixes)``. The mesh is the node and element
+#: families; what matches no prefix is "Other".
+TOPICS = (
+    ("Mesh", ()),
+    ("Parts, sections, materials", ("*PART", "*SECTION", "*MAT", "*HOURGLASS", "*EOS")),
+    ("Sets", ("*SET",)),
+    ("Contacts", ("*CONTACT",)),
+    ("Constraints and connections", ("*CONSTRAINED", "*ELEMENT", "*AIRBAG")),
+    ("Loads, boundary and initial conditions", ("*BOUNDARY", "*LOAD", "*INITIAL",
+                                                 "*RIGIDWALL")),
+    ("Curves, tables, coordinate systems", ("*DEFINE",)),
+    ("Parameters", ("parameter", "*PARAMETER")),
+    ("Control and output", ("*CONTROL", "*DATABASE", "*TITLE")),
+)
+
+
+def topic(family: str) -> int:
+    """The index in :data:`TOPICS` of a keyword family (``len(TOPICS)``: other)."""
+    if family == "node" or family in _ELEMENT_FAMILIES:
+        return 0
+    upper = family.upper()
+    for index, (_, prefixes) in enumerate(TOPICS):
+        if any(upper.startswith(prefix.upper()) for prefix in prefixes):
+            return index
+    return len(TOPICS)
 
 
 # ******************************************************************************
@@ -136,10 +174,16 @@ class Group:
         return self.added + self.removed + self.changed
 
     def line(self) -> str:
+        """``family (count): n changed [fields]; largest ...`` -- the count is the
+        family's size in the decks (``old -> new`` where it differs)."""
         parts = [f"{n} {what}" for n, what in ((self.changed, "changed"),
                                               (self.added, "added"),
                                               (self.removed, "removed")) if n]
-        text = f"{self.family}: {', '.join(parts)}"
+        size = ""
+        if self.before_total is not None:
+            size = f" ({self.before_total})" if self.before_total == self.after_total \
+                else f" ({self.before_total} -> {self.after_total})"
+        text = f"{self.family}{size}: {', '.join(parts)}"
         if self.fields:
             top = ", ".join(f"{name} x{n}" if n > 1 else name
                             for name, n in self.fields.most_common(6))
@@ -147,19 +191,24 @@ class Group:
             text += f" [{top}{f', +{more} more' if more > 0 else ''}]"
         if self.largest:
             text += f"; largest {self.largest}"
-        if self.before_total is not None:
-            text += f" (was {self.before_total}, now {self.after_total})"
         return text
 
-    def lines(self, top: int = 10, full: bool = False) -> list[str]:
-        """The group line, then what is known about where it lives, indented."""
+    def lines(self, top: int = 10, full: bool = False, files: bool = True) -> list[str]:
+        """The group line, then what is known about where it lives, indented.
+
+        ``files`` false leaves out the include files (a deck of one file).
+        """
         out = [self.line()]
         if self.displacement is not None:
             big, median, small = self.displacement
             out.append(f"  displacement: max {big:.6g}, median {median:.6g}, min {small:.6g}")
-        for side, files in (("before", self.files_before), ("after", self.files_after)):
-            if files:
-                out.append(f"  in {side}: {_counts(files)}")
+        if files and (self.files_before or self.files_after):
+            if self.files_before == self.files_after:
+                out.append(f"  files: {_counts(self.files_before)}")
+            else:
+                for side, held in (("old", self.files_before), ("new", self.files_after)):
+                    if held:
+                        out.append(f"  files ({side}): {_counts(held)}")
         for kind in ("removed", "added", "changed"):
             ids = self.ids.get(kind)
             if ids:
@@ -169,7 +218,8 @@ class Group:
                 if len(ids) > len(shown):
                     text += f", ... (+{len(ids) - len(shown)} more)"
                 word = "moved" if kind == "changed" and self.family == "node" else kind
-                out.append(f"  {word}: {text}")
+                out += textwrap.wrap(f"{word}: {text}", _WIDTH, initial_indent="  ",
+                                     subsequent_indent="    ", break_on_hyphens=False)
         if self.details:
             total = self.total
             note = "" if len(self.details) == total else f" ({len(self.details)} of {total})"
@@ -266,6 +316,9 @@ class ChangeReport(CheckReport):
         they have no mass before), when mass was called for.
     counts : dict[str, tuple[int, int]]
         Keyword names whose block count differs: ``(before, after)``.
+    notes : list of str
+        What the comparison had to decide or guess (a keyword defined twice, a
+        repeated id, blocks paired by content): its ``diagnostics``.
     audited : bool
         False for a comparison without audits (``ChangeCheck(audits=())``),
         which is then never ``complete`` as a verdict.
@@ -282,6 +335,7 @@ class ChangeReport(CheckReport):
     mass_after: float | None = None
     mass_added: float | None = None
     counts: dict[str, tuple[int, int]] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
     audited: bool = True
     scope: list[str] = field(default_factory=lambda: list(ENTITY_KINDS))
 
@@ -315,35 +369,48 @@ class ChangeReport(CheckReport):
                 f"[{', '.join(self.categories)}]: {verdict}{cov}")
 
     def text(self, top: int = 10, *, full: bool = False) -> str:
-        """The report as a bounded page: summary, groups, parts, audits, mass.
+        """The report as a bounded page: summary, keyword families by topic,
+        parts, audits, mass, notes -- each section under its heading.
 
-        ``top`` caps every list; ``full`` lifts the caps.
+        ``top`` caps every list (the families shown are the ``top`` largest, in
+        topic order); ``full`` lifts the caps.
         """
         if full:
             top = 1 << 30
         lines = [self.summary()]
         if self.equal:
-            return lines[0]
-        lines.append("")
+            lines += self._notes()
+            return "\n".join(lines)
         if self.counts:
             width = max(map(len, self.counts))
-            lines.append("keyword counts (changed only):")
+            lines += ["", "Keyword blocks whose number changed:"]
             lines += [f"  {name.ljust(width)}  {a:>6} -> {b:>6}  ({b - a:+d})"
                       for name, (a, b) in self.counts.items()]
         if self.groups:
-            lines.append("by keyword:")
-        for g in self.groups[:top]:
-            lines += [f"  {line}" for line in g.lines(top, full)]
-        if len(self.groups) > top:
-            lines.append(f"  ... {len(self.groups) - top} more keyword families")
+            lines += ["", f"By keyword family ({len(self.groups)}):"]
+            shown = sorted(self.groups, key=lambda g: g.total, reverse=True)[:top]
+            files = len({f for g in self.groups for f in g.files_before}) > 1 or \
+                len({f for g in self.groups for f in g.files_after}) > 1
+            spelled = any(g.details for g in shown)
+            current = None
+            for g in sorted(shown, key=lambda g: (topic(g.family), g.family.lower())):
+                index = topic(g.family)
+                if index != current:
+                    current = index
+                    lines += ["", f"  {TOPICS[index][0] if index < len(TOPICS) else 'Other'}"]
+                elif spelled:
+                    lines.append("")
+                lines += [f"    {line}" for line in g.lines(top, full, files)]
+            if len(self.groups) > top:
+                lines += ["", f"  ... {len(self.groups) - top} more keyword families"]
         if self.parts:
-            lines.append("by part:")
+            lines += ["", f"By part ({len(self.parts)}):"]
             shown = sorted(self.parts.values(), key=_part_weight, reverse=True)[:top]
             lines += [f"  {p.line()}" for p in sorted(shown, key=lambda p: p.pid)]
             if len(self.parts) > top:
                 lines.append(f"  ... {len(self.parts) - top} more parts")
         if self.audited:
-            lines.append("audits:")
+            lines += ["", "Audits:"]
         for audit in self.audits:
             lines.append(f"  {audit.line()}")
             for finding in audit.new[:5]:
@@ -352,14 +419,26 @@ class ChangeReport(CheckReport):
                 lines.append(f"    ... {len(audit.new) - 5} more")
         for skip in self.skipped[:top]:
             lines.append(f"  not checked -- {skip}")
+        masses = []
         if self.mass_before is not None and self.mass_after is not None:
             delta = self.mass_after - self.mass_before
             rel = f" ({delta / self.mass_before:+.2%})" if self.mass_before else ""
-            lines.append(f"mass of the touched parts: {self.mass_before:.6g} -> "
-                         f"{self.mass_after:.6g}{rel}")
+            masses.append(f"mass of the touched parts: {self.mass_before:.6g} -> "
+                          f"{self.mass_after:.6g}{rel}")
         if self.mass_added is not None:
-            lines.append(f"mass of the added parts: {self.mass_added:.6g}")
+            masses.append(f"mass of the added parts: {self.mass_added:.6g}")
+        if masses:
+            lines += ["", *masses]
+        lines += self._notes(top)
         return "\n".join(lines)
+
+    def _notes(self, top: int = 1 << 30) -> list[str]:
+        if not self.notes:
+            return []
+        out = ["", "Notes:", *(f"  {n}" for n in self.notes[:top])]
+        if len(self.notes) > top:
+            out.append(f"  ... {len(self.notes) - top} more")
+        return out
 
 
 # ******************************************************************************
@@ -454,7 +533,8 @@ class ChangeCheck:
                  if d.kind == "indeterminate" or (d.field and d.kind != "changed") else d
                  for d in (*found.differences, *found.indeterminate)
                  if not _within(d, self.rel) and _detail.entity_kind(d.entity) in kinds]
-        report = ChangeReport(differences=diffs, audited=self.audited, scope=list(self.scope))
+        report = ChangeReport(differences=diffs, audited=self.audited, scope=list(self.scope),
+                              notes=[n for n in found.diagnostics if _note_in(n, kinds)])
         a = _detail.keyword_counts(self.before, kinds)
         b = _detail.keyword_counts(self.after, kinds)
         report.counts = {n: (a[n], b[n]) for n in sorted(set(a) | set(b)) if a[n] != b[n]}
@@ -541,7 +621,7 @@ class ChangeCheck:
                 ds = by_entity[e]
                 d = Detail(e, ds[0].kind)
                 if d.kind == "changed":
-                    d.fields = [(x.field.removeprefix("values."), x.old, x.new)
+                    d.fields = [(_field_name(x.field), x.old, x.new)
                                 for x in ds if x.field is not None]
                 else:
                     payload = ds[0].old if d.kind == "removed" else ds[0].new
@@ -947,6 +1027,12 @@ def _family(entity: str) -> tuple[str, str | None]:
     head, _, tail = entity.rpartition(" ")
     if head and tail.startswith("#"):
         return head, None
+    if head == "parameter":
+        return head, tail
+    if "=" in tail:
+        # a keyed row, "*BOUNDARY_SPC_NODE nid=2" (or "... 5 nid=2"): its keyword's
+        name, _, rest = entity.partition(" ")
+        return name.removesuffix("_TITLE"), rest
     digits = tail[1:] if tail.startswith("-") else tail
     if head and digits.isascii() and digits.isdigit():
         # "*MAT_ELASTIC_TITLE 1" and "*MAT_ELASTIC 1" are one family.
@@ -985,16 +1071,28 @@ def _groups(diffs) -> list[Group]:
             if d.entity not in entities:
                 g.changed += 1
             if d.field:
-                g.fields[d.field.removeprefix("values.")] += 1
+                g.fields[_field_name(d.field)] += 1
             size = _size(d.old, d.new)
             if size > g._largest_size:
                 g._largest_size = size
-                fld = (d.field or "").removeprefix("values.")
-                g.largest = f"{d.entity}.{fld}: {_short(d.old)} -> {_short(d.new)}"
+                fld = _field_name(d.field or "")
+                # the family heads the line already: the id and the field say which
+                who = d.entity.removeprefix(f"{family} ") if family != d.entity else d.entity
+                g.largest = f"{who}.{fld}: {_short(d.old)} -> {_short(d.new)}"
+                if family != "node" and isinstance(d.old, float) and d.old \
+                        and isinstance(d.new, (int, float)) and not isinstance(d.new, bool):
+                    g.largest += f" ({(d.new - d.old) / abs(d.old):+.1%})"
         if d.entity not in entities and len(g.examples) < 3:
             g.examples.append(d.entity)
         entities.add(d.entity)
     return sorted(groups.values(), key=lambda g: g.total, reverse=True)
+
+
+def _note_in(note: str, kinds) -> bool:
+    """Whether a comparison note concerns the kinds compared (an unknown one does)."""
+    text = note.removeprefix("old deck: ").removeprefix("new deck: ")
+    kind = _detail.entity_kind(text.split(": ", 1)[0].split(" ", 1)[0].rstrip(":"))
+    return kind == "other" or kind in kinds
 
 
 def _size(old, new) -> float:

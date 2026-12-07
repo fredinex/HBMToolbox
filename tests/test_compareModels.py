@@ -72,7 +72,7 @@ def test_colliding_element_ids_are_not_conflated(tmp_path, capsys) -> None:
         ""))
     assert cm.main([a, b]) == 1
     out = capsys.readouterr().out
-    assert "solid: 1 removed (was 1, now 0)" in out
+    assert "solid (1 -> 0): 1 removed" in out
     assert "removed: solid 1" in out
     assert "shell:" not in out               # the shell was not disturbed
 
@@ -84,7 +84,7 @@ def test_contact_field_changes_are_now_compared(tmp_path, capsys) -> None:
                                            "         3                   2\n"))
     assert cm.main([a, b, "-v"]) == 1
     out = capsys.readouterr().out
-    assert "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID: 1 changed [sstyp]" in out
+    assert "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID (1): 1 changed [sstyp]" in out
     assert "sstyp: 3 -> 2" in out            # the exact field, from -v
 
 
@@ -176,7 +176,7 @@ def test_materials_group_includes_the_referred_curves(tmp_path, capsys) -> None:
     a = _grouped_file(tmp_path, "a.k", _grouped_deck(curve_y=100.0))
     b = _grouped_file(tmp_path, "b.k", _grouped_deck(curve_y=150.0))   # only the curve
     assert cm.main([a, b, "--only", "materials"]) == 1
-    assert "*DEFINE_CURVE: 1 changed" in capsys.readouterr().out
+    assert "*DEFINE_CURVE (1): 1 changed" in capsys.readouterr().out
     # the curve is not mesh, so --only mesh sees nothing
     assert cm.main([a, b, "--only", "mesh"]) == 0
 
@@ -187,7 +187,7 @@ def test_parts_group_covers_the_associated_cards(tmp_path, capsys) -> None:
     b = _grouped_file(tmp_path, "b.k", _grouped_deck(sect_t=1.5))
     assert cm.main([a, b, "--only", "parts"]) == 1
     out = capsys.readouterr().out
-    assert "*SECTION_SHELL: 1 changed" in out and "*PART:" not in out   # the part card did not
+    assert "*SECTION_SHELL (1): 1 changed" in out and "*PART (" not in out   # the part card did not
     assert cm.main([a, b, "--only", "mesh"]) == 0
 
 
@@ -195,7 +195,7 @@ def test_contacts_group_covers_the_referred_sets(tmp_path, capsys) -> None:
     a = _grouped_file(tmp_path, "a.k", _grouped_deck(set_member=2))
     b = _grouped_file(tmp_path, "b.k", _grouped_deck(set_member=3))   # a set member
     assert cm.main([a, b, "--only", "contacts"]) == 1
-    assert "*SET_NODE_LIST: 1 changed [ids x2]" in capsys.readouterr().out
+    assert "*SET_NODE_LIST (1): 1 changed [ids x2]" in capsys.readouterr().out
     assert cm.main([a, b, "--only", "materials"]) == 0
 
 
@@ -214,7 +214,7 @@ def test_families_list_only_what_changed_with_their_size(tmp_path, capsys):
     b = _write(tmp_path, "b.k", _NODES_B)
     assert cm.main([a, b]) == 1
     out = capsys.readouterr().out
-    assert "node: 2 changed [x, y, z]; largest node 3.y: 0 -> 4 (was 3, now 3)" in out
+    assert "node (3): 2 changed [x, y, z]; largest 3.y: 0 -> 4" in out
     assert "shell" not in out                      # nothing else changed
 
 
@@ -234,7 +234,7 @@ def test_changed_fields_are_tallied(tmp_path, capsys):
     assert cm.main([a, b]) == 1
     out = capsys.readouterr().out
     # node 2 moved in x only, node 3 in y and z only -- one entity each
-    fields_line = next(ln for ln in out.splitlines() if ln.strip().startswith("node:"))
+    fields_line = next(ln for ln in out.splitlines() if ln.strip().startswith("node ("))
     assert "[x, y, z]" in fields_line
     assert "tc" not in fields_line and "rc" not in fields_line   # unchanged, not listed
 
@@ -278,8 +278,8 @@ def test_a_moved_node_is_reported_with_its_part_and_source_lines(tmp_path, capsy
     new = next(ln for ln in out.splitlines() if ln.strip().startswith("new "))
     assert "a.k:" in old and "3.000000" in old
     assert "b.k:" in new and "3.500000" in new
-    # the include file of each side is tallied above the ids
-    assert "in before: a.k (1)" in out and "in after: b.k (1)" in out
+    # one file a side: the header names it, no file tally per family
+    assert "files" not in out.split("difference(s)", 1)[1]
 
 
 def test_a_changed_card_shows_the_differing_card_lines(tmp_path, capsys):
@@ -325,7 +325,7 @@ def test_detail_can_be_switched_off_and_located_lines_skipped(tmp_path, capsys):
     assert cm.main([a, b, "--detail", "0"]) == 1
     out = capsys.readouterr().out
     body = out.split("difference(s)", 1)[1]           # the tmp path may say "detail"
-    assert "detail" not in body and "node: 2 changed" in body
+    assert "detail" not in body and "node (3): 2 changed" in body
     # --no-locate keeps the detail block but drops the file:line lookup
     assert cm.main([a, b, "--no-locate"]) == 1
     out = capsys.readouterr().out
@@ -366,7 +366,7 @@ def test_reordered_id_less_keywords_are_not_reported(tmp_path, capsys) -> None:
     b = _write(tmp_path, "b.k", "*KEYWORD\n" + spc_b + spc_a + term + "*END\n")
     assert cm.main([a, b]) == 0
     out = capsys.readouterr().out
-    assert "equivalent" in out and "keyword counts" not in out
+    assert "equivalent" in out and "Keyword blocks" not in out
 
 
 def test_a_moved_and_edited_block_is_matched_with_its_counterpart(tmp_path, capsys):
@@ -379,7 +379,7 @@ def test_a_moved_and_edited_block_is_matched_with_its_counterpart(tmp_path, caps
     out = capsys.readouterr().out
     # one row changed, matched with its own counterpart by node id (the table's
     # rows carry their id; where the block sits is layout)
-    assert "*BOUNDARY_SPC_NODE nid=2: 1 changed [dofz]" in out
+    assert "*BOUNDARY_SPC_NODE (2): 1 changed [dofz]" in out and "nid=2" in out
     assert "nid=1" not in out
 
 
@@ -395,7 +395,7 @@ def test_definitions_grouped_under_one_keyword_compare_equal(tmp_path, capsys) -
     b = _write(tmp_path, "b.k", split)
     assert cm.main([a, b]) == 0
     out = capsys.readouterr().out
-    assert "keyword counts" not in out and "equivalent" in out
+    assert "Keyword blocks" not in out and "equivalent" in out
     # a real change inside one definition is still reported, whatever the layout
     thicker = _write(tmp_path, "c.k", split.replace("       2.5", "       2.8"))
     assert cm.main([a, thicker]) == 1
