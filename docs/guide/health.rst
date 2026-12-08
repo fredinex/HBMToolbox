@@ -343,6 +343,11 @@ Both are in the run's message files -- ``d3hsp``, ``messag`` from an SMP run,
      negative volumes (1):
        solid element 474 at cycle 5857, t=0.19296
 
+Each numbered message also keeps the nodes, elements and parts its texts name,
+every time it was written (``Message.mentions``: ``("node", 4711)``,
+``("element:shell", 77)``, ``("part", 12)``; :func:`~HBMToolbox.Results.messages.mentions`
+reads one text), so a program can show where a warning points in the model.
+
 With ``messages`` the health report flags ``error_termination``, a missing
 termination line (``no_termination``: the run was killed or is still running),
 each ``negative_volume``, ``out_of_range`` forces or velocities (with their

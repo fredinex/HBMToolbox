@@ -211,3 +211,55 @@ def test_a_mere_mention_of_out_of_range_is_not_a_finding(tmp_path):
     msgs = read_messages(tmp_path)
     assert msgs.out_of_range == ()
     assert msgs.ok
+
+
+MENTIONING = """\
+ *** Warning 40509 (SOL+509)
+     shell element # 77 has a large aspect ratio
+
+ *** Warning 40509 (SOL+509)
+     shell element # 78 has a large aspect ratio
+
+ *** Warning 40509 (SOL+509)
+     shell element # 79 has a large aspect ratio
+
+ *** Warning 40509 (SOL+509)
+     shell element # 80 has a large aspect ratio
+
+ *** Warning 21245 (SOL+1245)
+     node 4711 of part ID 12 is not attached; element 5 too.
+     number of nodes 364 is a count.
+
+ *** Warning 10383 (KEY+383)
+     node set for imposed boundary # 99 is not found.
+
+ N o r m a l    t e r m i n a t i o n                          12/08/26 10:00:01
+"""
+
+
+def test_a_message_names_its_nodes_elements_and_parts_every_time_it_was_written(tmp_path):
+    """Every occurrence's ids are kept -- the examples keep only three texts --
+    with the element's family where the text says it; a node set and a count
+    are no node."""
+    write(tmp_path, "messag", MENTIONING)
+    warnings = {m.number: m for m in read_messages(tmp_path / "messag").warnings}
+    aspect = warnings[40509]
+    assert len(aspect.texts) == 3 and aspect.count == 4
+    assert aspect.mentions == tuple(("element:shell", e) for e in (77, 78, 79, 80))
+    assert warnings[21245].mentions == (("node", 4711), ("part", 12), ("element", 5))
+    assert warnings[10383].mentions == ()
+
+
+@pytest.mark.parametrize("text, found", [
+    ("solid element 9 inverted", [("element:solid", 9)]),
+    ("brick element number 3", [("element:solid", 3)]),
+    ("discrete element id = 41", [("element:beam", 41)]),
+    ("thick shell element 6", [("element:tshell", 6)]),
+    ("nodes 1 and 2", [("node", 1)]),
+    ("Part 7 has no mass", [("part", 7)]),
+    ("number of nodes 364", []),
+])
+def test_mentions_reads_the_ways_a_text_names_an_entity(text, found):
+    from HBMToolbox.Results.messages import mentions
+
+    assert mentions(text) == found

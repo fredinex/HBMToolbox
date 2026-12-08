@@ -14,7 +14,9 @@ across releases and reports what it found as :class:`RunMessages`:
   ``E r r o r   t e r m i n a t i o n``, with its time stamp -- and its
   absence, which means the run was killed or is still running;
 * the numbered **messages**, ``*** Error 10144 (KEY+144)`` or
-  ``*** Warning ...``, with the indented text under them, grouped by number;
+  ``*** Warning ...``, with the indented text under them, grouped by number --
+  and the nodes, elements and parts their texts name (``node 1234``,
+  ``shell element # 77``, ``part ID 12``), every time they were written;
 * **negative volumes**: ``negative volume in solid element # 474 cycle 5857
   time 1.9296E-01``;
 * the nodes of **out-of-range forces** or **velocities** (``*** termination
@@ -58,6 +60,8 @@ EXAMPLES = 3
 MAX_TEXT_LINES = 12
 #: How many unrecognised lines are kept (the count is kept in full).
 MAX_UNRECOGNISED = 20
+#: How many nodes, elements and parts one message number keeps (the first met).
+MAX_MENTIONS = 10000
 
 _TERMINATION = re.compile(r"^\s*(N o r m a l|E r r o r)\s+t e r m i n a t i o n\b\s*(.*)$")
 _HEADER = re.compile(r"^\s*\*\*\*\s*(Error|Warning)\s+(\d+)\s*(?:\((\w+\+\d+)\))?\s*(.*)$",
@@ -79,9 +83,35 @@ _CYCLE = re.compile(r"\bcycle\s*=?\s*(\d+)", re.IGNORECASE)
 _TIME = re.compile(r"\btime\s*=?\s*([-+]?\d[-+.\dEe]*)", re.IGNORECASE)
 _NODE = re.compile(r"\bnode\s*(?:#|id|number)?\s*=?\s*(\d+)", re.IGNORECASE)
 _INT = re.compile(r"[-+]?\d+")
+_MENTION = re.compile(
+    r"\b(node|part|(?:(shell|solid|brick|beam|tshell|thick\s+shell|discrete)\s+)?element)s?"
+    r"\s*(?:#|id|no\.?|number|label)?\s*[:=]?\s*#?\s*(\d+)\b", re.IGNORECASE)
+#: The element family a mention's word names (``element`` alone: ``""``, any).
+_MENTION_FAMILY = {"shell": "shell", "solid": "solid", "brick": "solid", "beam": "beam",
+                   "discrete": "beam", "tshell": "tshell", "thick shell": "tshell"}
 _NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[EeDd][-+]?\d+)?")
 #: How many lines without an id an out-of-range list may start with (a header).
 _OOR_HEADER_LINES = 3
+
+
+def mentions(text: str) -> list[tuple[str, int]]:
+    """The nodes, elements and parts *text* names, as ``(kind, id)`` in the
+    order written: ``kind`` is ``"node"``, ``"part"`` or ``"element"`` --
+    ``"element:shell"`` (``solid``, ``beam``, ``tshell``) where the text says
+    which. ``number of nodes 12`` is a count, not a node, and is skipped.
+    """
+    out = []
+    for m in _MENTION.finditer(text):
+        if text[max(0, m.start() - 10):m.start()].lower().rstrip().endswith("number of"):
+            continue
+        word = m[1].lower()
+        if word.startswith(("node", "part")):
+            kind = word[:4]
+        else:
+            family = _MENTION_FAMILY.get(" ".join((m[2] or "").lower().split()), "")
+            kind = f"element:{family}" if family else "element"
+        out.append((kind, int(m[3])))
+    return out
 
 
 def _float(text: str | None) -> float | None:
@@ -113,6 +143,10 @@ class Message:
         is the indented lines under the header, joined by spaces.
     where : str
         ``file:line`` of its first occurrence.
+    mentions : tuple of (str, int)
+        The nodes, elements and parts its texts named, every time it was
+        written (not only the examples), once each and in the order first met,
+        up to :data:`MAX_MENTIONS` -- see :func:`mentions` for the kinds.
     """
 
     severity: str
@@ -121,6 +155,7 @@ class Message:
     count: int
     texts: tuple[str, ...]
     where: str
+    mentions: tuple[tuple[str, int], ...] = ()
 
     @property
     def text(self) -> str:
@@ -342,6 +377,7 @@ class _State:
     elapsed: float | None = None
     codes: dict[tuple[str, int], str] = field(default_factory=dict)
     texts: dict[tuple[str, int], list[str]] = field(default_factory=dict)
+    named: dict[tuple[str, int], dict] = field(default_factory=dict)
     first: dict[tuple[str, int], str] = field(default_factory=dict)
     unrecognised: list[str] = field(default_factory=list)
     n_unrecognised: int = 0
@@ -409,6 +445,12 @@ def _scan(path: Path, state: _State, tally: _Tally) -> None:
             known = state.texts.setdefault(open_key, [])
             if text and text not in known and len(known) < EXAMPLES:
                 known.append(text)
+            if text:
+                named = state.named.setdefault(open_key, {})
+                for found in mentions(text):
+                    if len(named) >= MAX_MENTIONS:
+                        break
+                    named.setdefault(found, None)
         open_key, body = None, []
 
     with open(path, encoding="latin-1", errors="replace") as fh:
@@ -573,7 +615,8 @@ def read_messages(source: RunFiles | str | Path | Iterable[str | Path]) -> RunMe
     messages = tuple(
         Message(severity=sev, number=num, code=state.codes.get((sev, num), ""),
                 count=counts[(sev, num)], texts=tuple(state.texts.get((sev, num), ())),
-                where=state.first[(sev, num)])
+                where=state.first[(sev, num)],
+                mentions=tuple(state.named.get((sev, num), ())))
         for sev, num in sorted(counts, key=lambda k: (order.get(k[0], 2), k[1])))
     return RunMessages(
         files=paths,
