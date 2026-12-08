@@ -33,7 +33,12 @@ sed -i -E "s/^version = \".*\"/version = \"$version\"/" "$here/Cargo.toml"
 PYO3_PYTHON="$py" PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 \
     cargo build --release --manifest-path "$here/Cargo.toml"
 
-cp "$here/target/release/lib_dynaparser_rs.so" "$dest"
+# Copy beside it, then rename over it: a new inode, so a process that has the
+# old library mapped keeps reading the old one (cp would write into the mapped
+# file and crash it at its next call into the extension).
+tmp="$dest.tmp.$$"
+cp "$here/target/release/lib_dynaparser_rs.so" "$tmp"
+mv -f "$tmp" "$dest"
 echo "installed $(basename "$dest") into HBMToolbox/DynaParser/"
 
 # Smoke test: import the freshly built module and check it exposes the backend
