@@ -161,3 +161,53 @@ def test_a_message_without_a_blank_line_after_it_does_not_swallow_what_follows(t
     assert msgs.warnings[0].texts == ("contact 3 is slow",)
     assert msgs.nan == 1
     assert msgs.last_cycle == (2000, pytest.approx(2.0))   # the furthest, not the last read
+
+
+OUT_OF_RANGE = """\
+ *** termination due to out-of-range forces
+
+ number of nodes has out-of-range forces     5
+      101      102      103
+      104
+      105    1.0E+21   -3.0E+20    0.0
+
+ E r r o r   t e r m i n a t i o n                             12/08/26 11:00:00
+"""
+
+
+def test_out_of_range_forces_name_their_nodes(tmp_path):
+    write(tmp_path, "messag", OUT_OF_RANGE)
+    msgs = read_messages(tmp_path)
+    (oor,) = msgs.out_of_range
+    assert oor.kind == "forces"
+    assert oor.nodes == (101, 102, 103, 104, 105)
+    assert oor.stated == 5
+    assert oor.where == "messag:1"
+    assert msgs.termination == "error"          # the list does not swallow it
+    assert msgs.n_unrecognised == 0
+    assert not msgs.ok
+    assert "out-of-range forces: 5 node(s): 101, 102, 103, 104, 105" in msgs.summary()
+
+
+def test_out_of_range_nodes_of_every_process_together(tmp_path):
+    write(tmp_path, "mes0000", " out-of-range velocities\n   node   7\n   node   8\n\n")
+    write(tmp_path, "mes0001", " out-of-range velocities\n   node   9\n\n")
+    (oor,) = read_messages(tmp_path).out_of_range
+    assert (oor.kind, oor.nodes) == ("velocities", (7, 8, 9))
+
+
+def test_a_stated_count_the_ids_do_not_reach_is_reported(tmp_path):
+    write(tmp_path, "messag", " *** termination due to out-of-range forces\n"
+                              " number of nodes has out-of-range forces   3\n"
+                              "   12   13\n\n")
+    msgs = read_messages(tmp_path)
+    assert msgs.out_of_range[0].nodes == (12, 13)
+    assert msgs.unrecognised == ("messag:1: out-of-range forces: 3 nodes stated, 2 ids read",)
+
+
+def test_a_mere_mention_of_out_of_range_is_not_a_finding(tmp_path):
+    write(tmp_path, "d3hsp", "   check for out-of-range forces ......... 1\n"
+                             "   some other echo line\n" + NORMAL_END)
+    msgs = read_messages(tmp_path)
+    assert msgs.out_of_range == ()
+    assert msgs.ok

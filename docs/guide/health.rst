@@ -345,7 +345,8 @@ Both are in the run's message files -- ``d3hsp``, ``messag`` from an SMP run,
 
 With ``messages`` the health report flags ``error_termination``, a missing
 termination line (``no_termination``: the run was killed or is still running),
-each ``negative_volume`` and a solver ``nan``. Without it the summary names the
+each ``negative_volume``, ``out_of_range`` forces or velocities (with their
+nodes) and a solver ``nan``. Without it the summary names the
 two failures as not covered, on every report, the clean ones included; that is
 a limitation of what was passed, not a missing channel, so it is *not* folded
 into ``complete`` -- which would then never be True. Messages passed for a run
@@ -353,7 +354,8 @@ that has no message file are a skip.
 
 The reader takes only the lines whose form is the same across releases: the
 termination line, the numbered ``*** Error`` / ``*** Warning`` blocks (grouped
-by number, with their text), negative volumes, ``NaN detected``, the closing
+by number, with their text), negative volumes, the node lists of out-of-range
+forces and velocities, ``NaN detected``, the closing
 ``Problem time`` / ``Problem cycle`` and the last progress line. A line that
 announces an error or a negative volume but does not parse is listed under
 ``unrecognised`` rather than guessed at. ``d3hsp`` repeats what ``messag``

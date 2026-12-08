@@ -53,7 +53,8 @@ class RunFiles:
     family in read order; ``binout`` the binout family. ``deck`` is the input
     deck when it could be decided, ``deck_candidates`` every keyword file of
     the directory (so a window can ask when ``deck`` is ``None``).
-    ``mes`` are an MPP run's message files, one per process
+    ``d3plot`` is ``cpr_d3plot`` where the run has no ``d3plot`` but a
+    compressed copy of one. ``mes`` are an MPP run's message files, one per process
     (:func:`HBMToolbox.Results.messages.read_messages` reads them with
     ``d3hsp`` and ``messag``).
     """
@@ -95,11 +96,15 @@ def _files(n: int) -> str:
 
 
 def _d3plot_family(files: list[Path]) -> tuple[Path, ...]:
-    base = [f for f in files if f.name == "d3plot"]
-    if not base:
-        return ()
-    members = [f for f in files if (m := _D3PLOT.fullmatch(f.name)) and m[1]]
-    return (base[0], *sorted(members, key=_natural_key))
+    """``d3plot`` and its continuations; where there is none, ``cpr_d3plot``
+    and its own (the family the compressor writes)."""
+    for prefix in ("", "cpr_"):
+        base = [f for f in files if f.name == prefix + "d3plot"]
+        if base:
+            members = [f for f in files if f.name.startswith(prefix)
+                       and (m := _D3PLOT.fullmatch(f.name[len(prefix):])) and m[1]]
+            return (base[0], *sorted(members, key=_natural_key))
+    return ()
 
 
 def _binout_family(files: list[Path]) -> tuple[Path, ...]:

@@ -782,3 +782,12 @@ def test_messages_without_files_still_name_what_is_not_covered(tmp_path):
 
     binout = write_binout(tmp_path / "binout0000", glstat=healthy_glstat())
     assert "not covered by a binout" in SolverHealth(binout, messages=RunMessages()).run().summary()
+
+
+def test_out_of_range_forces_are_a_finding(tmp_path):
+    msgs = _messages(tmp_path, " *** termination due to out-of-range forces\n   11   12\n\n"
+                               " E r r o r   t e r m i n a t i o n   12/08/26 10:00:02\n")
+    binout = write_binout(tmp_path / "binout0000", glstat=healthy_glstat())
+    report = SolverHealth(binout, messages=msgs).run()
+    (issue,) = report.by_kind("out_of_range")
+    assert issue.value == 2.0

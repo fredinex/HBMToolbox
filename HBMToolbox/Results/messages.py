@@ -17,6 +17,11 @@ across releases and reports what it found as :class:`RunMessages`:
   ``*** Warning ...``, with the indented text under them, grouped by number;
 * **negative volumes**: ``negative volume in solid element # 474 cycle 5857
   time 1.9296E-01``;
+* the nodes of **out-of-range forces** or **velocities** (``*** termination
+  due to out-of-range forces``, ``number of nodes has out-of-range forces
+  364``, then the node ids) -- the layout of that list is read tolerantly (ids
+  alone, several to a line, or an id first and values after it), and a stated
+  number that differs from the ids read is reported as unrecognised;
 * ``NaN detected``;
 * where the run got to: ``Problem time`` / ``Problem cycle`` of the closing
   statistics, else the last progress line (``37004 t 3.0001E+01 dt ...``), and
@@ -68,6 +73,15 @@ _PROGRESS = re.compile(r"^\s*(\d+)\s+t\s+([-+.\dEe]+)\s+dt\s+([-+.\dEe]+)")
 _ELAPSED = re.compile(r"^\s*Elapsed time\s+(\d+)\s+second")
 _STAMP = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}:\d{2}:\d{2}")
 _MES = re.compile(r"mes\d{4,}")
+_OUT_OF_RANGE = re.compile(r"out[- ]of[- ]range[- ](forces?|velocit(?:y|ies))", re.IGNORECASE)
+_OOR_COUNT = re.compile(r"number of nodes.*out[- ]of[- ]range[- ]\w+\s+(\d+)", re.IGNORECASE)
+_CYCLE = re.compile(r"\bcycle\s*=?\s*(\d+)", re.IGNORECASE)
+_TIME = re.compile(r"\btime\s*=?\s*([-+]?\d[-+.\dEe]*)", re.IGNORECASE)
+_NODE = re.compile(r"\bnode\s*(?:#|id|number)?\s*=?\s*(\d+)", re.IGNORECASE)
+_INT = re.compile(r"[-+]?\d+")
+_NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[EeDd][-+]?\d+)?")
+#: How many lines without an id an out-of-range list may start with (a header).
+_OOR_HEADER_LINES = 3
 
 
 def _float(text: str | None) -> float | None:
@@ -144,6 +158,31 @@ class NegativeVolume:
 
 
 @dataclass(frozen=True)
+class OutOfRange:
+    """Nodes the solver reported out-of-range forces or velocities at.
+
+    ``kind`` is ``"forces"`` or ``"velocities"``; ``stated`` the number the
+    file gave (``None`` where it gave none); ``cycle`` and ``time`` where the
+    announcing line had them.
+    """
+
+    kind: str
+    nodes: tuple[int, ...]
+    stated: int | None
+    cycle: int | None
+    time: float | None
+    where: str
+
+    def line(self, limit: int = 8) -> str:
+        ids = ", ".join(map(str, self.nodes[:limit]))
+        if len(self.nodes) > limit:
+            ids += ", ..."
+        when = f" at cycle {self.cycle}" if self.cycle is not None else ""
+        when += f", t={self.time:g}" if self.time is not None else ""
+        return f"{len(self.nodes)} node(s){when}: {ids or '(no ids read)'}"
+
+
+@dataclass(frozen=True)
 class RunMessages:
     """What a run's message files say; see the module docstring.
 
@@ -170,6 +209,9 @@ class RunMessages:
         Errors first, then warnings, each by number.
     negative_volumes : tuple of NegativeVolume
         One per element and cycle, in the order met.
+    out_of_range : tuple of OutOfRange
+        Out-of-range forces, then velocities, where any were reported (the
+        node ids of every file together).
     nan : int
         How many ``NaN detected`` lines there were.
     unrecognised : tuple of str
@@ -189,6 +231,7 @@ class RunMessages:
     elapsed: float | None = None
     messages: tuple[Message, ...] = ()
     negative_volumes: tuple[NegativeVolume, ...] = ()
+    out_of_range: tuple[OutOfRange, ...] = ()
     nan: int = 0
     unrecognised: tuple[str, ...] = ()
     n_unrecognised: int = 0
@@ -210,12 +253,13 @@ class RunMessages:
 
     @property
     def ok(self) -> bool:
-        """Normal termination, no error message, no negative volume, no NaN.
+        """Normal termination, no error message, no negative volume, no
+        out-of-range force or velocity, no NaN.
 
         False too when no file was read: nothing here then says the run is sound.
         """
         return (bool(self.files) and self.termination == "normal" and not self.errors
-                and not self.negative_volumes and not self.nan)
+                and not self.negative_volumes and not self.out_of_range and not self.nan)
 
     def ending(self) -> str:
         """How the run ended, in words."""
@@ -255,6 +299,8 @@ class RunMessages:
             lines += [f"    {v.line()}" for v in nv[:limit]]
             if len(nv) > limit:
                 lines.append(f"    ... {len(nv) - limit} more")
+        for oor in self.out_of_range:
+            lines.append(f"  out-of-range {oor.kind}: {oor.line(limit)}")
         if self.nan:
             lines.append(f"  NaN detected ({self.nan} lines)")
         if warnings:
@@ -281,6 +327,7 @@ class _Tally:
 
     counts: dict[tuple[str, int], int] = field(default_factory=dict)
     negative: dict[tuple[int, int | None], NegativeVolume] = field(default_factory=dict)
+    out_of_range: list[OutOfRange] = field(default_factory=list)
     nan: int = 0
 
 
@@ -314,6 +361,46 @@ def _scan(path: Path, state: _State, tally: _Tally) -> None:
     name = path.name
     open_key: tuple[str, int] | None = None   # the message whose text is being read
     body: list[str] = []
+    oor: dict | None = None                     # the out-of-range list being read
+
+    def close_list() -> None:
+        nonlocal oor
+        # A mention with no ids, no stated number and no termination is not a
+        # report (the input echo names the option, a warning explains it).
+        if oor is not None and (oor["nodes"] or oor["stated"] is not None or oor["ends"]):
+            nodes = tuple(dict.fromkeys(oor["nodes"]))
+            if oor["stated"] is not None and oor["stated"] != len(nodes):
+                state.odd(oor["where"], f"out-of-range {oor['kind']}: {oor['stated']} "
+                                        f"nodes stated, {len(nodes)} ids read")
+            tally.out_of_range.append(OutOfRange(
+                kind=oor["kind"], nodes=nodes, stated=oor["stated"],
+                cycle=oor["cycle"], time=oor["time"], where=oor["where"]))
+        oor = None
+
+    def list_line(line: str, stripped: str) -> bool:
+        """Read *line* into the open out-of-range list; whether it belonged to it."""
+        if m := _OOR_COUNT.search(line):
+            oor["stated"] = int(m[1])
+            return True
+        if not stripped:
+            return not oor["nodes"]               # a blank line ends a list that has ids
+        if ("***" in line or _TERMINATION.match(line) or _PROGRESS.match(line)
+                or "negative volume" in line.lower()):
+            return False                          # what follows the list, never a header
+        tokens = stripped.split()
+        if m := _NODE.search(line):
+            oor["nodes"].append(int(m[1]))
+            return True
+        if all(_INT.fullmatch(t) for t in tokens):
+            oor["nodes"] += [int(t) for t in tokens]
+            return True
+        if _INT.fullmatch(tokens[0]) and all(_NUMBER.fullmatch(t) for t in tokens[1:]):
+            oor["nodes"].append(int(tokens[0]))   # an id, then its values
+            return True
+        if not oor["nodes"] and oor["skipped"] < _OOR_HEADER_LINES:
+            oor["skipped"] += 1                   # a column header before the ids
+            return True
+        return False
 
     def close() -> None:
         nonlocal open_key, body
@@ -327,6 +414,10 @@ def _scan(path: Path, state: _State, tally: _Tally) -> None:
     with open(path, encoding="latin-1", errors="replace") as fh:
         for number, line in enumerate(fh, 1):
             stripped = line.strip()
+            if oor is not None:
+                if list_line(line, stripped):
+                    continue
+                close_list()
             if open_key is not None:
                 # The text of a message: the lines up to a blank line (once there
                 # is text), the next header, a termination or progress line, or
@@ -368,6 +459,18 @@ def _scan(path: Path, state: _State, tally: _Tally) -> None:
                     state.terminated_at = stamp[0] if stamp else m[2].strip()
                 continue
             lowered = line.lower()
+            if "range" in lowered and (m := _OUT_OF_RANGE.search(line)):
+                if oor is not None:
+                    close_list()
+                kind = "forces" if m[1].lower().startswith("force") else "velocities"
+                cycle, time = _CYCLE.search(line), _TIME.search(line)
+                oor = {"kind": kind, "nodes": [], "stated": None, "skipped": 0,
+                       "cycle": int(cycle[1]) if cycle else None,
+                       "time": _float(time[1]) if time else None, "where": where,
+                       "ends": "termination" in lowered}
+                if c := _OOR_COUNT.search(line):
+                    oor["stated"] = int(c[1])
+                continue
             if "negative volume" in lowered:
                 if m := _NEGATIVE.search(line):
                     cycle = int(m[3]) if m[3] else None
@@ -398,6 +501,7 @@ def _scan(path: Path, state: _State, tally: _Tally) -> None:
             if stripped.startswith("Elapsed time") and (m := _ELAPSED.match(line)):
                 state.elapsed = float(m[1])
     close()
+    close_list()
 
 
 def _paths(source) -> tuple[Path, ...]:
@@ -451,6 +555,20 @@ def read_messages(source: RunFiles | str | Path | Iterable[str | Path]) -> RunMe
             counts[key] = max(counts.get(key, 0), n)
         for key, volume in tally.negative.items():
             negative.setdefault(key, volume)
+    # Out-of-range nodes: every list of a kind together, its first sighting's
+    # place, the largest stated number.
+    lists: dict[str, list[OutOfRange]] = {}
+    for tally in tallies.values():
+        for found in tally.out_of_range:
+            lists.setdefault(found.kind, []).append(found)
+    out_of_range = []
+    for kind in ("forces", "velocities"):
+        if found := lists.get(kind):
+            stated = [f.stated for f in found if f.stated is not None]
+            out_of_range.append(OutOfRange(
+                kind=kind, nodes=tuple(dict.fromkeys(n for f in found for n in f.nodes)),
+                stated=max(stated) if stated else None, cycle=found[0].cycle,
+                time=found[0].time, where=found[0].where))
     order = {"error": 0, "warning": 1}
     messages = tuple(
         Message(severity=sev, number=num, code=state.codes.get((sev, num), ""),
@@ -468,6 +586,7 @@ def read_messages(source: RunFiles | str | Path | Iterable[str | Path]) -> RunMe
         elapsed=state.elapsed,
         messages=messages,
         negative_volumes=tuple(negative.values()),
+        out_of_range=tuple(out_of_range),
         nan=max((t.nan for t in tallies.values()), default=0),
         unrecognised=tuple(state.unrecognised),
         n_unrecognised=state.n_unrecognised,

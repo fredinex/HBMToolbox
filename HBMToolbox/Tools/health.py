@@ -78,12 +78,12 @@ Two failures are outside what a binout can answer at all: **negative volumes** a
 every channel looks reasonable up to the moment it stopped. Pass the run's
 messages (:func:`HBMToolbox.Results.messages.read_messages`) as
 ``SolverHealth(binout, messages=...)`` and the report flags an error
-termination, a missing termination line, every negative volume and a NaN as
-issues. Without them :meth:`HealthReport.summary` names both failures as not
-covered -- :attr:`~.report.CheckReport.complete` is about channels this check
-was pointed at, and would stop meaning anything if a limitation of the input
-were folded into it. Messages that were asked for but the run has no file of
-are a skip.
+termination, a missing termination line, every negative volume, out-of-range
+forces or velocities and a NaN as issues. Without them
+:meth:`HealthReport.summary` names both failures as not covered --
+:attr:`~.report.CheckReport.complete` is about channels this check was pointed
+at, and would stop meaning anything if a limitation of the input were folded
+into it. Messages that were asked for but the run has no file of are a skip.
 """
 
 from __future__ import annotations
@@ -135,6 +135,7 @@ _KIND_DESC = {
     "error_termination": "the run ended in an error termination",
     "no_termination": "no termination line (the run was killed, or is still running)",
     "negative_volume": "an element's volume went negative",
+    "out_of_range": "out-of-range forces or velocities at nodes",
     "nan": "NaN detected by the solver",
 }
 
@@ -676,6 +677,10 @@ class SolverHealth:
             report.issues.append(HealthIssue(
                 "negative_volume", 1.0, 0.0, time=volume.time,
                 detail=f"negative volume in {volume.line()} ({volume.where})"))
+        for oor in messages.out_of_range:
+            report.issues.append(HealthIssue(
+                "out_of_range", float(len(oor.nodes)), 0.0, time=oor.time,
+                detail=f"out-of-range {oor.kind} at {oor.line()} ({oor.where})"))
         if messages.nan:
             report.issues.append(HealthIssue(
                 "nan", float(messages.nan), 0.0, time=end,

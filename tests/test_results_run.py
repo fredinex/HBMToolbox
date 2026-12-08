@@ -25,3 +25,15 @@ def test_the_with_methods_keep_a_subclass(tmp_path) -> None:
                     run.with_id_offset(10), run.with_model(None)):
         assert type(changed) is ShownRun and changed.shown is False
     assert run.with_units("t-mm-s").units.name == "t-mm-s"
+
+
+def test_a_compressed_d3plot_family_is_found_where_there_is_no_d3plot(tmp_path):
+    from HBMToolbox.Results.run import discover
+
+    for name in ("cpr_d3plot", "cpr_d3plot01", "cpr_d3plot02", "mes0000", "mes0001"):
+        (tmp_path / name).write_bytes(b"")
+    files = discover(tmp_path)
+    assert [p.name for p in files.d3plot_members] == ["cpr_d3plot", "cpr_d3plot01", "cpr_d3plot02"]
+    assert [p.name for p in files.mes] == ["mes0000", "mes0001"]
+    (tmp_path / "d3plot").write_bytes(b"")
+    assert discover(tmp_path).d3plot.name == "d3plot"     # the uncompressed one first
