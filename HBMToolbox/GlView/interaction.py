@@ -207,8 +207,13 @@ class Gestures:
             if self.on_click is not None:
                 self.on_click(button, x, y)
 
-    def wheel(self, notches: float, *, modifier: bool) -> bool:
+    def wheel(self, notches: float, *, modifier: bool, at=None) -> bool:
         """The wheel turned by *notches* (positive away from the reader).
+
+        *at* is where the pointer is, ``(x, y)``, when the canvas knows. The
+        zoom itself is about the camera's pivot (:meth:`Camera.zoom`); a
+        caller that zooms about what is under the pointer reads *at* to choose
+        that pivot first.
 
         Answers whether it was used. A bare wheel turn is nobody's here --
         zooming without being asked is how a reader loses the view they had

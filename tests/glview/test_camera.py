@@ -235,6 +235,44 @@ def test_a_spin_turns_about_the_chosen_pivot_too():
     assert _screen(camera, NODE) == pytest.approx(at, abs=1e-9)
 
 
+def test_a_spin_about_a_pivot_measures_the_hand_round_the_pivot():
+    # A quarter turn swept round the node's place on the screen is a quarter
+    # turn of the model about it -- the same sweep round the middle of the
+    # view would read as some other angle.
+    camera = fitted()
+    camera.set_pivot(NODE)
+    px, py = _screen(camera, NODE)
+    up_before = camera.view_up.copy()
+    camera.spin(px + 100, py, px, py - 100, 800, 600)
+    assert float(up_before @ camera.view_up) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_zoom_keeps_the_pivot_where_it_is_on_the_screen():
+    camera = fitted()
+    camera.set_pivot(NODE)
+    at = _screen(camera, NODE)
+    scale = camera.parallel_scale
+    camera.zoom(3)
+    assert camera.parallel_scale < scale
+    assert _screen(camera, NODE) == pytest.approx(at, abs=1e-6)
+    camera.zoom(-5)
+    assert _screen(camera, NODE) == pytest.approx(at, abs=1e-6)
+    plain = fitted()                         # no pivot: about the middle
+    middle = _screen(plain, plain.focal_point)
+    plain.zoom(3)
+    assert _screen(plain, plain.focal_point) == pytest.approx(middle, abs=1e-9)
+    assert np.linalg.norm(_screen(plain, NODE) - at) > 5.0      # the control
+
+
+def test_on_axis_is_the_middle_of_the_view_at_the_depth_of_a_point():
+    camera = fitted()
+    camera.set_pivot(NODE)
+    camera.orbit(200, 0)                     # far round: the focal point leaves the model
+    point = camera.on_axis(NODE)
+    assert _screen(camera, point) == pytest.approx([400.0, 300.0], abs=1e-6)
+    assert float((point - NODE) @ camera.forward) == pytest.approx(0.0, abs=1e-9)
+
+
 def test_a_pan_slides_the_view_over_a_model_the_pivot_stays_pinned_to():
     # A chosen pivot is a point in the world -- a node -- so panning the view
     # does not take it with it. The default pivot is the focal point and

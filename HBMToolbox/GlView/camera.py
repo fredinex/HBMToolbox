@@ -156,6 +156,23 @@ class Camera:
         """Turn about the focal point again."""
         self._pivot = None
 
+    def on_axis(self, point) -> np.ndarray:
+        """The middle of the view at the depth of *point*: where the line of
+        sight through the focal point crosses the plane through *point*
+        parallel to the screen.
+
+        The focal point is in the middle of the view, but its depth is where
+        framing put it and every turn about a node away from the middle
+        carries it further in front of or behind the model -- a quarter turn
+        about a node half a model away leaves it half a model deep. Turning
+        about it then swings the model round a point it is nowhere near. A
+        pivot here, at the depth of the model, is the middle of the view the
+        way a reader means it.
+        """
+        point = np.asarray(point, float).reshape(3)
+        forward = self.forward
+        return self.focal_point + forward * float((point - self.focal_point) @ forward)
+
     def _turn(self, matrix: np.ndarray) -> None:
         """Carry the whole camera round the pivot by *matrix*.
 
@@ -290,8 +307,16 @@ class Camera:
         way mouse events arrive and the way :meth:`project` answers. The flip
         to the angle's own sense happens here, so that sweeping the hand
         anticlockwise turns the model anticlockwise.
+
+        With a pivot chosen the angles are measured about where the pivot is
+        on the screen, not about the middle: the model turns about that node,
+        and the hand going round it is what turns it.
         """
         centre_x, centre_y = width * 0.5, height * 0.5
+        if self._pivot is not None:
+            px, py, _ = self.project(self._pivot, width, height)
+            if np.isfinite(px[0]) and np.isfinite(py[0]):
+                centre_x, centre_y = float(px[0]), float(py[0])
         before = np.arctan2(centre_y - from_y, from_x - centre_x)
         after = np.arctan2(centre_y - to_y, to_x - centre_x)
         degrees = np.degrees(after - before)
@@ -321,11 +346,26 @@ class Camera:
     def zoom(self, notches: float) -> None:
         """The wheel. A parallel camera has no position to dolly, so it is the
         scale that is divided -- ``vtkInteractorStyleTrackballCamera::Dolly``'s
-        own branch for exactly this case."""
+        own branch for exactly this case.
+
+        About the pivot, like the turns: with one chosen, the view slides so
+        that the pivot stays where it is on the screen and the model grows or
+        shrinks round it; with none, round the middle of the view."""
         if not notches:
             return
-        self.parallel_scale = max(self.parallel_scale / (ZOOM_PER_NOTCH ** notches),
-                                  1e-9)
+        old = self.parallel_scale
+        self.parallel_scale = max(old / (ZOOM_PER_NOTCH ** notches), 1e-9)
+        if self._pivot is None:
+            return
+        # The pivot's offset from the line of sight, in the plane of the
+        # screen; on the screen it is that over the scale, so keeping it there
+        # takes the offset scaled with the scale -- the rest is a pan.
+        forward = self.forward
+        offset = self._pivot - self.focal_point
+        offset = offset - forward * float(offset @ forward)
+        shift = offset * (1.0 - self.parallel_scale / old)
+        self.position = self.position + shift
+        self.focal_point = self.focal_point + shift
 
     # -- matrices --------------------------------------------------------- #
 
