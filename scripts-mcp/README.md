@@ -40,6 +40,7 @@ with femur in the title; scale the thickness of R_FEMUR_NULL1 by 1.2; check it"*
 | Tool | Does |
 | --- | --- |
 | `open_deck(path, units=None)` | a new working copy of the deck, and its summary |
+| `new_deck(title, units)` | an empty deck to build a model in, as the working copy |
 | `inspect_deck(top=20)` | the current version's summary |
 | `find_parts(pattern, limit=50)` | parts by title (regex) |
 | `find_recipe(query)` / `run_recipe(name, params)` | the recipes below |
@@ -105,6 +106,9 @@ ws.export("model_thicker/")
 | `mass(parts=None, limit=20)` | mass, CoG, inertia | no |
 | `mesh_quality(parts=None, limit=20)` | element quality findings | no |
 | `part_references(parts, limit=20)` | elements, sets and everything else that depends on parts | no |
+| `add_elastic_material(title, density, youngs_modulus, poisson=0.3)` | a `*MAT_ELASTIC` for parts made from scratch | yes |
+| `mesh_extrusion(section, length, size, material=None, ...)` | a beam, plate, tube or cylinder in hexahedra (a few pentahedra), as a new part | yes |
+| `fill_with_tets(hull_parts, part=None, material=None, ...)` | tetrahedra in the body a closed set of shell parts encloses | yes |
 | `extract_parts(parts)` | the parts as a self-contained model: the new version is the sub-deck | yes |
 | `scale_thickness(parts, factor)` | per-part shell thickness, other parts untouched | yes |
 | `translate_parts(parts, offset)` | move parts; reports nodes shared with others | yes |
@@ -167,6 +171,9 @@ The rules, and why:
   reaches the model's next step.
 - **Parts by id.** Selecting by title is `find_parts`' job, and its list is
   meant to be looked at before anything acts on it.
+- **A short first phrase.** The server's instructions list every recipe by its
+  required parameters and its summary up to the first colon, bracket or comma;
+  clients cut them off at 4096 characters, so a test keeps them below 4000.
 - **Tested.** `tests/test_recipes.py` runs every recipe in a Workspace and judges
   the result with `ChangeCheck`: the change it makes must be the one it names,
   touching the parts expected and nothing else. A recipe without a case there

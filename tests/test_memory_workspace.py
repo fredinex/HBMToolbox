@@ -52,6 +52,15 @@ def test_a_small_value_change_is_a_change(mws):
     assert deck.material(1).ro == 7.85e-9
 
 
+def test_a_keyword_only_added_is_a_change(mws):
+    # It is in no include file yet, and was not seen: the run "changed nothing".
+    result = mws.run(rl.get("add_elastic_material").code(
+        title="foam", density=1e-10, youngs_modulus=5.0), in_process=True)
+    assert result.changed and mws.version == 1
+    assert mws.deck().material(2).e == 5.0 and mws.deck(0).material(2) is None
+    assert DynaParser.read(mws.materialize()).material(2).e == 5.0
+
+
 def test_a_recipe_that_only_looks_makes_no_version(mws):
     result = mws.run(rl.get("mass").code(), in_process=True)
     assert result.ok and not result.changed and mws.version == 0

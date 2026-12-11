@@ -70,10 +70,19 @@ Mesh quality and penetration
 .. automodule:: HBMToolbox.Tools.penetration
    :members: PenetrationChecker, PenetrationReport, Penetration
 
-Tetrahedral mesher (in progress)
---------------------------------
+Hexahedral meshes from dimensions
+---------------------------------
+
+.. automodule:: HBMToolbox.Tools.blockmesh
+   :members:
+
+Tetrahedral mesher
+------------------
 
 .. automodule:: HBMToolbox.Tools.tetmesh
+
+.. automodule:: HBMToolbox.Tools.tetmesh.fill
+   :members: compute_fill, fill_hull, TetFill, FillError
 
 .. automodule:: HBMToolbox.Tools.tetmesh.hull
    :members: read_hull, diagnose, prepare, Hull, HullReport, Finding, PreparedHull, HullError

@@ -52,6 +52,17 @@ class Recipe:
         """``signature -- summary``: what ``find`` lists."""
         return f"{self.signature()} -- {self.summary}"
 
+    def short(self) -> str:
+        """:meth:`line` for a list read whole: the required parameters, and the summary
+        up to its first colon, bracket or comma that leaves a phrase standing."""
+        names = [p.name for p in self.parameters if p.default is p.empty]
+        more = ["..."] if len(names) < len(self.parameters) else []
+        text = self.summary.rstrip(".")
+        for cut in (": ", " (", ", "):
+            at = text.find(cut, 20)
+            text = text[:at] if at > 0 else text
+        return f"{self.name}({', '.join(names + more)}) -- {text}"
+
     def help(self) -> str:
         """The signature and the whole docstring."""
         return f"{self.signature()}\n\n{self.doc}"

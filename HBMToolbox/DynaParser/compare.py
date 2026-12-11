@@ -2431,7 +2431,13 @@ def _files_of(deck) -> list:
     tree = getattr(deck, "includes", None)
     if tree is None:
         return [("", list(deck.keywords))]
-    return [(inc.filename, list(inc.keywords)) for inc in tree]
+    files = [(inc, list(inc.keywords)) for inc in tree]
+    # A keyword just added (deck.add) is in no file yet; the writer puts it into
+    # the master, so it counts as the master's.
+    filed = {id(kw) for _, keywords in files for kw in keywords}
+    loose = [kw for kw in deck.keywords if id(kw) not in filed]
+    return [(inc.filename, keywords + loose if inc is tree.master else keywords)
+            for inc, keywords in files]
 
 
 def _file_pairs(old, new):

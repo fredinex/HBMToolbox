@@ -1311,18 +1311,69 @@ turn. ``--kernel``, ``--drift``, ``--nugget`` and ``--distance`` map onto the
 options above; ``-c`` adds explicit control-point nodes; ``--onlySmoothed`` writes
 a self-contained sub-deck of just the kriged parts instead of the whole model.
 
+.. _blockmesh:
+
+Meshes from dimensions: hexahedra and pentahedra
+------------------------------------------------
+
+:mod:`HBMToolbox.Tools.blockmesh` builds solid meshes of bodies one can describe --
+beams, plates with holes, tubes, impactors. A face of quads is swept into solids:
+
+.. code-block:: python
+
+   from HBMToolbox.Tools import blockmesh as bm
+
+   outline = bm.i_section(height=200, width=100, web=5.6, flange=8.5, radius=12, size=2.8)
+   face = bm.fill_outline(outline, size=2.8)
+   beam = bm.extrude(face, 1000, layers=200).along("x")
+   print(beam.check().text())
+   report = bm.add_mesh(deck, beam, material=1, title="beam")   # a new part
+   print(report.text())
+
+``fill_outline`` fills any closed outline, less its holes, with quads and puts a triangle
+where the shape asks for one; a rectangle comes out as a plain grid. ``grid``, ``patch``
+(between four curves) and ``ring`` (between two) give quads only. ``extrude`` makes a
+hexahedron of every quad and a pentahedron of every triangle; ``revolve`` turns the face about
+its y axis, with pentahedra along the axis. ``join`` connects blocks where their nodes meet.
+
+``check`` measures the volumes and corner angles and finds seams that touch without being
+connected; ``add_mesh`` refuses a mesh that fails it. The new nodes are the body's own:
+nothing is joined to the deck's other parts. A wall gets one element per ``size`` of its
+thickness -- for bending, take a third of it or less. Pentahedra want ``ESORT = 1`` on
+``*CONTROL_SOLID``, and the one-point ``ELFORM`` 1 of a new section hourglass control.
+
 .. _tetmesh-package:
 
-Tetrahedral mesher (in progress)
---------------------------------
+Tetrahedra in a closed shell surface
+------------------------------------
 
-:mod:`HBMToolbox.Tools.tetmesh` will fill the volume a closed set of shell parts
-encloses with linear tetrahedra, keeping the shells' nodes and ids (an
-implementation of its own). The first two stages are in:
+:mod:`HBMToolbox.Tools.tetmesh` fills the volume a closed set of shell parts encloses with
+linear tetrahedra, keeping the shells' nodes and ids (an implementation of its own; the
+mesher is a Python prototype):
 
 .. code-block:: python
 
    from HBMToolbox.Tools import tetmesh
+
+   fill = tetmesh.compute_fill(deck, [84600703], max_seconds=120)   # changes nothing
+   print(fill.text())                                   # size, angles, what was not met
+   report = fill.apply(deck, material=12, title="omentum core")     # or part=<solid part>
+
+``compute_fill`` refuses parts that do not close one body, with the ids of the shells at
+fault (:class:`~HBMToolbox.Tools.tetmesh.fill.FillError`). The new nodes are rounded to what a
+``*NODE`` card holds before the mesh is checked, so what is checked is what is written.
+``apply`` puts nodes, elements, part and section into the hull's include file (or
+``include=``), with ids from its label range; a new section gets ELFORM 13. It refuses a mesh
+that misses the size or angle asked for unless ``accept_quality=True``, one with gaps or
+inverted elements always, and a hull that changed in the meantime. When it refuses or fails,
+the deck is as it was. ``fill_hull`` does both steps.
+
+A hull of 5000 triangles takes a minute or two. One whose nodes lie on regular circles or
+grids (a cylinder, a box) takes far longer; mesh those with :ref:`blockmesh <blockmesh>`.
+
+The steps are there one by one as well:
+
+.. code-block:: python
 
    hull = tetmesh.read_hull(deck, [84600703])
    report = tetmesh.diagnose(hull)        # open / non-manifold edges, duplicates,

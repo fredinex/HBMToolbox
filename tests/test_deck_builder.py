@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from HBMToolbox.DynaParser import Deck, read_string
+from HBMToolbox.DynaParser import Deck, read, read_string
 from HBMToolbox.DynaParser.keywords.control import EndMarker, KeywordMarker
 
 
@@ -466,3 +466,46 @@ def test_add_element_arrays_validates() -> None:
         deck.add_element_arrays("beam", [1], [1], ok)
     with pytest.raises(ValueError):
         deck.add_element_arrays("beam", [1], [1], np.array([[1]]))
+
+
+def test_six_nodes_are_written_as_a_pentahedron():
+    nodes = {1: [0, 0, 0], 2: [0, 0, 9], 3: [0, 6, 9], 4: [0, 6, 0], 5: [4, 0, 0], 6: [4, 0, 9]}
+    # a wedge: the quad 4 1 2 3, then the edge 5-6 opposite, 5 beside the first two
+    penta = [4, 1, 2, 3, 5, 6]
+    for add in ("one", "batch", "arrays"):
+        deck = Deck()
+        deck.add_nodes(nodes)
+        if add == "one":
+            block = deck.add_element_solid(1, 1, penta)
+        elif add == "batch":
+            block = deck.add_element_solids({1: (1, penta)})
+        else:
+            block = deck.add_element_arrays("solid", [1], [1], [penta])
+        assert block.row_nodes(0) == [4, 1, 2, 3, 5, 5, 6, 6]
+        assert abs(deck.geometry.solid_volumes([1])[0]) == pytest.approx(108.0)
+
+
+def test_a_ten_node_block_takes_further_solids():
+    deck = read_string("*KEYWORD\n*ELEMENT_SOLID\n       7       3\n" + "".join(
+        f"{n:8d}" for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)) + "\n*END\n")
+    deck.add_element_solids({8: (3, [1, 2, 3, 4])})
+    block = deck.add_element_solid(9, 3, [1, 2, 3, 4])
+    back = read_string(deck.write_string())
+    rows = back.filter("*ELEMENT_SOLID")[0].connectivity.tolist()
+    assert rows == [list(range(1, 11))] + 2 * [[1, 2, 3, 4, 4, 4, 4, 4, 0, 0]]
+    assert len(block.table) == 3
+
+
+def test_nodes_and_solids_go_to_the_named_include(tmp_path):
+    (tmp_path / "main.k").write_text("*KEYWORD\n*INCLUDE\na.k\n*NODE\n       1" + "             0.0"
+                                     * 3 + "\n*END\n")
+    (tmp_path / "a.k").write_text("*KEYWORD\n*END\n")
+    deck = read(tmp_path / "main.k")
+    deck.add_nodes({2: [1, 0, 0], 3: [0, 1, 0], 4: [0, 0, 1]}, include="a.k")
+    deck.add_nodes({5: [1, 1, 1]}, include="a.k")
+    deck.add_element_solids({1: (1, [1, 2, 3, 4])}, include="a.k")
+    blocks = [(kw.source_include.filename, len(kw.table)) for kw in deck.filter("*NODE")]
+    assert sorted(blocks) == [("a.k", 4), ("main.k", 1)]
+    assert deck.filter("*ELEMENT_SOLID")[0].source_include.filename == "a.k"
+    with pytest.raises(KeyError, match="no include file"):
+        deck.add_nodes({6: [0, 0, 0]}, include="b.k")

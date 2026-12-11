@@ -20,8 +20,9 @@ class MeshMixin:
         """Add an ``*ELEMENT_SOLID`` (eid ``id``, part ``pid``); return it.
 
         ``nodes`` is the connectivity (4 for a tet, 6 for a pentahedron, 8 for a
-        hexahedron). Fewer than eight nodes are padded to the degenerate-hex form
-        (the last node repeated). Appended to the deck's existing
+        hexahedron). A pentahedron's six are the quad face N1-N4 and then the edge
+        N5-N6 opposite, N5 beside N1 and N2. Fewer than eight nodes are padded to
+        the degenerate-hex form (the last node repeated). Appended to the deck's existing
         ``*ELEMENT_SOLID`` block if it has one, otherwise a new one is created.
 
         Adding many? Use :meth:`add_element_solids` -- this one regrows the block's
@@ -103,8 +104,11 @@ class MeshMixin:
 
         Nodes past ``width`` are dropped; a list shorter than ``keep`` is padded
         to the degenerate form (its last node repeated) up to ``keep``, then the
-        remaining slots are zero-filled.
+        remaining slots are zero-filled. Six nodes of a solid (``keep`` 8) are a
+        pentahedron, written ``N1 N2 N3 N4 N5 N5 N6 N6``.
         """
+        if keep == 8 and len(ids) == 6:
+            ids = [*ids[:4], ids[4], ids[4], ids[5], ids[5]]
         filled = ids[:width]
         while len(filled) < keep:
             filled.append(ids[-1])         # degenerate element: repeat last node
@@ -116,8 +120,11 @@ class MeshMixin:
         """Pad an ``(n, k)`` connectivity matrix to ``(n, width)``, vectorized.
 
         Columns past ``width`` are dropped; with ``k < keep`` the last node is
-        repeated up to ``keep`` (the degenerate element), the rest zero-filled.
+        repeated up to ``keep`` (the degenerate element), the rest zero-filled;
+        a six-node solid as in :meth:`_pad_nodes`.
         """
+        if keep == 8 and arr.shape[1] == 6:
+            arr = arr[:, [0, 1, 2, 3, 4, 4, 5, 5]]
         n, k = arr.shape
         if k >= width:
             return arr[:, :width]
@@ -127,7 +134,7 @@ class MeshMixin:
             out[:, k:keep] = arr[:, k - 1:k]
         return out
 
-    def add_element_arrays(self, kind: str, eids, pids, nodes):
+    def add_element_arrays(self, kind: str, eids, pids, nodes, *, include=None):
         """Add elements of one ``kind`` from arrays, with no per-row Python.
 
         ``kind`` is ``"shell"``, ``"solid"`` or ``"beam"``; ``eids`` and ``pids``
@@ -138,7 +145,8 @@ class MeshMixin:
         nodes, a shell to 4 into plain ``*ELEMENT_SHELL``, both degenerate; a
         beam takes 2 or 3 nodes) and appends to an existing block the same way.
         Returns the block. The fast path for a mesh that already lives in
-        arrays, e.g. :meth:`~HBMToolbox.Tools.d3plot.D3plot.to_deck`.
+        arrays, e.g. :meth:`~HBMToolbox.Tools.d3plot.D3plot.to_deck`. ``include``
+        keeps the rows in that file, as in :meth:`add_element_shells`.
         """
         from ...keywords.element import ElementBeamKeyword, ElementShellKeyword, ElementSolidKeyword
 
@@ -169,14 +177,14 @@ class MeshMixin:
             conn[:, :nodes.shape[1]] = nodes
             columns.update(n1=conn[:, 0], n2=conn[:, 1], n3=conn[:, 2])
             return self._append_element_columns(
-                ElementBeamKeyword, "*ELEMENT_BEAM", columns, n)
+                ElementBeamKeyword, "*ELEMENT_BEAM", columns, n, include=include)
         conn = self._pad_connectivity(nodes, keep=8 if kind == "solid" else 4, width=8)
         columns.update({f"n{i}": conn[:, i - 1] for i in range(1, 9)})
         if kind == "solid":
             return self._append_element_columns(
-                ElementSolidKeyword, "*ELEMENT_SOLID", columns, n)
+                ElementSolidKeyword, "*ELEMENT_SOLID", columns, n, include=include)
         return self._append_element_columns(
-            ElementShellKeyword, "*ELEMENT_SHELL", columns, n)
+            ElementShellKeyword, "*ELEMENT_SHELL", columns, n, include=include)
 
     @staticmethod
     def _connectivity_array(node_lists, keep: int, width: int):
@@ -201,15 +209,17 @@ class MeshMixin:
             out[row] = MeshMixin._pad_nodes(ids, keep, width)
         return out
 
-    def add_element_solids(self, solids) -> Keyword:
+    def add_element_solids(self, solids, *, include=None) -> Keyword:
         """Add several ``*ELEMENT_SOLID`` rows in one batch; return the block.
 
         ``solids`` is a ``{eid: (pid, nodes)}`` mapping or an iterable of
         ``(eid, pid, nodes)`` tuples, where ``nodes`` is the connectivity (4 for
-        a tet, 6 for a pentahedron, 8 for a hexahedron; shorter lists are padded
-        to the degenerate-hex form). Appended to the deck's existing
-        ``*ELEMENT_SOLID`` block if it has one, otherwise a new one is created.
+        a tet, 6 for a pentahedron, ordered as in :meth:`add_element_solid`, 8 for a
+        hexahedron; shorter lists are padded to the degenerate-hex form). Appended
+        to the deck's existing ``*ELEMENT_SOLID`` block if it has one, otherwise
+        a new one is created.
         Builds the whole batch as one table instead of one row at a time.
+        ``include`` keeps the rows in that file, as in :meth:`add_element_shells`.
         """
         from ...keywords.element import ElementSolidKeyword
 
@@ -224,7 +234,7 @@ class MeshMixin:
             **{f"n{i}": conn[:, i - 1] for i in range(1, 9)},
         }
         return self._append_element_columns(
-            ElementSolidKeyword, "*ELEMENT_SOLID", columns, n)
+            ElementSolidKeyword, "*ELEMENT_SOLID", columns, n, include=include)
 
     def add_element_shells(self, shells, *, include=None) -> list[Keyword]:
         """Add several ``*ELEMENT_SHELL`` rows in one batch; return the block(s).
@@ -422,7 +432,8 @@ class MeshMixin:
             if keyword.name == name and (include is None
                                          or keyword.source_include is include):
                 m = len(keyword.table)
-                keyword.table = TableBody(fields, merged(fields, columns, keyword.table), m + count)
+                own = keyword.FIELDS          # a 10-node tet block has n9, n10 besides
+                keyword.table = TableBody(own, merged(own, columns, keyword.table), m + count)
                 if thickness_columns is not None:
                     tfields = keyword_cls.THICKNESS_FIELDS
                     keyword.thickness = TableBody(
@@ -514,9 +525,10 @@ class MeshMixin:
         for keyword in self._by_type.get(keyword_cls, ()):
             if keyword.name == name:
                 old, m = keyword.table, len(keyword.table)
+                own = keyword.FIELDS          # a 10-node tet block has n9, n10 besides
                 keyword.table = TableBody(
-                    fields, {f.name: np.append(old.columns[f.name], row[f.name])
-                             for f in fields}, m + 1)
+                    own, {f.name: np.append(old.columns[f.name], row.get(f.name, 0))
+                          for f in own}, m + 1)
                 if thic_row is not None:
                     tfields, told = keyword_cls.THICKNESS_FIELDS, keyword.thickness
                     keyword.thickness = TableBody(
@@ -695,13 +707,18 @@ class MeshMixin:
         """
         return self.add_nodes({nid: co}, tc=tc, rc=rc)
 
-    def add_nodes(self, nodes, *, tc: int = 0, rc: int = 0) -> Keyword:
+    def add_nodes(self, nodes, *, tc: int = 0, rc: int = 0, include=None) -> Keyword:
         """Add several ``*NODE`` rows from a ``{nid: [x, y, z]}`` mapping.
 
         Appends to the deck's existing ``*NODE`` block if it has one, otherwise
         creates a new ``*NODE``. ``tc`` / ``rc`` set the translational /
         rotational constraint code for all the added nodes. Returns the ``*NODE``
         keyword the rows were added to.
+
+        ``include`` (an include file or its name) keeps the nodes in that file:
+        they are appended to a ``*NODE`` block of the file, or a new one is made
+        there. Without it, the deck's first block takes them, whichever file
+        that is in. The coordinates are the assembled model's in either case.
 
         Callers that already hold ``nid`` / ``x`` / ``y`` / ``z`` as numpy
         arrays (e.g. built from another deck's own node columns) should use
@@ -717,10 +734,11 @@ class MeshMixin:
             raise ValueError("each node coordinate must be [x, y, z]")
         nid = np.asarray([int(n) for n, _ in items], dtype=np.int64)
         return self._append_node_columns(nid, coords[:, 0], coords[:, 1], coords[:, 2],
-                                         tc=tc, rc=rc)
+                                         tc=tc, rc=rc, include=include)
 
     def _append_node_columns(self, nid: np.ndarray, x: np.ndarray, y: np.ndarray,
-                             z: np.ndarray, *, tc: int = 0, rc: int = 0) -> Keyword:
+                             z: np.ndarray, *, tc: int = 0, rc: int = 0,
+                             include=None) -> Keyword:
         """Append ``*NODE`` rows straight from numpy columns; return the block.
 
         Same merge-into-the-existing-``*NODE``-block behaviour as
@@ -730,7 +748,9 @@ class MeshMixin:
         """
         from ...core.table import TableBody
         from ...keywords.node import NodeKeyword
+        from ..labels import _resolve_include
 
+        include = _resolve_include(self, include)
         n = len(nid)
         new_cols = {
             "nid": np.asarray(nid, dtype=np.int64),
@@ -742,7 +762,8 @@ class MeshMixin:
         }
 
         for keyword in self.keywords:
-            if isinstance(keyword, NodeKeyword):
+            if isinstance(keyword, NodeKeyword) and (include is None
+                                                     or keyword.source_include is include):
                 old, m = keyword.table, len(keyword.table)
                 merged = {
                     name: np.concatenate([old.columns.get(
@@ -759,6 +780,8 @@ class MeshMixin:
 
         keyword = NodeKeyword("*NODE", TableBody.from_columns(NodeKeyword.FIELDS, new_cols))
         self.add(keyword)
+        if include is not None:
+            self.move(keyword, include)
         return keyword
 
     @property

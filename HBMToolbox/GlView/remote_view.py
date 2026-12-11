@@ -299,7 +299,8 @@ class RemoteView:
     def _need_model(self):
         model = self.host.scene.model
         if model is None:
-            raise ValueError("no deck in the viewer yet"
+            raise ValueError("nothing to draw yet: no deck in the viewer, or one without "
+                             "elements"
                              + ("; it is still reading one" if self.host.loading else ""))
         return model
 

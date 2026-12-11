@@ -91,8 +91,8 @@ except ImportError as _exc:                     # mcp 1.x called it FastMCP
                       "install it with: pip install -U 'mcp>=2.2'") from _exc
 
 INSTRUCTIONS = """\
-Tools to inspect and change an LS-DYNA keyword deck (a human body model) with
-the HBMToolbox library. The deck stays on this machine; you see only what the
+Tools to inspect, change and build an LS-DYNA keyword deck (a human body model)
+with the HBMToolbox library. The deck stays on this machine; you see only what the
 tools return.
 
 Workflow: open_deck(path) -> inspect_deck / find_parts to learn the model ->
@@ -117,7 +117,16 @@ before changing them. A request that is ambiguous ("the ribs": which side,
 cortical or trabecular?) is answered with a question, not a guess. check must
 report ok and complete before write_result; its per-part list must show the
 change asked for and nothing else.
+
+A model from nothing: new_deck(title, units), add_elastic_material, then
+mesh_extrusion (beams, plates, tubes) or a script with Tools.blockmesh;
+fill_with_tets fills a closed shell surface. What you made has no loads,
+supports or contacts until you add them: say so.
 """
+
+#: Clients cut a server's instructions off without a word (Claude Code at 4096
+#: characters): what does not fit is not there, the last recipes first.
+INSTRUCTIONS_LIMIT = 4000
 
 
 class Session:
@@ -310,6 +319,29 @@ def build_server(*, allow_scripts: bool = True, values: bool = False, units: str
         source = Path(path).expanduser()
         if not source.is_file():
             raise ToolError(f"no such file: {source}")
+        return opened(source, units)
+
+    @server.tool()
+    def new_deck(title: str, units: str) -> str:
+        """Start an empty deck to build a model in, as a new working copy.
+
+        units: the unit system the model will be in, e.g. "t-mm-s" or "kg-mm-ms" --
+        ask the user if unsure. Version 0 is the empty deck; recipes and scripts
+        add to it like to any other, and write_result writes it. A previously
+        open deck is closed (its workspace and log stay on disk).
+        """
+        title = " ".join(title.split())
+        if not title or len(title) > 80 or title[0] in "*$":
+            raise ToolError("a title is one line of up to 80 characters, not starting with "
+                            "* or $")
+        name = "".join(c if c.isascii() and c.isalnum() else "_" for c in title.lower())
+        name = "_".join(filter(None, name.split("_")))[:40] or "model"
+        source = Path(tempfile.mkdtemp(prefix="hbmtoolbox-new-")) / f"{name}.k"
+        source.write_text(f"*KEYWORD\n*TITLE\n{title}\n*END\n", encoding="utf-8")
+        return opened(source, units)
+
+    def opened(source: Path, units: str | None) -> str:
+        """``source`` as the working copy, and what it is."""
         with s.lock:
             ws_root = None
             if s.root is not None:
@@ -610,6 +642,7 @@ def build_server(*, allow_scripts: bool = True, values: bool = False, units: str
             shown = s.connected() if viewer else None
             seen = ("viewer off in this session" if not viewer else
                     "viewer none open (open_viewer starts one)" if shown is None else
+                    "viewer open, showing the working copy" if s.in_memory else
                     f"viewer open, showing {s.viewer_shows or 'no deck'}")
             if s.workspace is None:
                 return f"no deck is open\n{seen}"
@@ -751,10 +784,10 @@ def _recipe_list() -> str:
     view uses them -- one that had to ask find_recipe first mostly did not, and
     wrote a script that got the end time or an extraction wrong (Haiku 4.5,
     2026-09-30: find_recipe in 2 of 27 tasks)."""
-    lines = "\n".join("- " + r.line() for r in recipe_loader.find())
+    lines = "\n".join("- " + r.short() for r in recipe_loader.find())
     return ("\nThe recipes -- use one whenever it fits, a script only when none does "
-            "(run_recipe(name, params); find_recipe(name) gives a recipe's parameters "
-            f"in full):\n{lines}\n")
+            "(run_recipe(name, params); find_recipe(name) first: it gives the optional "
+            f"parameters, the \"...\"):\n{lines}\n")
 
 
 def _readable(s: Session, params: dict) -> None:
@@ -918,10 +951,13 @@ def _before_after(s: Session, report, record: Path) -> str:
     parts = changed if 0 < len(changed) <= PICTURE_PARTS else None
     made, failed = [], []
     for name, master in (("before.png", ws.original), ("after.png", ws.current)):
+        if name == "before.png" and parts and all(report.parts[p].status == "added"
+                                                  for p in parts):
+            continue                          # every changed part is new: nothing to see
         try:
             _render(s, master, record / name, parts=parts, highlight=parts)
             made.append(name)
-        except ToolError as exc:              # e.g. every changed part is new: none before
+        except ToolError as exc:
             failed.append(f"{name}: {exc}")
     note = f" (with {' and '.join(made)} of the {len(changed)} changed part(s))" if made else ""
     return note + (f" (no {'; '.join(failed)})" if failed else "")

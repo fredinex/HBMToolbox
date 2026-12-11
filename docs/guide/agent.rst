@@ -71,6 +71,8 @@ The tools
      - Does
    * - ``open_deck(path, units=None)``
      - a new working copy of the deck (version 0) and its summary
+   * - ``new_deck(title, units)``
+     - an empty deck to build a model in, as the working copy
    * - ``inspect_deck``, ``find_parts(pattern)``, ``status``
      - the current version's summary; parts by title; where things stand
    * - ``find_recipe(query)``, ``run_recipe(name, params)``
@@ -216,6 +218,9 @@ of writing one: one tool call, no error-fix turns, output known in advance.
    * - ``end_time(end_time, all_cards=False)``
      - ``ENDTIM``; with several ``*CONTROL_TERMINATION`` cards it lists them
        and fails, so the model asks which
+   * - ``add_elastic_material``, ``mesh_extrusion``, ``fill_with_tets``
+     - a material; a beam, plate, tube or cylinder in hexahedra; tetrahedra in
+       a closed shell surface
    * - ``extract_parts(parts)``
      - the parts as a self-contained model
    * - ``renumber(offset, kinds)``, ``fit_label_ranges(files)``,

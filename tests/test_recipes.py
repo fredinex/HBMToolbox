@@ -12,6 +12,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 from HBMToolbox.Tools import Workspace
 
@@ -101,6 +102,15 @@ CASES = {
                     ["parts"], [2]),
     "delete_parts": ({"parts": [3]}, "removed part(s) 3: 1 element(s), 2 node(s)",
                      ["nodes", "elements", "parts"], [3]),
+    "add_elastic_material": ({"title": "foam", "density": 1e-10, "youngs_modulus": 5.0},
+                             "material 2: foam", ["material"], []),
+    "mesh_extrusion": ({"section": {"rectangle": [20, 10]}, "length": 40, "size": 5,
+                        "material": 1, "title": "bar", "axis": "x", "origin": [0, 0, 50]},
+                       "64 hexahedra; volume 8000",
+                       ["nodes", "elements", "section", "parts"], [4]),
+    # part 4, a closed box of shells, is added by _box_deck
+    "fill_with_tets": ({"hull_parts": [4], "material": 1, "title": "core"}, "new part 5",
+                       ["nodes", "elements", "section", "parts"], [5]),
     "end_time": ({"end_time": 0.15}, "endtim -> 0.15 on 1 card(s)", ["control"], []),
     "morph_to_target": ({"target": "{tmp}/target.k", "parts": [2]}, "morphed 4 node(s)",
                         ["geometry"], [3]),
@@ -125,8 +135,32 @@ def test_every_recipe_has_a_case():
     assert sorted(rl.recipes()) == sorted(CASES)
 
 
+def _box_deck() -> str:
+    """The model with part 4 added: a closed 20 mm box of shells beside the plates."""
+    from HBMToolbox.DynaParser import read_string
+    from HBMToolbox.Tools import blockmesh as bm
+    from HBMToolbox.Tools._faces import _compact, _face_keys, _solid_faces
+
+    deck = read_string(_DECK)
+    box = bm.extrude(bm.grid([0, 10, 20], [0, 10, 20]), 20, 2).moved([0, 0, 60])
+    faces = _compact(_solid_faces(box.cells + 1))
+    _, first, count = np.unique(_face_keys(faces), axis=0, return_index=True,
+                                return_counts=True)
+    skin = faces[first[count == 1]]
+    used, index = np.unique(skin, return_inverse=True)
+    deck.add_part(4, "box", secid=2, mid=1)
+    deck.add_nodes({101 + k: box.points[n - 1] for k, n in enumerate(used)})
+    deck.add_element_arrays("shell", np.arange(len(skin)) + 101, np.full(len(skin), 4),
+                            index.reshape(-1, 4) + 101)
+    return deck.write_string()
+
+
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_recipe(name, ws):
+def test_recipe(name, ws, tmp_path):
+    if name == "fill_with_tets":
+        (tmp_path / "box").mkdir()
+        (tmp_path / "box" / "main.k").write_text(_box_deck())
+        ws = Workspace(tmp_path / "box" / "main.k", tmp_path / "ws-box")
     params, expect, categories, parts = CASES[name]
     tmp = ws.root.parent
     params = {k: v.format(tmp=tmp) if isinstance(v, str) else v for k, v in params.items()}
@@ -178,6 +212,21 @@ def test_a_failing_recipe_makes_no_version(ws):
     assert "part 1 NOT scaled: no shell elements" in result.stdout
     assert result.error == "SystemExit: not every part could be scaled -- the run fails " \
                            "and makes no version"
+
+
+def test_the_mesh_recipes_fail_in_words_and_make_no_version(ws):
+    for name, params, why in (
+            ("fill_with_tets", {"hull_parts": [2], "material": 1}, "open_edges"),
+            ("fill_with_tets", {"hull_parts": [2]}, "needs a material"),
+            ("mesh_extrusion", {"section": {"hexagon": 5}, "length": 1, "size": 1,
+                                "material": 1}, "unknown shape"),
+            ("mesh_extrusion", {"section": {"circle": 5}, "length": 1, "size": 1,
+                                "material": 7}, "no material 7"),
+            ("add_elastic_material", {"title": "x", "density": 0, "youngs_modulus": 1},
+             "positive")):
+        result = ws.run(rl.get(name).code(**params))
+        assert not result.ok and why in result.stderr and "Traceback" not in result.stderr
+    assert ws.version == 0
 
 
 def test_end_time_asks_which_of_several_cards(ws):

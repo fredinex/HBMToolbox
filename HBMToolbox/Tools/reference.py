@@ -454,6 +454,30 @@ TOPICS: tuple[Topic, ...] = (
                     "new.add_element_shell(1, 1, [1, 2, 3, 4])\n"
                     'new.write("out/plate.k")',
         ),
+        Entry(
+            "Mesh a body from its dimensions: hexahedra, with pentahedra where the "
+            "outline needs them",
+            ("Tools.blockmesh.fill_outline", "Tools.blockmesh.extrude",
+             "Tools.blockmesh.revolve", "Tools.blockmesh.add_mesh"),
+            example="bm = Tools.blockmesh\n"
+                    "face = bm.fill_outline(bm.rectangle(60, 40), size=5,\n"
+                    "                       holes=[bm.circle(15, (30, 20), size=5)])\n"
+                    "plate = bm.extrude(face, 10, layers=2)\n"
+                    "print(bm.add_mesh(deck, plate, material=1, title=\"plate\").text())",
+            note="Faces also from `bm.grid`, `bm.patch` (four curves), `bm.ring`; outlines "
+                 "from `bm.circle`, `bm.i_section` or points. `bm.join(a, b)` connects "
+                 "blocks where their nodes meet; `add_mesh` refuses loose seams and "
+                 "joins nothing to the deck's other parts.",
+        ),
+        Entry(
+            "Fill a closed shell surface with tetrahedra",
+            ("Tools.tetmesh.compute_fill",),
+            example="fill = Tools.tetmesh.compute_fill(deck, [4])       # changes nothing\n"
+                    "print(fill.text())\n"
+                    'print(fill.apply(deck, material=1, title="core").text())',
+            note="The parts must close one body; the error names the shells where they do "
+                 "not. Minutes for a hull of 10 000 triangles.",
+        ),
     )),
     Topic("Checking a result -- always, before writing", (
         Entry(

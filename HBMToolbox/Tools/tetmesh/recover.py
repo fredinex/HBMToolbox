@@ -130,6 +130,10 @@ def _inward(t) -> list[tuple]:
     return [(t[i], t[j], t[k]) for i, j, k in _INWARD]
 
 
+class OutOfTime(RecoveryError):
+    """The time allowed was over before the hull's triangles were all in the mesh."""
+
+
 class _Mesh:
     """Tets by id, with the face and vertex indices recovery needs.
 
@@ -348,6 +352,7 @@ class _Filler:
             done = False
             for group in (fresh, retry):
                 for i in group:
+                    self.rec.in_time()
                     face = keys[i]
                     for w in self._candidates(face, verts):
                         res = self._check(face, int(w), arrays)
@@ -415,7 +420,9 @@ class _Filler:
 class _Recovery:
     """State of one :func:`tetrahedralize` run."""
 
-    def __init__(self, prep: PreparedHull, max_steiner, seeds=None):
+    def __init__(self, prep: PreparedHull, max_steiner, seeds=None, deadline=None):
+        #: ``time.perf_counter()`` after which :meth:`in_time` raises (None: never).
+        self.deadline = deadline
         self.prep = prep
         self.n = len(prep.points)
         self.seeds = (np.empty((0, 3)) if seeds is None
@@ -430,6 +437,12 @@ class _Recovery:
         self.inside_cache: dict = {}
 
     # -- Steiner accounting ------------------------------------------------
+
+    def in_time(self) -> None:
+        if self.deadline is not None and time.perf_counter() > self.deadline:
+            raise OutOfTime("the time allowed was over before the start mesh was made "
+                            "(slow where many nodes lie on regular circles or grids); allow "
+                            "more, or give the hull fewer elements")
 
     def is_inside(self, p: np.ndarray) -> bool:
         """Is the point inside the hull? Crossing parity of a fixed skew ray."""
@@ -734,7 +747,8 @@ class _Recovery:
 
 
 def tetrahedralize(prepared: PreparedHull, *, max_steiner: int | None = None,
-                   check: bool = False, seeds=None) -> TetResult:
+                   check: bool = False, seeds=None,
+                   max_seconds: float | None = None) -> TetResult:
     """Fill the volume of ``prepared`` with tets that conform to its triangles.
 
     ``max_steiner`` caps the number of interior points that may be added (``None``
@@ -748,19 +762,22 @@ def tetrahedralize(prepared: PreparedHull, *, max_steiner: int | None = None,
     as part of the ``steiner`` points (each one that the mesh uses), and they
     do not count against ``max_steiner``. If the recovery fails with them, it
     is run again without (``stats["seeds_rejected"]`` says how many were left out).
+    After ``max_seconds`` it gives up with :class:`OutOfTime`: a start mesh that is
+    half done is no mesh.
     """
     t0 = time.perf_counter()
-    rec = _Recovery(prepared, max_steiner, seeds)
+    deadline = None if max_seconds is None else t0 + max_seconds
+    rec = _Recovery(prepared, max_steiner, seeds, deadline)
     rejected = 0
     try:
         rec.start()
         rec.recover()
-    except RecoveryError:
-        if not len(rec.seeds):
+    except RecoveryError as exc:
+        if not len(rec.seeds) or isinstance(exc, OutOfTime):
             raise
         # seeds are a help, never a requirement: without them the hull alone decides
         rejected = len(rec.seeds)
-        rec = _Recovery(prepared, max_steiner)
+        rec = _Recovery(prepared, max_steiner, deadline=deadline)
         rec.start()
         rec.recover()
     inside = rec.classify()

@@ -13,12 +13,15 @@ Stages, each a module of its own:
 - :mod:`.recover` -- the boundary-conforming Delaunay start (``tetrahedralize``)
   and :mod:`.refine` -- size and quality (``refine``, and ``mesh_hull`` for the
   whole run with the offset seeds under the skin of :mod:`._offset_seed`).
-  These are the Python prototype; the plan's decision point comes after it.
+  These are a Python prototype.
+- :mod:`.fill` -- from a deck to the mesher and back: ``compute_fill`` /
+  ``TetFill.apply``, or ``fill_hull`` for both.
 """
 
+from .fill import FillError, TetFill, compute_fill, fill_hull
 from .hull import Finding, Hull, HullError, HullReport, PreparedHull, diagnose, prepare, read_hull
 from .verify import CheckResult, TetReport, overlapping_tets, verify_tets
 
-__all__ = ["CheckResult", "Finding", "Hull", "HullError", "HullReport", "PreparedHull",
-           "TetReport", "diagnose", "overlapping_tets", "prepare", "read_hull",
-           "verify_tets"]
+__all__ = ["CheckResult", "FillError", "Finding", "Hull", "HullError", "HullReport", "PreparedHull",
+           "TetFill", "TetReport", "compute_fill", "diagnose", "fill_hull",
+           "overlapping_tets", "prepare", "read_hull", "verify_tets"]

@@ -206,6 +206,10 @@ __all__ = ["__version__", "Binout", "expand_family", "api_reference", "api_help"
 
 
 def __getattr__(name):
+    if name in ("blockmesh", "tetmesh"):       # the meshers, when first used
+        import importlib
+
+        return importlib.import_module(f".{name}", __name__)
     # api_reference / api_help load on first use rather than with the package:
     # ``python -m HBMToolbox.Tools.reference`` would otherwise run a module the
     # package had already imported, and runpy warns about exactly that.

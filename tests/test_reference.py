@@ -12,8 +12,8 @@ from HBMToolbox import DynaParser, Tools
 from HBMToolbox.DynaParser.model import ids
 from HBMToolbox.Tools import reference as ref
 
-# Two shell parts sharing section 2, a solid part, a node set: enough for every
-# example to find what it looks for.
+# Three shell parts sharing section 2 (one a closed skin), a solid part, a node set: enough
+# for every example to find what it looks for.
 _DECK = """*KEYWORD
 *SECTION_SOLID
          1         1
@@ -31,6 +31,9 @@ Plate_Left
 *PART
 Plate_Right
          3         2         1
+*PART
+closed skin
+         4         2         1
 *NODE
        1             0.0             0.0             0.0
        2            10.0             0.0             0.0
@@ -44,11 +47,19 @@ Plate_Right
       12            20.0            10.0            10.0
       21            30.0             0.0            10.0
       22            30.0            10.0            10.0
+      31            50.0             0.0             0.0
+      32            60.0             0.0             0.0
+      33            50.0            10.0             0.0
+      34            50.0             0.0            10.0
 *ELEMENT_SOLID
        1       1       1       2       3       4       5       6       7       8
 *ELEMENT_SHELL
        1       2       6      11      12       7
        2       3      11      21      22      12
+      11       4      31      33      32      32
+      12       4      31      32      34      34
+      13       4      32      33      34      34
+      14       4      33      31      34      34
 *SET_NODE_LIST_TITLE
 head nodes
        1
@@ -95,7 +106,9 @@ def test_reference_fits_its_budget():
     # 27 900 until Deck.move_elements_to_part / part_element_family (+220: two names,
     # their signatures, a clause of the entry title)
     # 28 000 until Deck.add_shells_on_faces (+125: one name and its signature)
-    assert len(text) < 28_000
+    # 28 100 until Tools.blockmesh / Tools.tetmesh (+1 700: two entries, five names,
+    # their signatures and examples)
+    assert len(text) < 29_800
     assert text.startswith("# HBMToolbox")
     for topic in ref.TOPICS:
         assert f"## {topic.title}" in text

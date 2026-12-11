@@ -86,7 +86,8 @@ def _tools(**options) -> list[str]:
 
 def test_the_tools():
     assert _tools() == ["api_help", "api_reference", "check", "find_parts", "find_recipe",
-                        "get_selection", "get_visible_parts", "inspect_deck", "open_deck",
+                        "get_selection", "get_visible_parts", "inspect_deck", "new_deck",
+                        "open_deck",
                         "open_viewer", "render", "run_recipe", "run_script", "show",
                         "show_change", "status", "undo", "write_result"]
     assert "run_script" not in _tools(allow_scripts=False)
@@ -211,6 +212,40 @@ def test_the_instructions_list_every_recipe():
     text = build_server(sandbox="off", viewer=False).instructions
     for name in recipe_loader.recipes():
         assert f"- {name}(" in text
+
+
+def test_the_instructions_fit_what_clients_keep():
+    """Claude Code cuts them at 4096 characters, unannounced: the last recipes went missing."""
+    from server import INSTRUCTIONS_LIMIT
+
+    assert len(build_server(sandbox="off", viewer=False).instructions) <= INSTRUCTIONS_LIMIT
+
+
+def test_a_model_from_nothing(tmp_path):
+    out = _session(tmp_path, [
+        ("new_deck", {"title": "Steel beam, 1 m", "units": "t-mm-s"}),
+        ("run_recipe", {"name": "add_elastic_material", "params": {
+            "title": "steel", "density": 7.85e-9, "youngs_modulus": 210000.0}}),
+        ("run_recipe", {"name": "mesh_extrusion", "params": {
+            "section": {"i_section": [200, 100, 8, 10, 12]}, "length": 1000, "size": 8,
+            "layers": 50, "material": 1, "title": "beam", "axis": "x"}}),
+        ("inspect_deck", {}),
+        ("check", {}),
+        ("write_result", {"path": str(tmp_path / "out"), "request": "a steel beam"}),
+    ], sandbox="off")
+    assert not any(error for error, _ in out), out
+    assert "steel_beam_1_m.k as version 0" in out[0][1]
+    assert "pentahedra" in out[2][1] and "version 2" in out[2][1]
+    assert "beam" in out[3][1]
+    assert (tmp_path / "out" / "steel_beam_1_m.k").is_file()
+    assert "before.png" not in out[5][1]                 # there was nothing before
+
+
+def test_new_deck_wants_a_usable_title(tmp_path):
+    out = _session(tmp_path, [("new_deck", {"title": "*NODE", "units": "t-mm-s"}),
+                              ("new_deck", {"title": "  ", "units": "t-mm-s"}),
+                              ("status", {})])
+    assert out[0][0] and out[1][0] and "no deck is open" in out[2][1]
 
 
 def test_max_runs_stops_the_loop_and_says_so(tmp_path, source):

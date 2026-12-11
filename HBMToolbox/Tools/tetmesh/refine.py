@@ -861,8 +861,9 @@ def mesh_hull(prepared: PreparedHull, *, max_volume: float | None = None,
 
     ``tuning.offset`` (0.5 by default, 0 for none) decides the offset layer of
     seeds under the skin that joins the start mesh (see :class:`Tuning`); the
-    other arguments are those of :func:`refine` (``max_seconds`` limits the
-    refinement, not the recovery) and of :func:`~.recover.tetrahedralize`
+    other arguments are those of :func:`refine` (``max_seconds`` is for the
+    whole run: the refinement gets what the recovery leaves of it, and a recovery that
+    uses it up raises :class:`~.recover.OutOfTime`) and of :func:`~.recover.tetrahedralize`
     (``max_steiner``). The points of the result are the hull points, then the
     seeds and the recovery's interior points, then those the refinement added;
     ``stats`` has the figures of the seeding and the recovery (``seeds``,
@@ -876,8 +877,11 @@ def mesh_hull(prepared: PreparedHull, *, max_volume: float | None = None,
                              mode=tune.offset_mode, clear=tune.offset_clear,
                              gap=tune.offset_gap, min_depth=tune.offset_min_depth,
                              min_thickness=tune.offset_min_thickness)
-    start = tetrahedralize(prepared, max_steiner=max_steiner, seeds=seeds)
+    left = None if max_seconds is None else max_seconds - (time.perf_counter() - t0)
+    start = tetrahedralize(prepared, max_steiner=max_steiner, seeds=seeds, max_seconds=left)
     t1 = time.perf_counter()
+    if max_seconds is not None:
+        max_seconds = max(0.0, max_seconds - (t1 - t0))
     res = refine(prepared, start, max_volume=max_volume, min_dihedral=min_dihedral,
                  radius_edge=radius_edge, growth=growth, max_points=max_points,
                  max_seconds=max_seconds, tuning=tune)
