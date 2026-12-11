@@ -1363,10 +1363,37 @@ hexahedron of every quad and a pentahedron of every triangle; ``revolve`` turns 
 its y axis, with pentahedra along the axis. ``join`` connects blocks where their nodes meet.
 
 ``check`` measures the volumes and corner angles and finds seams that touch without being
-connected; ``add_mesh`` refuses a mesh that fails it. The new nodes are the body's own:
-nothing is joined to the deck's other parts. A wall gets one element per ``size`` of its
+connected; ``add_mesh`` refuses a mesh that fails it. The new nodes are the body's own,
+unless ``onto`` names parts to join (below). A wall gets one element per ``size`` of its
 thickness -- for bending, take a third of it or less. Pentahedra want ``ESORT = 1`` on
 ``*CONTROL_SOLID``, and the one-point ``ELFORM`` 1 of a new section hourglass control.
+
+``bridge`` fills the space between two surfaces -- a spoke between hub and rim, a rib between
+two plates. ``patch`` takes the surfaces off the bodies, by where their faces are and which way
+they look. ``extrude_line`` makes a wall of shells from a line, and ``add_shells`` writes it:
+
+.. code-block:: python
+
+   left = bm.extrude(bm.grid(range(0, 11, 5), range(0, 21, 5)), 12, layers=3)
+   right = left.moved([80, 30, 20])
+   rib = bm.bridge(left.patch(lambda centres, normals: normals[:, 0] > 0.9),
+                   right.patch(lambda centres, normals: normals[:, 0] < -0.9),
+                   layers=16, middle=0.8)                 # a waist of 80 % half way
+   ends = bm.add_mesh(deck, bm.join(left, right), material=1, title="ends")
+   bm.add_mesh(deck, rib, material=1, title="rib", onto=ends.part)
+
+   wall = bm.extrude_line([(0, 0), (0, 5), (0, 10), (0, 15), (0, 20)], [-30, -20, -10, 0, 4, 8, 12],
+                          closed=False)
+   bm.add_shells(deck, wall, material=1, thickness=2, title="wall", onto=ends.part)
+
+Both patches of a bridge need the same layout, as many quads each way; sizes, shapes and
+numbering may differ. It leaves and meets them square, in a curve (``bend=0``: straight).
+
+With ``onto``, nodes of the mesh that stand on nodes of those parts are not written again: the
+new elements use the ones that are there, and the report says how many. A mesh that meets no
+node of the parts, or touches them where it has no common node, is refused. Shells and solids
+that share nodes pass on forces but no moments: let the shells run along the solid for a few
+elements, as a tube does that is plugged into a bore.
 
 .. _tetmesh-package:
 

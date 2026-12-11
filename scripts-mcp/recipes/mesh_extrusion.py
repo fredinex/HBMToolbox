@@ -35,7 +35,8 @@ elform : int or None
     Element formulation of the new part's section; null: 1 for hexahedra, 13 for tets.
 
 The new nodes are the body's own, not joined to anything the deck has. For other shapes (a
-revolved body, several blocks) write a script with Tools.blockmesh.
+revolved body, several blocks, shell walls) or to share nodes with parts that are there
+(onto=) write a script with Tools.blockmesh.
 """
 
 

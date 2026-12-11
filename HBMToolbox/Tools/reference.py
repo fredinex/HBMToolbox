@@ -458,7 +458,8 @@ TOPICS: tuple[Topic, ...] = (
             "Mesh a body from its dimensions: hexahedra, with pentahedra where the "
             "outline needs them",
             ("Tools.blockmesh.fill_outline", "Tools.blockmesh.extrude",
-             "Tools.blockmesh.revolve", "Tools.blockmesh.add_mesh"),
+             "Tools.blockmesh.revolve", "Tools.blockmesh.bridge",
+             "Tools.blockmesh.add_mesh", "Tools.blockmesh.add_shells"),
             example="bm = Tools.blockmesh\n"
                     "face = bm.fill_outline(bm.rectangle(60, 40), size=5,\n"
                     "                       holes=[bm.circle(15, (30, 20), size=5)])\n"
@@ -466,8 +467,9 @@ TOPICS: tuple[Topic, ...] = (
                     "print(bm.add_mesh(deck, plate, material=1, title=\"plate\").text())",
             note="Faces also from `bm.grid`, `bm.patch` (four curves), `bm.ring`; outlines "
                  "from `bm.circle`, `bm.i_section` or points. `bm.join(a, b)` connects "
-                 "blocks where their nodes meet; `add_mesh` refuses loose seams and "
-                 "joins nothing to the deck's other parts.",
+                 "blocks where their nodes meet, `bm.bridge` fills the gap between two "
+                 "surfaces (`solid.patch(where)`). Shell walls: `bm.extrude_line`. "
+                 "`onto=` shares the nodes of parts in the deck; loose seams are refused.",
         ),
         Entry(
             "Fill a closed shell surface with tetrahedra",

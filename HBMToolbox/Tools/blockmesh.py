@@ -1,4 +1,4 @@
-"""Build hexahedral meshes from numbers: faces of quads, swept into solids.
+"""Build hexahedral and shell meshes from numbers: faces of quads, swept into solids.
 
 For bodies one can describe -- beams, plates with holes, tubes, impactors -- as opposed to
 a surface one has (that is :mod:`.tetmesh`'s). Three steps:
@@ -7,8 +7,13 @@ a surface one has (that is :mod:`.tetmesh`'s). Three steps:
    :func:`grid`, :func:`patch` (four boundary curves), :func:`ring` (between two curves),
    :func:`fill_outline` (any outline, with holes).
 2. Sweep it: :func:`extrude` or :func:`revolve`. A quad becomes a hexahedron, a triangle a
-   pentahedron. :func:`join` fuses several blocks where their nodes meet.
-3. :func:`add_mesh` checks the :class:`SolidMesh` and writes it into a deck.
+   pentahedron. :func:`bridge` fills the space between two surfaces, a spoke between hub and
+   rim; :func:`join` fuses several blocks where their nodes meet.
+3. :func:`add_mesh` checks the :class:`SolidMesh` and writes it into a deck; with ``onto`` it
+   shares the nodes of parts that are there already.
+
+Walls are a :class:`ShellMesh`: a line swept by :func:`extrude_line` (a tube), or some of a
+body's outer faces (:meth:`SolidMesh.patch`), written by :func:`add_shells`.
 
 Examples
 --------
@@ -33,12 +38,21 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ._faces import _compact, _face_keys, _solid_faces
-from ._newmesh import InsertError, InsertReport, as_written, insert_solids
+from ._faces import _compact, _solid_faces
+from ._matching import matched, normal
+from ._newmesh import (
+    InsertError,
+    InsertReport,
+    as_written,
+    free_faces,
+    insert_solids,
+    meet,
+    on_edges,
+)
 
-__all__ = ["FaceMesh", "MeshCheck", "SolidMesh", "add_mesh", "circle", "extrude",
-           "fill_outline", "grid", "i_section", "join", "patch", "rectangle", "revolve",
-           "ring", "section_face"]
+__all__ = ["FaceMesh", "MeshCheck", "ShellMesh", "SolidMesh", "add_mesh", "add_shells",
+           "bridge", "circle", "extrude", "extrude_line", "fill_outline", "grid", "i_section",
+           "join", "patch", "rectangle", "revolve", "ring", "section_face"]
 
 #: Nodes closer than this fraction of the mesh's size are one node.
 _SAME = 1e-7
@@ -117,18 +131,29 @@ class SolidMesh:
     def along(self, axis: str) -> SolidMesh:
         """Turned so that what was z points along ``axis`` (``"x"``, ``"y"``, ``"z"``); the
         face's two directions become the next two axes in turn (for ``"x"``: y, z)."""
-        order = {"x": [2, 0, 1], "y": [1, 2, 0], "z": [0, 1, 2]}.get(str(axis).lower())
-        if order is None:
-            raise ValueError(f"axis is 'x', 'y' or 'z', not {axis!r}")
-        return SolidMesh(self.points[:, order], self.cells)
+        return SolidMesh(_along(self.points, axis), self.cells)
 
     def skin(self) -> np.ndarray:
         """The outer faces, ``(m, 4)`` indices into ``points`` (a triangle with its last one
         repeated): the surface to fill with tets instead, ``tetmesh.compute_body``."""
-        faces = _compact(_solid_faces(self.cells + 1))
-        _, first, count = np.unique(_face_keys(faces), axis=0, return_index=True,
-                                    return_counts=True)
-        return faces[np.sort(first[count == 1])] - 1
+        return free_faces(_compact(_solid_faces(self.cells + 1))) - 1
+
+    def patch(self, where) -> ShellMesh:
+        """Those outer faces for which ``where(centres, normals)`` is true -- two ``(m, 3)``
+        arrays, the normals of unit length and outward, to a mask: what a :func:`bridge` starts
+        from, or a wall of shells on the body."""
+        faces = self.skin()
+        p = self.points[faces]
+        out = _face_normals(p)
+        tri = faces[:, 2] == faces[:, 3]
+        middle = np.where(tri[:, None], p[:, :3].mean(axis=1), p.mean(axis=1))
+        size = np.linalg.norm(out, axis=1, keepdims=True)
+        mask = np.asarray(where(middle, out / np.where(size > 0, size, 1)), dtype=bool)
+        if mask.shape != (len(faces),):
+            raise ValueError("where(centres, normals) has to say yes or no for every face")
+        if not mask.any():
+            raise ValueError("no outer face of the mesh is in the patch")
+        return ShellMesh(*_compacted(self.points, faces[mask]))
 
     def check(self) -> MeshCheck:
         """Volumes, corner angles, and whether the blocks really are connected."""
@@ -152,6 +177,40 @@ class SolidMesh:
             add(f"{hanging} node(s) lie on another element's free edge without being part of "
                 "it: blocks that touch but are not connected")
         return out
+
+
+@dataclass
+class ShellMesh:
+    """Quads and triangles in space: ``points`` ``(n, 3)``, ``faces`` ``(m, 4)`` indices, a
+    triangle with its last node repeated."""
+
+    points: np.ndarray
+    faces: np.ndarray
+
+    def __post_init__(self) -> None:
+        self.points = np.asarray(self.points, dtype=float).reshape(-1, 3)
+        self.faces = np.asarray(self.faces, dtype=np.int64).reshape(-1, 4)
+
+    def moved(self, offset) -> ShellMesh:
+        return ShellMesh(self.points + np.asarray(offset, dtype=float), self.faces)
+
+    def along(self, axis: str) -> ShellMesh:
+        """Turned so that what was z points along ``axis``, as :meth:`SolidMesh.along`."""
+        return ShellMesh(_along(self.points, axis), self.faces)
+
+    def check(self) -> list[str]:
+        """What is wrong with the mesh, in words; empty when nothing is."""
+        if not len(self.faces):
+            return ["the mesh has no element"]
+        found = []
+        bad = int((_corner_sines(self.points, self.faces) <= MIN_JACOBIAN).sum())
+        if bad:
+            found.append(f"{bad} element(s) with a corner nearly flat or folded")
+        loose = len(on_edges(self.points, self.faces))
+        if loose:
+            found.append(f"{loose} node(s) lie on another element's edge without being part of "
+                         "it: walls that touch but are not connected")
+        return found
 
 
 # ------------------------------------------------------------------------------------------
@@ -325,10 +384,7 @@ def fill_outline(outline, size: float, holes=()) -> FaceMesh:
 def extrude(face: FaceMesh, length, layers: int | None = None) -> SolidMesh:
     """Sweep ``face`` along z from 0 to ``length`` in ``layers``; or give the z of every layer
     as a list for ``length``. Quads make hexahedra, triangles pentahedra."""
-    z = (np.linspace(0.0, float(length), int(layers or 1) + 1) if np.ndim(length) == 0
-         else np.asarray(length, dtype=float))
-    if len(z) < 2 or not (np.diff(z) > 0).all():
-        raise ValueError("an extrusion needs increasing positions and a positive length")
+    z = _levels(length, layers)
     n = len(face.points)
     points = np.column_stack([np.tile(face.points, (len(z), 1)), np.repeat(z, n)])
     return SolidMesh(points, _swept(points, face.faces, [(k * n, (k + 1) * n)
@@ -362,18 +418,80 @@ def revolve(face: FaceMesh, angle: float = 360.0, segments: int = 36) -> SolidMe
     steps = [(k * n, (k + 1) % len(turns) * n) for k in range(segments)]
     same = np.arange(len(points))
     same[np.tile(on_axis, len(turns))] = np.tile(np.flatnonzero(on_axis), len(turns))
-    return _compacted(points, _swept(points, face.faces, steps, same))
+    return SolidMesh(*_compacted(points, _swept(points, face.faces, steps, same)))
+
+
+def extrude_line(line, length, layers: int | None = None, *, closed: bool = True) -> ShellMesh:
+    """Sweep a line of ``(u, v)`` points along z into a wall of shells, the line's points its
+    nodes: a tube from a :func:`circle`, or with ``closed=False`` an open profile. ``length``
+    and ``layers`` as for :func:`extrude`. The normals of a closed outline point outward.
+
+    >>> tube = extrude_line(circle(30, size=5), 100, layers=20)
+    >>> len(tube.faces), tube.check()
+    (400, [])
+    """
+    line = _loop(line) if closed else np.asarray(line, dtype=float).reshape(-1, 2)
+    if len(line) < (3 if closed else 2):
+        raise ValueError("a line needs two points, a closed one three")
+    z = _levels(length, layers)
+    n = len(line)
+    a = np.arange(n if closed else n - 1)
+    side = np.stack([a, (a + 1) % n, (a + 1) % n + n, a + n], axis=1)
+    return ShellMesh(np.column_stack([np.tile(line, (len(z), 1)), np.repeat(z, n)]),
+                     np.concatenate([side + k * n for k in range(len(z) - 1)]))
+
+
+def bridge(one: ShellMesh, two: ShellMesh, layers: int | None = None, *, bend: float = 1.0,
+           middle: float = 1.0) -> SolidMesh:
+    """Solids between two surfaces: every quad of ``one`` is swept to its partner in ``two``.
+
+    The two are patches of the same layout -- 4 x 8 quads each, say -- whose sizes, shapes and
+    numbering may differ, and whose normals face the bridge, as those of a body's outer faces
+    do; :meth:`SolidMesh.patch` takes them off bodies, and the nodes at
+    both ends are the patches' own, so :func:`join` or ``add_mesh(..., onto=...)`` connects
+    the bridge to those bodies. A layout that fits in one way only, a filled circle's, has
+    to be turned alike at both ends, or the bridge twists (``check`` finds what folds).
+
+    ``layers``: elements along the way; default: about as long as the patches' are. ``bend``:
+    1 leaves and meets the surfaces square to them, in a curve; 0 goes straight. ``middle``
+    scales the cross-section half way: 0.7 gives a waist.
+    """
+    a, b = one.points, two.points
+    b = b[matched(a, b, one.faces, two.faces)]
+    way = b.mean(axis=0) - a.mean(axis=0)
+    span = float(np.linalg.norm(way))
+    if not span > 0:
+        raise ValueError("the two patches are at the same place")
+    if layers is None:
+        edge = np.concatenate([np.linalg.norm(x[one.faces[:, k]] - x[one.faces[:, (k + 1) % 4]],
+                                              axis=1) for x in (a, b) for k in range(4)])
+        layers = max(1, round(span / float(np.median(edge[edge > 0]))))
+    if int(layers) < 1 or not middle > 0:
+        raise ValueError("a bridge needs a layer or more and a middle above 0")
+    # A cubic from a to b for every node. Its direction at the ends: the node's own straight way,
+    # or the patches' normals, the same for all nodes.
+    t = np.linspace(0.0, 1.0, int(layers) + 1)[:, None, None]
+    leave = bend * span * normal(a, one.faces) + (1 - bend) * (b - a)
+    arrive = -bend * span * normal(two.points, two.faces) + (1 - bend) * (b - a)
+    points = (a + (b - a) * (3 * t**2 - 2 * t**3) + (t**3 - 2 * t**2 + t) * leave
+              + (t**3 - t**2) * arrive)
+    centre = points.mean(axis=1, keepdims=True)
+    points = centre + (points - centre) * (1 + (middle - 1) * np.sin(np.pi * t) ** 2)
+    n = len(a)
+    points = points.reshape(-1, 3)
+    return SolidMesh(points, _swept(points, one.faces, [(k * n, (k + 1) * n)
+                                                        for k in range(int(layers))]))
 
 
 def join(*meshes):
-    """One mesh of several (all faces or all solids): nodes at the same place become one."""
+    """One mesh of several, all faces, all solids or all shells: nodes at one place are fused."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     from scipy.spatial import cKDTree
 
     if not meshes or len({type(m) for m in meshes}) != 1:
-        raise ValueError("join takes faces or solids, not both")
-    name = "faces" if isinstance(meshes[0], FaceMesh) else "cells"
+        raise ValueError("join takes faces, solids or shells, not a mixture")
+    name = "cells" if isinstance(meshes[0], SolidMesh) else "faces"
     starts = np.cumsum([0] + [len(m.points) for m in meshes])
     points = np.concatenate([m.points for m in meshes])
     cells = np.concatenate([getattr(m, name) + s for m, s in
@@ -392,27 +510,54 @@ def join(*meshes):
 
 
 def add_mesh(deck, mesh: SolidMesh, part: int | None = None, *, material: int | None = None,
-             title: str | None = None, elform: int = 1, include=None) -> InsertReport:
+             title: str | None = None, elform: int = 1, include=None,
+             onto=None) -> InsertReport:
     """Write ``mesh`` into ``deck`` as new nodes and solids; return what was added.
 
     ``part``: an existing solid part, or None for a new one with ``material``, ``title`` and a
     section of ``elform``. ``include``: the file for it (default: the part's, else the
     master). The mesh is checked as the cards will hold it; ``ValueError``, with the deck
     as it was, when it fails (:meth:`SolidMesh.check`) or the target does not fit. The new
-    nodes are the mesh's own: nothing is fused with what the deck has.
+    nodes are the mesh's own -- unless ``onto`` names parts of the deck (an id or several): where
+    the mesh stands on their nodes it uses those, and is refused where it only touches them.
     """
     mesh = SolidMesh(as_written(mesh.points), mesh.cells)
     found = mesh.check()
     if not found.ok:
         raise InsertError("the mesh did not pass its check:\n" + found.text())
-    report = insert_solids(deck, mesh.points, mesh.cells, part, material=material, title=title,
-                           elform=elform, include=include)
+    points, cells, shared = (mesh.points, mesh.cells, None) if onto is None else \
+        meet(deck, mesh.points, mesh.cells, mesh.skin(), onto)
+    report = insert_solids(deck, points, cells, part, shared=shared, material=material,
+                           title=title, elform=elform, include=include)
     if found.pentas:
         report.notes.append(f"{found.pentas} pentahedra: ESORT = 1 on *CONTROL_SOLID gives "
                             "them their own element formulation")
     if elform == 1 and report.new_part:
         report.notes.append("ELFORM 1 (one point) needs hourglass control, *HOURGLASS")
     return report
+
+
+def add_shells(deck, mesh: ShellMesh, part: int | None = None, *, material: int | None = None,
+               thickness: float | None = None, title: str | None = None, elform: int = 16,
+               include=None, onto=None) -> InsertReport:
+    """Write ``mesh`` into ``deck`` as new nodes and shells; return what was added.
+
+    As :func:`add_mesh`, ``onto`` included: a tube given the part it is plugged into shares that
+    part's nodes. A new part needs ``material`` and ``thickness``.
+    """
+    mesh = ShellMesh(as_written(mesh.points), np.asarray(mesh.faces, dtype=np.int64))
+    found = mesh.check()
+    if found:
+        raise InsertError("the mesh did not pass its check:\n" + "\n".join(found))
+    if part is not None and thickness is not None:
+        raise InsertError(f"the thickness is for a new part; part {part} keeps its section's")
+    if part is None and not (thickness is not None and thickness > 0):
+        raise InsertError("a new shell part needs a thickness above 0")
+    points, faces, shared = (mesh.points, mesh.faces, None) if onto is None else \
+        meet(deck, mesh.points, mesh.faces, mesh.faces, onto)
+    return insert_solids(deck, points, faces, part, shared=shared, material=material,
+                         title=title, elform=elform, include=include, family="shell",
+                         thickness=thickness)
 
 
 # ------------------------------------------------------------------------------------------
@@ -481,9 +626,24 @@ def _mirrored(cells: np.ndarray) -> np.ndarray:
     return out
 
 
-def _compacted(points, cells) -> SolidMesh:
+def _levels(length, layers) -> np.ndarray:
+    z = (np.linspace(0.0, float(length), int(layers or 1) + 1) if np.ndim(length) == 0
+         else np.asarray(length, dtype=float))
+    if len(z) < 2 or not (np.diff(z) > 0).all():
+        raise ValueError("an extrusion needs increasing positions and a positive length")
+    return z
+
+
+def _along(points, axis: str) -> np.ndarray:
+    order = {"x": [2, 0, 1], "y": [1, 2, 0], "z": [0, 1, 2]}.get(str(axis).lower())
+    if order is None:
+        raise ValueError(f"axis is 'x', 'y' or 'z', not {axis!r}")
+    return points[:, order]
+
+
+def _compacted(points, cells) -> tuple[np.ndarray, np.ndarray]:
     used, index = np.unique(cells, return_inverse=True)
-    return SolidMesh(points[used], index.reshape(cells.shape))
+    return points[used], index.reshape(cells.shape)
 
 
 # ------------------------------------------------------------------------------------------
@@ -539,26 +699,30 @@ def _pieces(cells, n: int) -> int:
 
 def _hanging(points, cells) -> int:
     """How many free-surface nodes lie on a free edge (its ends included) they are no part of."""
-    from scipy.spatial import cKDTree
+    return len(on_edges(points, free_faces(_compact(_solid_faces(cells + 1))) - 1))
 
-    faces = _compact(_solid_faces(cells + 1)) - 1
-    _, index, count = np.unique(_face_keys(faces + 1), axis=0, return_index=True,
-                                return_counts=True)
-    free = faces[index[count == 1]]
-    edges = np.sort(np.concatenate([free[:, [k, (k + 1) % 4]] for k in range(4)]), axis=1)
-    edges = np.unique(edges[edges[:, 0] != edges[:, 1]], axis=0)
-    nodes = np.unique(free)
-    a, b = points[edges[:, 0]], points[edges[:, 1]]
-    length = np.linalg.norm(b - a, axis=1)
-    near = cKDTree(points[nodes]).query_ball_point((a + b) / 2, length / 2 * (1 + 1e-4))
-    edge = np.repeat(np.arange(len(edges)), [len(x) for x in near])
-    node = nodes[np.concatenate([np.asarray(x, dtype=np.int64) for x in near])]
-    other = (node != edges[edge, 0]) & (node != edges[edge, 1])
-    edge, node = edge[other], node[other]
-    along = (b - a)[edge] / length[edge][:, None]
-    rel = points[node] - a[edge]
-    off = np.linalg.norm(rel - np.einsum("ij,ij->i", rel, along)[:, None] * along, axis=1)
-    return len(np.unique(node[off < 1e-4 * length[edge]]))
+
+def _face_normals(p) -> np.ndarray:
+    """Twice-area normals of ``(m, 4, 3)`` quads; of a triangle (last corner repeated) alike."""
+    return np.cross(p[:, 2] - p[:, 0], p[:, 3] - p[:, 1])
+
+
+def _corner_sines(points, faces) -> np.ndarray:
+    """The worst corner of every quad and triangle in space: the sine of its angle, negative
+    where the face folds back on itself."""
+    p = points[faces]
+    up = _face_normals(p)
+    size = np.linalg.norm(up, axis=1, keepdims=True)
+    up = up / np.where(size > 0, size, 1)
+    out = np.where(size[:, 0] > 0, 1.0, 0.0)
+    for count, rows in ((4, faces[:, 2] != faces[:, 3]), (3, faces[:, 2] == faces[:, 3])):
+        for k in range(count):
+            u = p[rows, (k + 1) % count] - p[rows, k]
+            v = p[rows, (k - 1) % count] - p[rows, k]
+            both = np.linalg.norm(u, axis=1) * np.linalg.norm(v, axis=1)
+            sine = np.einsum("ij,ij->i", np.cross(u, v), up[rows]) / np.where(both > 0, both, 1)
+            out[rows] = np.minimum(out[rows], sine)
+    return out
 
 
 # ------------------------------------------------------------------------------------------

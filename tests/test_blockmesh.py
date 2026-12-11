@@ -167,3 +167,147 @@ def test_section_face_reads_plain_data():
     for bad in ({"circle": [1, 2]}, {"tube": [4, 5]}, {"rectangle": [1, -1]}, {}):
         with pytest.raises(ValueError):
             bm.section_face(bad, 1)
+
+
+# -- bridges, walls, and joining onto what the deck has ---------------------------------
+
+
+def _side(box, axis: int, sign: int):
+    return box.patch(lambda c, n: n[:, axis] * sign > 0.9)
+
+
+def _box(corner, size, parts):
+    x, y, z = (np.linspace(c, c + s, n + 1) for c, s, n in zip(corner, size, parts, strict=True))
+    return bm.extrude(bm.grid(x, y), z)
+
+
+def test_patch_takes_outer_faces_and_refuses_none():
+    box = _box((0, 0, 0), (30, 20, 10), (3, 2, 1))
+    top = _side(box, 2, 1)
+    assert len(top.faces) == 6 and len(top.points) == 12 and set(top.points[:, 2]) == {10}
+    with pytest.raises(ValueError, match="no outer face"):
+        box.patch(lambda c, n: c[:, 0] > 99)
+
+
+def test_bridge_connects_two_bodies_of_another_size_and_numbering():
+    one = _box((0, 0, 0), (10, 20, 12), (2, 4, 3))
+    two = _box((60, 40, 30), (10, 8, 6), (1, 4, 3))
+    two = bm.SolidMesh(two.points[::-1], len(two.points) - 1 - two.cells)     # other numbers
+    link = bm.bridge(_side(one, 0, 1), _side(two, 0, -1), layers=10)
+    assert len(link.cells) == 120 and link.check().ok
+    whole = bm.join(one, two, link).check()
+    assert whole.ok and whole.pieces == 1
+    p = link.points.reshape(11, -1, 3)                   # square to the faces at both ends
+    for step in (p[1] - p[0], p[-1] - p[-2]):
+        assert (step[:, 0] > 5 * np.abs(step[:, 1:]).max(axis=1)).all()
+
+
+def test_a_straight_bridge_is_the_body_between():
+    one, two = _box((0, 0, 0), (5, 10, 10), (1, 2, 2)), _box((25, 0, 0), (5, 10, 10), (1, 2, 2))
+    ends = _side(one, 0, 1), _side(two, 0, -1)
+    for bend in (0.0, 1.0):
+        link = bm.bridge(*ends, bend=bend)
+        assert len(link.cells) == 4 * 4 and link.check().volume == pytest.approx(2000)
+    waist = bm.bridge(*ends, layers=8, middle=0.5)
+    assert np.ptp(waist.points.reshape(9, -1, 3)[4][:, 1]) == pytest.approx(5)
+
+
+def test_a_bridge_turns_a_corner_with_triangles_in_the_patch():
+    face = bm.fill_outline(bm.circle(20, size=5), 5)
+    assert face.triangles
+    rod = bm.extrude(face, 20, 4)
+    quarter = np.array([[0, 0, -1], [0, 1, 0], [1, 0, 0]])          # about y: up becomes +x
+    other = bm.SolidMesh(rod.points @ quarter + [40, 0, 60], rod.cells)
+    link = bm.bridge(rod.patch(lambda c, n: c[:, 2] > 19.9),
+                     other.patch(lambda c, n: c[:, 0] < 40.1), layers=14)
+    found = bm.join(rod, link, other).check()
+    assert found.ok and found.pieces == 1 and found.pentas == face.triangles * 22
+
+
+def test_a_bridge_refuses_patches_of_another_layout():
+    left = _side(_box((0, 0, 0), (5, 10, 10), (1, 2, 6)), 0, 1)
+    for parts, why in (((1, 2, 5), "the patches differ"), ((1, 3, 4), "differ|another layout")):
+        with pytest.raises(ValueError, match=why):
+            bm.bridge(left, _side(_box((30, 0, 0), (5, 10, 10), parts), 0, -1))
+    pair = bm.ShellMesh(np.array([[x, y, 0.0] for x in (0, 1, 5, 6) for y in (0, 1)]),
+                        [[0, 2, 3, 1], [4, 6, 7, 5]])
+    with pytest.raises(ValueError, match="several pieces"):
+        bm.bridge(pair, pair.moved([0, 0, 9]))
+
+
+def test_extrude_line_makes_walls_open_and_closed():
+    tube = bm.extrude_line(bm.circle(20, size=3), [0, 5, 20])
+    middle = tube.points[tube.faces].mean(axis=1)
+    p = tube.points[tube.faces]
+    out = np.cross(p[:, 2] - p[:, 0], p[:, 3] - p[:, 1])
+    assert (np.einsum("ij,ij->i", out[:, :2], middle[:, :2]) > 0).all() and tube.check() == []
+    angle = bm.extrude_line([(0, 0), (10, 0), (10, 10)], 30, 3, closed=False)
+    assert len(angle.faces) == 6 and np.ptp(angle.along("x").points[:, 0]) == 30
+    folded = bm.ShellMesh(angle.points, angle.faces[:, [0, 2, 1, 3]])
+    assert "flat or folded" in folded.check()[0]
+    loose = bm.ShellMesh(np.concatenate([angle.points, angle.points + [0, 5, 0]]),
+                         np.concatenate([angle.faces, angle.faces + len(angle.points)]))
+    assert "not connected" in loose.check()[0]
+
+
+def test_onto_shares_nodes_between_parts_of_solids_and_shells():
+    deck = _deck()
+    plate = bm.join(bm.extrude(bm.fill_outline(bm.rectangle(60, 40), 5, holes=[
+        bm.circle(20, (30, 20), size=5)]), 10, 2), _box((0, -5, 0), (60, 5, 10), (12, 1, 2)))
+    base = bm.add_mesh(deck, plate, material=1, title="plate")
+    block = bm.add_mesh(deck, _box((0, -5, 10), (60, 5, 10), (12, 1, 2)), material=1,
+                        title="rib", onto=base.part)
+    assert len(block.shared_ids) == 26 and block.part != base.part
+    tube = bm.extrude_line(bm.circle(20, (30, 20), size=5), [-40, -20, 0, 5, 10])
+    pipe = bm.add_shells(deck, tube, material=1, thickness=2, title="pipe", onto=[base.part])
+    n = len(bm.circle(20, size=5))
+    assert len(pipe.shared_ids) == 3 * n and len(pipe.node_ids) == 2 * n
+    assert "shell(s)" in pipe.text() and f"{3 * n} shared" in pipe.text()
+    back = read_string(deck.write_string())
+    assert back.validate().ok and back.part_element_family(pipe.part) == "shell"
+    both = set(back.get_part_nodes(pipe.part)) & set(back.get_part_nodes(base.part))
+    assert both == set(pipe.shared_ids.tolist())
+    section = back.graph.sections[back.part(pipe.part).values["secid"]]
+    assert section.t1 == 2 and section.elform == 16
+
+
+def test_onto_refuses_a_seam_that_only_touches_and_leaves_the_deck_alone():
+    deck = _deck()
+    base = bm.add_mesh(deck, _box((0, 0, 0), (40, 40, 10), (4, 4, 1)), material=1)
+    before = deck.write_string()
+    wall = bm.extrude_line([(0, 0), (20, 0)], 10, closed=False)
+    for make, mesh, onto, why in (
+            (bm.add_mesh, _box((0, 0, 10), (40, 40, 10), (8, 4, 1)), base.part, "only touches"),
+            (bm.add_mesh, _box((0, 0, 10), (20, 20, 5), (2, 1, 1)), base.part, "only touches"),
+            (bm.add_mesh, _box((0, 0, 11), (40, 40, 10), (4, 4, 1)), base.part, "no node of the"),
+            (bm.add_mesh, _box((0, 0, 10), (40, 40, 10), (4, 4, 1)), 77, "no part 77"),
+            (bm.add_shells, wall, base.part, "only touches")):
+        options = {"thickness": 1.0} if make is bm.add_shells else {}
+        with pytest.raises(ValueError, match=why):
+            make(deck, mesh, material=1, onto=onto, **options)
+        assert deck.write_string() == before
+    with pytest.raises(ValueError, match="needs a thickness"):
+        bm.add_shells(deck, wall, material=1)
+    with pytest.raises(ValueError, match="not a shell part"):
+        bm.add_shells(deck, wall, base.part)
+    assert deck.write_string() == before
+
+
+def test_a_failed_write_takes_the_shells_back(monkeypatch):
+    deck = _deck()
+    wall = bm.extrude_line([(0, 0), (20, 0)], 10, closed=False)
+    first = bm.add_shells(deck, wall, material=1, thickness=1.0)
+    before = deck.write_string()
+    again = bm.add_shells(deck, wall.moved([0, 50, 0]), first.part)
+    assert not again.new_part
+
+    deck = read_string(before)
+    real = type(deck).add_element_arrays
+
+    def broken(self, *args, **kwargs):
+        real(self, *args, **kwargs)
+        raise RuntimeError("at the end")
+    monkeypatch.setattr(type(deck), "add_element_arrays", broken)
+    with pytest.raises(RuntimeError, match="at the end"):
+        bm.add_shells(deck, wall.moved([0, 50, 0]), first.part)
+    assert deck.write_string() == before

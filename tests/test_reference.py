@@ -108,7 +108,9 @@ def test_reference_fits_its_budget():
     # 28 000 until Deck.add_shells_on_faces (+125: one name and its signature)
     # 28 100 until Tools.blockmesh / Tools.tetmesh (+1 700: two entries, five names,
     # their signatures and examples)
-    assert len(text) < 29_800
+    # 29 800 until Tools.blockmesh.bridge / add_shells (+500: two names, their signatures,
+    # a clause of the note)
+    assert len(text) < 30_400
     assert text.startswith("# HBMToolbox")
     for topic in ref.TOPICS:
         assert f"## {topic.title}" in text

@@ -1,4 +1,4 @@
-"""Putting a solid mesh made from numbers into a deck -- the part the meshers share.
+"""Putting a mesh made from numbers into a deck -- the part the meshers share.
 
 :mod:`.tetmesh.fill` and :mod:`.blockmesh` make points and cells; what it takes to
 write them is the same for both and is here: the file they go to, ids from its label
@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
+
+from ._faces import _compact, _face_keys, _solid_faces, solid_corners
 
 
 class InsertError(ValueError):
@@ -28,13 +30,19 @@ class InsertReport:
     element_ids: np.ndarray
     include: str | None
     notes: list[str] = field(default_factory=list)
+    family: str = "solid"
+    #: Nodes the deck had already, which the new elements use (``onto=``).
+    shared_ids: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int64))
 
     def text(self) -> str:
         where = f", in {self.include}" if self.include else ""
         made = (f"new part {self.part} (section {self.section})" if self.new_part
                 else f"part {self.part}")
         nodes = f" (ids {_span(self.node_ids)})" if len(self.node_ids) else ""
-        lines = [f"{made}: {len(self.element_ids)} solid(s) (ids {_span(self.element_ids)}), "
+        if len(self.shared_ids):
+            nodes += f", {len(self.shared_ids)} shared with parts it joins"
+        lines = [f"{made}: {len(self.element_ids)} {self.family}(s) "
+                 f"(ids {_span(self.element_ids)}), "
                  f"{len(self.node_ids)} new node(s){nodes}{where}"]
         return "\n".join(lines + [f"note: {n}" for n in self.notes])
 
@@ -80,8 +88,10 @@ def resolve_include(deck, include):
 
 def insert_solids(deck, points, cells, part: int | None = None, *, shared=None,
                   material: int | None = None, title: str | None = None, elform: int = 1,
-                  include=None, beside: int | None = None) -> InsertReport:
-    """Write ``cells`` (``(m, 4)`` tets or ``(m, 8)``, indices) over ``points``.
+                  include=None, beside: int | None = None, family: str = "solid",
+                  thickness: float | None = None) -> InsertReport:
+    """Write ``cells`` (``(m, 4)`` tets or ``(m, 8)``, indices) over ``points`` -- or, with
+    ``family`` ``"shell"``, ``(m, 4)`` shells, a new section with ``thickness``.
 
     ``shared``: node ids of the first ``len(shared)`` points, which the deck has
     already; the rest are new. ``part``: an existing solid part, or None for a new one
@@ -92,28 +102,30 @@ def insert_solids(deck, points, cells, part: int | None = None, *, shared=None,
     shared = np.zeros(0, dtype=np.int64) if shared is None else np.asarray(shared, np.int64)
     part = None if part is None else int(part)
     include = check_target(deck, part, material=material, title=title, include=include,
-                           beside=beside)
+                           beside=beside, family=family)
 
     undo = _Snapshot(deck)
     try:
         section, new = None, part is None
         if new:
-            part, section = _new_part(deck, include, int(material), title, elform)
+            part, section = _new_part(deck, include, int(material), title, elform, family,
+                                      thickness)
         fresh = np.asarray(points, dtype=np.float64)[len(shared):]
         nids = np.asarray(deck.get_new_ids("node", len(fresh), include), dtype=np.int64)
         if len(fresh):
             deck._append_node_columns(nids, *fresh.T, include=include)
         eids = np.asarray(deck.get_new_ids("element", len(cells), include), dtype=np.int64)
-        deck.add_element_arrays("solid", eids, np.full(len(eids), part),
+        deck.add_element_arrays(family, eids, np.full(len(eids), part),
                                 np.concatenate([shared, nids])[cells], include=include)
     except BaseException:
         undo.restore()
         raise
-    return InsertReport(part, section, new, nids, eids, getattr(include, "filename", None))
+    return InsertReport(part, section, new, nids, eids, getattr(include, "filename", None),
+                        family=family, shared_ids=shared)
 
 
 def check_target(deck, part: int | None, *, material=None, title=None, include=None,
-                 beside: int | None = None):
+                 beside: int | None = None, family: str = "solid"):
     """Raise :class:`InsertError` if :func:`insert_solids` would refuse this target;
     return the include file it would write to. Worth asking before a long meshing."""
     if part is not None:
@@ -121,7 +133,7 @@ def check_target(deck, part: int | None, *, material=None, title=None, include=N
         if material is not None or title is not None:
             raise InsertError(f"material and title are for a new part; part {part} keeps "
                               "its own")
-        _require_solid(deck, part)
+        _require_family(deck, part, family)
     elif material is None:
         raise InsertError("a new part needs a material: pass the id of one in the deck")
     elif deck.material(int(material)) is None:
@@ -129,13 +141,13 @@ def check_target(deck, part: int | None, *, material=None, title=None, include=N
     return _target_file(deck, include, part if part is not None else beside)
 
 
-def _require_solid(deck, part: int) -> None:
+def _require_family(deck, part: int, wanted: str) -> None:
     if deck.part(part) is None:
         raise InsertError(f"the deck has no part {part}")
     family = deck.part_element_family(part)
-    if family != "solid":
-        raise InsertError(f"part {part} is not a solid part (its section makes it "
-                          f"{family or 'nothing the deck defines'}); name a solid part, or "
+    if family != wanted:
+        raise InsertError(f"part {part} is not a {wanted} part (its section makes it "
+                          f"{family or 'nothing the deck defines'}); name a {wanted} part, or "
                           "none for a new one")
 
 
@@ -154,12 +166,17 @@ def _target_file(deck, include, beside: int | None):
     return include
 
 
-def _new_part(deck, include, material: int, title: str | None,
-              elform: int) -> tuple[int, int]:
+def _new_part(deck, include, material: int, title: str | None, elform: int,
+              family: str = "solid", thickness: float | None = None) -> tuple[int, int]:
     pid = deck.get_new_part_id(include)
     secid = deck.get_new_section_id(include)
     title = title or f"part {pid}"
-    section = deck.add_solid_section(secid, title)
+    if family == "shell":
+        section = deck.add_shell_section(secid, title)
+        section.nip = 5
+        section.t1 = section.t2 = section.t3 = section.t4 = float(thickness)
+    else:
+        section = deck.add_solid_section(secid, title)
     section.elform = elform
     card = deck.add_part(pid, title, secid=secid, mid=material)
     if include is not None:
@@ -168,8 +185,121 @@ def _new_part(deck, include, material: int, title: str | None,
     return pid, secid
 
 
+# ------------------------------------------------------------------------------------------
+# meeting what the deck has
+# ------------------------------------------------------------------------------------------
+
+def free_faces(faces) -> np.ndarray:
+    """Those of ``faces`` (ids from 1, a triangle with its last repeated) no other one covers."""
+    _, index, count = np.unique(_face_keys(faces), axis=0, return_index=True,
+                                return_counts=True)
+    return faces[np.sort(index[count == 1])]
+
+
+def on_edges(points, faces) -> np.ndarray:
+    """The nodes of ``faces`` (indices) that lie on an edge, its ends included, of one of them
+    without being a node of that edge: where meshes touch and are not connected."""
+    from scipy.spatial import cKDTree
+
+    edges = np.sort(np.concatenate([faces[:, [k, (k + 1) % 4]] for k in range(4)]), axis=1)
+    edges = np.unique(edges[edges[:, 0] != edges[:, 1]], axis=0)
+    nodes = np.unique(faces)
+    a, b = points[edges[:, 0]], points[edges[:, 1]]
+    length = np.linalg.norm(b - a, axis=1)
+    near = cKDTree(points[nodes]).query_ball_point((a + b) / 2, length / 2 * (1 + 1e-4))
+    edge = np.repeat(np.arange(len(edges)), [len(x) for x in near])
+    node = nodes[np.concatenate([np.asarray(x, dtype=np.int64) for x in near])]
+    other = (node != edges[edge, 0]) & (node != edges[edge, 1])
+    edge, node = edge[other], node[other]
+    along = (b - a)[edge] / length[edge][:, None]
+    rel = points[node] - a[edge]
+    off = np.linalg.norm(rel - np.einsum("ij,ij->i", rel, along)[:, None] * along, axis=1)
+    return np.unique(node[off < 1e-4 * length[edge]])
+
+
+def meet(deck, points, cells, faces, parts):
+    """A mesh's points ordered for :func:`insert_solids`, those first that stand on a node of
+    ``parts``: ``(points, cells, shared node ids)``.
+
+    A point stands on a node within a hundredth of the mesh's shortest edge, and takes its
+    place. ``faces``: the mesh's outer faces. :class:`InsertError` when no point does, or when
+    the mesh touches the parts elsewhere without sharing the node there.
+    """
+    from scipy.spatial import cKDTree
+
+    parts = [int(p) for p in np.atleast_1d(parts)]
+    missing = [p for p in parts if deck.part(p) is None]
+    if missing:
+        raise InsertError(f"the deck has no part {missing[0]} to join the mesh onto")
+    ids, theirs = _surface_of(deck, parts)
+    if not len(ids):
+        raise InsertError("the parts to join the mesh onto have no shells or solids")
+    xyz = deck.geometry.coordinates_of(ids)
+    corners = points[cells]
+    edge = np.concatenate([np.linalg.norm(corners[:, k] - corners[:, (k + 1) % cells.shape[1]],
+                                          axis=1) for k in range(cells.shape[1])])
+    reach = 0.01 * float(edge[edge > 0].min())
+    far, at = cKDTree(xyz).query(points)
+    held = far <= reach
+    where = "part " + ", ".join(map(str, parts))
+    if not held.any():
+        raise InsertError(f"no node of the mesh stands on a node of {where}: the nearest is "
+                          f"{float(far.min()):.4g} away")
+    if len(np.unique(at[held])) < held.sum():
+        raise InsertError(f"several nodes of the mesh stand on one node of {where}")
+    used = np.unique(faces)
+    mine = used[~held[used]]
+    others = np.setdiff1d(np.arange(len(ids)), at[held])
+    loose = np.concatenate([points[mine][_lies_on(points[mine], xyz, theirs, reach)],
+                            xyz[others][_lies_on(xyz[others], points, faces, reach)]])
+    if len(loose):
+        place = ", ".join(f"{x:.4g}" for x in loose[0])
+        raise InsertError(f"the mesh meets {where} at {int(held.sum())} node(s), but at "
+                          f"{len(loose)} more it only touches, the first at ({place}): give "
+                          "both the same divisions there")
+    order = np.concatenate([np.flatnonzero(held), np.flatnonzero(~held)])
+    rank = np.empty(len(order), dtype=np.int64)
+    rank[order] = np.arange(len(order))
+    placed = np.where(held[:, None], xyz[at], points)
+    return placed[order], rank[cells], ids[at[held]]
+
+
+def _lies_on(points, vertices, faces, reach: float) -> np.ndarray:
+    """Which of ``points`` are within ``reach`` of the surface ``vertices[faces]``."""
+    from .closest_point import nearest_on_surface
+
+    out = np.zeros(len(points), dtype=bool)
+    low, high = vertices[faces].min(axis=(0, 1)) - reach, vertices[faces].max(axis=(0, 1)) + reach
+    near = np.flatnonzero(((points >= low) & (points <= high)).all(axis=1))
+    if len(near):
+        tri = np.concatenate([faces[:, [0, 1, 2]], faces[faces[:, 2] != faces[:, 3]][:, [0, 2, 3]]])
+        out[near] = nearest_on_surface(vertices, tri, points[near])[2] <= reach
+    return out
+
+
+def _surface_of(deck, parts) -> tuple[np.ndarray, np.ndarray]:
+    """The free faces of the solids and the shells of ``parts``: ``(node ids, faces)``, the
+    faces as indices into the ids."""
+    solids, shells = [np.zeros((0, 8), np.int64)], [np.zeros((0, 4), np.int64)]
+    index = deck.graph._part_rows
+    for pid in parts:
+        for kw, rows in index.get(pid, ()):
+            name, conn = kw.name.upper(), kw.rows_connectivity(rows)
+            if name.startswith("*ELEMENT_SOLID"):
+                solids.append(solid_corners(conn))
+            elif name.startswith("*ELEMENT_SHELL"):
+                shells.append(np.asarray(conn, dtype=np.int64)[:, :4])
+    solids, shells = np.concatenate(solids), np.concatenate(shells)
+    faces = [_compact(shells)]
+    if len(solids):
+        faces.append(free_faces(_compact(_solid_faces(solids))))
+    faces = np.concatenate(faces)
+    ids, local = np.unique(faces, return_inverse=True)
+    return ids, local.reshape(-1, 4)
+
+
 class _Snapshot:
-    """The node and solid blocks of a deck as they are, to go back to.
+    """The node, shell and solid blocks of a deck as they are, to go back to.
 
     Appending gives a block a new table and leaves the old one alone, so keeping
     the old ones costs nothing.
@@ -178,14 +308,15 @@ class _Snapshot:
     _ATTRS = ("table", "original_coords", "ortho")
 
     def __init__(self, deck) -> None:
-        from ..DynaParser.keywords.element import ElementSolidKeyword
+        from ..DynaParser.keywords.element import ElementShellKeyword, ElementSolidKeyword
         from ..DynaParser.keywords.node import NodeKeyword
 
         self.deck = deck
         self.before = {id(kw) for kw in deck.keywords}
         self.blocks = [(kw, {a: getattr(kw, a) for a in self._ATTRS if hasattr(kw, a)})
                        for kw in deck.keywords
-                       if isinstance(kw, (NodeKeyword, ElementSolidKeyword))]
+                       if isinstance(kw, (NodeKeyword, ElementShellKeyword,
+                                          ElementSolidKeyword))]
 
     def restore(self) -> None:
         for kw in [k for k in self.deck.keywords if id(k) not in self.before]:
