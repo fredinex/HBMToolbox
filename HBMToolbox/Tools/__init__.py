@@ -206,7 +206,7 @@ __all__ = ["__version__", "Binout", "expand_family", "api_reference", "api_help"
 
 
 def __getattr__(name):
-    if name in ("blockmesh", "tetmesh"):       # the meshers, when first used
+    if name in ("blockmesh", "tetmesh", "boundary"):       # when first used
         import importlib
 
         return importlib.import_module(f".{name}", __name__)

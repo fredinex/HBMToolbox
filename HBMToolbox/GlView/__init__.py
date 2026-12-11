@@ -100,6 +100,7 @@ _LAZY = {
     "scene": None,
     "SectionLayer": "section_layer",
     "section_layer": None,
+    "symbols": None,
 }
 
 # Toolkit-free and GL-free: eager, because they cost nothing and because a

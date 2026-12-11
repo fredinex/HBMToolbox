@@ -67,6 +67,32 @@ kept verbatim are each named as not searched, so ``complete`` says whether the
 list can be trusted to be all. THUMS AM50 V4.1, two femur parts: under half a
 second.
 
+What is held, moved and set going
+---------------------------------
+
+A ``*BOUNDARY_SPC_SET`` names a set, a local system and six flags; which nodes
+are held, and along what, takes three look-ups. :mod:`HBMToolbox.Tools.boundary`
+does them: ``conditions(deck)`` returns every ``*BOUNDARY_SPC``,
+``*BOUNDARY_PRESCRIBED_MOTION`` / ``_FINAL_GEOMETRY`` and ``*INITIAL_...``
+condition with its nodes (or elements) and the **global** directions it holds
+or moves them along -- sets expanded, ``*DEFINE_COORDINATE_...`` and
+``*DEFINE_VECTOR`` applied, ``&parameters`` resolved.
+
+.. code-block:: python
+
+   from HBMToolbox.Tools import boundary
+
+   for c in boundary.conditions(deck):
+       print(c.kind, c.text(), len(c.nodes), "node(s)")
+
+``conditions_of(deck, keyword)`` reads one card against the deck, also a card
+that is not in it. What cannot be worked out is said in ``Condition.notes``
+(in ``text()`` too): a set the deck does not define, the box of an
+``*INITIAL_VELOCITY``, a DOF that is not covered. ``boundary.unread(deck)``
+names the boundary and initial keywords that the parser does not model.
+:mod:`HBMToolbox.GlView.symbols` makes the shapes to draw them with: arrows,
+cones, turning arrows and rings, as triangles.
+
 The library, described for a language model
 -------------------------------------------
 

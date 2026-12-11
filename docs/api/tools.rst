@@ -220,6 +220,12 @@ Unit systems
 .. automodule:: HBMToolbox.Tools.units.convert
    :members: convert_deck, UnitConverter, UnitConversionReport
 
+Boundary and initial conditions
+-------------------------------
+
+.. automodule:: HBMToolbox.Tools.boundary
+   :members:
+
 Colours and coordinate systems
 ------------------------------
 
