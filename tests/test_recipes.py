@@ -214,6 +214,19 @@ def test_a_failing_recipe_makes_no_version(ws):
                            "and makes no version"
 
 
+def test_the_mesh_recipes_make_tets_of_a_size(tmp_path):
+    (tmp_path / "box").mkdir()
+    (tmp_path / "box" / "main.k").write_text(_box_deck())
+    ws = Workspace(tmp_path / "box" / "main.k", tmp_path / "ws")
+    bar = {"section": {"rectangle": [20, 10]}, "length": 40, "size": 5, "material": 1}
+    result = ws.run(rl.get("mesh_extrusion").code(**bar, elements="tetra"))
+    assert result.ok and "surface mesh of size 5" in result.stdout, result.stderr
+    result = ws.run(rl.get("fill_with_tets").code(hull_parts=[4], material=1, size=3))
+    assert result.ok and "surface mesh of size 3" in result.stdout, result.stderr
+    assert "share no node with the tets" in result.stdout
+    assert not ws.run(rl.get("mesh_extrusion").code(**bar, elements="wedge")).ok
+
+
 def test_the_mesh_recipes_fail_in_words_and_make_no_version(ws):
     for name, params, why in (
             ("fill_with_tets", {"hull_parts": [2], "material": 1}, "open_edges"),

@@ -1,0 +1,158 @@
+"""The surface meshed to a size, and the tets that stand on it."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from HBMToolbox import DynaParser
+from HBMToolbox.Tools import blockmesh as bm
+from HBMToolbox.Tools import tetmesh
+from HBMToolbox.Tools.tetmesh._refine_seed import inside_body
+from HBMToolbox.Tools.tetmesh.fill import FillError, _closed, _hull
+
+
+def given(mesh):
+    """The skin of a solid mesh as an outward triangle surface."""
+    prepared = _closed(_hull(mesh.points, mesh.skin()), "no hull")
+    return prepared.points, prepared.tri_index
+
+
+def tube(outer=40, inner=24, length=30, size=4):
+    return bm.extrude(bm.section_face({"tube": [outer, inner]}, size), length, length // size)
+
+
+def closed(mesh) -> bool:
+    return tetmesh.diagnose(_hull(mesh.points, mesh.tri)).ok
+
+
+@pytest.mark.parametrize("size", [3.0, 6.0])
+def test_edges_come_out_at_the_size_asked_for(size):
+    mesh = tetmesh.remesh_surface(*given(tube()), size)
+    edges = mesh.edge_lengths()
+    assert np.median(edges) == pytest.approx(size, rel=0.1)
+    assert np.mean((edges > 0.6 * size) & (edges < 1.5 * size)) > 0.95
+    assert np.percentile(mesh.min_angles(), 1) > 25
+    assert closed(mesh)
+    assert mesh.volume == pytest.approx(mesh.given, rel=0.03)
+
+
+def test_a_block_keeps_its_shape_exactly():
+    block = bm.extrude(bm.grid([0, 30], [0, 20]), 10, 1)          # 12 triangles to start from
+    mesh = tetmesh.remesh_surface(*given(block), 4)
+    assert mesh.volume == pytest.approx(6000, rel=1e-9)
+    corners = {tuple(p) for p in np.round(mesh.points, 9)}
+    assert {(x, y, z) for x in (0.0, 30.0) for y in (0.0, 20.0) for z in (0.0, 10.0)} <= corners
+    on_wall = (np.isclose(mesh.points, 0) | np.isclose(mesh.points, [30, 20, 10])).any(axis=1)
+    assert on_wall.all()
+
+
+def test_the_rims_of_a_tube_stay():
+    mesh = tetmesh.remesh_surface(*given(tube()), 4)
+    ends = np.isclose(mesh.points[:, 2], 0) | np.isclose(mesh.points[:, 2], 30)
+    r = np.hypot(*mesh.points[ends][:, :2].T)
+    assert (r > 19.6).sum() >= 2 * 25 and (r < 12.01).sum() >= 2 * 15     # both rings, both ends
+
+
+def test_a_small_hole_is_not_meshed_away():
+    plate = bm.extrude(bm.fill_outline(bm.rectangle(40, 40), 2, [bm.circle(4, (20, 20), 1)]), 8, 4)
+    mesh = tetmesh.remesh_surface(*given(plate), 6)
+    assert closed(mesh)
+    inside = np.hypot(*(mesh.points[:, :2] - 20).T) < 2.01
+    assert inside.sum() >= 14                                    # 7 or more nodes to a ring
+
+
+def test_the_same_every_time_and_wherever_it_lies():
+    points, tri = given(tube())
+    one, two = (tetmesh.remesh_surface(points, tri, 5) for _ in range(2))
+    assert np.array_equal(one.points, two.points) and np.array_equal(one.tri, two.tri)
+    far = tetmesh.remesh_surface(points * 1e-3 + [2000, 0, 0], tri, 5e-3)
+    assert closed(far) and np.median(far.edge_lengths()) == pytest.approx(5e-3, rel=0.1)
+
+
+def test_what_is_no_size_or_no_closed_surface_is_refused():
+    points, tri = given(tube())
+    for size in (0, -1, np.nan):
+        with pytest.raises(ValueError, match="size"):
+            tetmesh.remesh_surface(points, tri, size)
+    with pytest.raises(ValueError, match="not closed"):
+        tetmesh.remesh_surface(points, tri[1:], 5)
+    with pytest.raises(TimeoutError):
+        tetmesh.remesh_surface(points, tri, 2, max_seconds=0)
+
+
+# -- the tets --------------------------------------------------------------------------------
+
+def test_a_body_is_filled_at_the_size(tmp_path):
+    body = tube()
+    fill = tetmesh.compute_body(body.points, body.skin(), size=4)
+    assert fill.ok, fill.text()
+    edges = fill.edge_lengths()
+    assert np.median(edges) == pytest.approx(4, rel=0.1) and edges.max() < 12
+    assert "surface mesh of size 4" in fill.text()
+
+    deck = DynaParser.Deck()
+    deck.add_material_elastic(1)
+    report = fill.apply(deck, material=1, title="tube")
+    assert len(report.node_ids) == fill.added == len(fill.points)
+    deck.write(tmp_path / "tube.k")
+    back = DynaParser.read(tmp_path / "tube.k")
+    assert back.part_element_family(report.part) == "solid"
+    assert back.solid_section(back.part(report.part)["secid"])["elform"] == 13
+
+
+def test_a_thick_body_has_no_long_edges_inside():
+    body = bm.extrude(bm.section_face({"circle": 50}, 6), 50, 8)
+    fill = tetmesh.compute_body(body.points, body.skin(), size=6)
+    assert fill.ok and fill.edge_lengths().max() < 3 * 6
+
+
+@pytest.fixture
+def skin_deck():
+    """A block's skin in coarse shells, part 1."""
+    block = bm.extrude(bm.grid([0, 15, 30], [0, 10, 20]), 20, 2)
+    skin = block.skin()
+    deck = DynaParser.Deck()
+    deck.add_material_elastic(1)
+    deck.add_shell_section(1)
+    deck.add_part(1, "skin", secid=1, mid=1)
+    used = np.unique(skin)
+    deck.add_nodes({int(i) + 1: block.points[i] for i in used})
+    deck.add_element_arrays("shell", np.arange(1, len(skin) + 1), np.ones(len(skin), int), skin + 1)
+    return deck
+
+
+def test_a_hull_in_a_deck_with_a_size(skin_deck):
+    fill = tetmesh.compute_fill(skin_deck, [1], size=5)
+    assert fill.ok and len(fill.prepared) > 3 * len(fill.given)
+    report = fill.apply(skin_deck, material=1)
+    assert len(report.node_ids) == len(fill.points)              # none shared with the shells
+    assert any("share no node" in n for n in report.notes)
+
+
+def test_a_hull_that_moved_meanwhile_is_refused(skin_deck):
+    fill = tetmesh.compute_fill(skin_deck, [1], size=5)
+    skin_deck.filter("*NODE")[0].table.column("x")[0] += 1.0
+    skin_deck.invalidate_graph()
+    with pytest.raises(FillError, match="changed"):
+        fill.apply(skin_deck, material=1)
+
+
+def test_a_size_too_coarse_for_a_thin_wall_is_refused():
+    body = bm.extrude(bm.section_face({"tube": [100, 99.8]}, 10), 50, 5)
+    with pytest.raises(FillError, match="too coarse"):
+        tetmesh.compute_body(body.points, body.skin(), size=10)
+
+
+def test_an_open_surface_is_refused():
+    body = tube()
+    with pytest.raises(FillError, match="not one closed hull"):
+        tetmesh.compute_body(body.points, body.skin()[1:], size=4)
+
+
+def test_inside_body():
+    points, tri = given(tube())
+    p = np.random.default_rng(3).uniform([-22, -22, -2], [22, 22, 32], (3000, 3))
+    r = np.hypot(p[:, 0], p[:, 1])
+    clear = (np.abs(r - 20) > 0.3) & (np.abs(r - 12) > 0.3)      # the rings are polygons
+    want = (r < 20) & (r > 12) & (p[:, 2] > 0) & (p[:, 2] < points[:, 2].max())
+    assert np.array_equal(inside_body(p, points[tri])[clear], want[clear])

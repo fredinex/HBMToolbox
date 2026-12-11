@@ -122,6 +122,14 @@ class SolidMesh:
             raise ValueError(f"axis is 'x', 'y' or 'z', not {axis!r}")
         return SolidMesh(self.points[:, order], self.cells)
 
+    def skin(self) -> np.ndarray:
+        """The outer faces, ``(m, 4)`` indices into ``points`` (a triangle with its last one
+        repeated): the surface to fill with tets instead, ``tetmesh.compute_body``."""
+        faces = _compact(_solid_faces(self.cells + 1))
+        _, first, count = np.unique(_face_keys(faces), axis=0, return_index=True,
+                                    return_counts=True)
+        return faces[np.sort(first[count == 1])] - 1
+
     def check(self) -> MeshCheck:
         """Volumes, corner angles, and whether the blocks really are connected."""
         distinct = _distinct(self.cells)

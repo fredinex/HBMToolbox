@@ -136,6 +136,10 @@ class Tuning:
     nodes from forming at all. Inserted after the recovery instead, the same
     points did much worse (they swallow only the flat tets whose circumspheres
     they happen to lie in). ``offset=0`` switches the layer off.
+    ``core``: also :func:`mesh_hull` only: when positive, a *length*; the start gets a
+    lattice of points so far apart inside the offset layer too (:mod:`._refine_seed`),
+    shaken a little. For a mesh of one size throughout: splitting the long tets of an
+    empty interior until they are small takes far longer and leaves some.
     """
 
     volume_factor: float = 2.25
@@ -155,6 +159,7 @@ class Tuning:
     offset_gap: float = 0.5
     offset_min_depth: float = 0.75
     offset_min_thickness: float = 1.0
+    core: float = 0.0
 
 
 @dataclass
@@ -853,6 +858,29 @@ def refine(prepared: PreparedHull, result: TetResult, *, max_volume: float | Non
     return ref.finish(t0)
 
 
+class _Uniform:
+    """A sizing field that is the same everywhere, as :func:`seed_points` asks one."""
+
+    g = 0.0
+
+    def __init__(self, size: float) -> None:
+        self.cap = size
+
+    def at_many(self, pts) -> np.ndarray:
+        return np.full(len(pts), self.cap)
+
+
+def _with_core(prepared: PreparedHull, seeds, tune: Tuning) -> np.ndarray:
+    """``seeds`` and a lattice of points through the rest of the body."""
+    seeds = np.empty((0, 3)) if seeds is None else seeds
+    core = seed_points(prepared.points, prepared.tri_index, _Uniform(tune.core),
+                       np.concatenate([prepared.points, seeds]), spacing=1.0,
+                       skin=tune.seed_skin, gap=tune.seed_gap)
+    # a perfect lattice has many nodes on one sphere, which makes flat tets
+    shake = np.random.default_rng(20261211).uniform(-0.05, 0.05, core.shape)
+    return np.concatenate([seeds, core + shake * tune.core])
+
+
 def mesh_hull(prepared: PreparedHull, *, max_volume: float | None = None,
               min_dihedral: float = 10.0, radius_edge: float = 2.0, growth: float = 1.3,
               max_points: int | None = None, max_seconds: float | None = None,
@@ -877,6 +905,8 @@ def mesh_hull(prepared: PreparedHull, *, max_volume: float | None = None,
                              mode=tune.offset_mode, clear=tune.offset_clear,
                              gap=tune.offset_gap, min_depth=tune.offset_min_depth,
                              min_thickness=tune.offset_min_thickness)
+    if tune.core > 0.0:
+        seeds = _with_core(prepared, seeds, tune)
     left = None if max_seconds is None else max_seconds - (time.perf_counter() - t0)
     start = tetrahedralize(prepared, max_steiner=max_steiner, seeds=seeds, max_seconds=left)
     t1 = time.perf_counter()

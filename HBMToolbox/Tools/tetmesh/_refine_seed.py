@@ -48,15 +48,21 @@ MIN_GAP = 0.7
 MAX_CANDIDATES = 3_000_000
 
 
-def inside_body(points: np.ndarray, tri_pts: np.ndarray, chunk: int = 4000) -> np.ndarray:
+def inside_body(points: np.ndarray, tri_pts: np.ndarray, chunk: int = 2000) -> np.ndarray:
     """Is each of ``points`` inside the closed surface of triangles ``tri_pts`` ``(m, 3, 3)``?
 
     Parity of the crossings of a ray in a fixed, skew direction (Moller-Trumbore
-    against every triangle, in chunks of points). A point that happens to lie on
+    against the triangles near the ray, in chunks of points). A point that happens to lie on
     a triangle's edge or plane in the ray's way counts as it falls; seeds are
     kept far from the skin, so such a point is thrown away by the distance rule
     anyway, and a miscount would only lose or add one seed.
     """
+    from scipy.spatial import cKDTree
+
+    points = np.asarray(points, dtype=float).reshape(-1, 3)
+    out = np.zeros(len(points), bool)
+    if not len(points) or not len(tri_pts):
+        return out
     d = np.array([0.5612984, 0.3141592, 0.7654321])
     d /= np.linalg.norm(d)
     v0 = tri_pts[:, 0]
@@ -66,16 +72,26 @@ def inside_body(points: np.ndarray, tri_pts: np.ndarray, chunk: int = 4000) -> n
     det = np.einsum("ij,ij->i", e1, pv)
     ok = np.abs(det) > 1e-14 * np.linalg.norm(e1, axis=1) * np.linalg.norm(e2, axis=1)
     inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
-    out = np.zeros(len(points), bool)
+    # seen along the ray a point can only be hit by the triangles around it: those whose
+    # centre is no farther away, in that view, than the widest triangle reaches
+    across = np.linalg.svd(d[None])[2][1:].T
+    flat = tri_pts @ across
+    centre = flat.mean(axis=1)
+    reach = float(np.linalg.norm(flat - centre[:, None], axis=2).max()) * (1 + 1e-9)
+    tree = cKDTree(centre)
     for s in range(0, len(points), chunk):
-        p = points[s:s + chunk]
-        tv = p[:, None, :] - v0[None]                                   # (c, m, 3)
-        u = np.einsum("cmi,mi->cm", tv, pv) * inv
-        qv = np.cross(tv, e1[None])
-        v = qv @ d * inv
-        t = np.einsum("mi,cmi->cm", e2, qv) * inv
-        hit = ok[None] & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0)
-        out[s:s + chunk] = hit.sum(axis=1) % 2 == 1
+        near = tree.query_ball_point(points[s:s + chunk] @ across, reach)
+        owner = np.repeat(np.arange(len(near)), [len(x) for x in near])
+        if not len(owner):
+            continue
+        m = np.concatenate([np.asarray(x, dtype=np.int64) for x in near])
+        tv = points[s + owner] - v0[m]
+        u = np.einsum("ij,ij->i", tv, pv[m]) * inv[m]
+        qv = np.cross(tv, e1[m])
+        v = qv @ d * inv[m]
+        t = np.einsum("ij,ij->i", e2[m], qv) * inv[m]
+        hit = ok[m] & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0)
+        out[s:s + chunk] = np.bincount(owner[hit], minlength=len(near)) % 2 == 1
     return out
 
 

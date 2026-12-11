@@ -219,8 +219,8 @@ of writing one: one tool call, no error-fix turns, output known in advance.
      - ``ENDTIM``; with several ``*CONTROL_TERMINATION`` cards it lists them
        and fails, so the model asks which
    * - ``add_elastic_material``, ``mesh_extrusion``, ``fill_with_tets``
-     - a material; a beam, plate, tube or cylinder in hexahedra; tetrahedra in
-       a closed shell surface
+     - a material; a beam, plate, tube or cylinder in hexahedra or tetrahedra;
+       tetrahedra in a closed shell surface, of a given size if wanted
    * - ``extract_parts(parts)``
      - the parts as a self-contained model
    * - ``renumber(offset, kinds)``, ``fit_label_ranges(files)``,

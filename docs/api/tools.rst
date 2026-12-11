@@ -82,7 +82,10 @@ Tetrahedral mesher
 .. automodule:: HBMToolbox.Tools.tetmesh
 
 .. automodule:: HBMToolbox.Tools.tetmesh.fill
-   :members: compute_fill, fill_hull, TetFill, FillError
+   :members: compute_fill, compute_body, fill_hull, TetFill, FillError
+
+.. automodule:: HBMToolbox.Tools.tetmesh.remesh
+   :members: remesh_surface, SurfaceMesh
 
 .. automodule:: HBMToolbox.Tools.tetmesh.hull
    :members: read_hull, diagnose, prepare, Hull, HullReport, Finding, PreparedHull, HullError

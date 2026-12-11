@@ -1,6 +1,6 @@
 """Fill a closed shell hull with tetrahedra and put them into the deck.
 
-The mesher (:mod:`.hull`, :mod:`.recover`, :mod:`.refine`) knows points and
+The mesher (:mod:`.hull`, :mod:`.remesh`, :mod:`.recover`, :mod:`.refine`) knows points and
 triangles only; this module is the way from a deck to it and back. The two
 halves are separate, so that a result can be looked at before it is taken:
 
@@ -11,8 +11,13 @@ halves are separate, so that a result can be looked at before it is taken:
   existing part is named -- a part with a section of its own. It refuses before
   changing anything, and puts the deck back if writing fails half way.
 
-:func:`fill_hull` does both. The hull's shells and nodes stay as they are; the
-tets share the hull's nodes.
+:func:`fill_hull` does both. The hull's shells and nodes stay as they are.
+
+Two ways to the size of the elements. Without ``size`` the tets stand on the hull's own
+triangles and share its nodes, so they are as big as its shells. With ``size`` the surface
+is meshed anew first, in triangles of that edge length (:mod:`.remesh`), and the body is
+filled from there at the same size; the tets then have nodes of their own.
+:func:`compute_body` does the second for a surface that is in no deck.
 
 Examples
 --------
@@ -33,6 +38,7 @@ Examples
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -45,16 +51,21 @@ from .._newmesh import (
     insert_solids,
     resolve_include,
 )
-from .hull import HullError, PreparedHull, diagnose, prepare, read_hull
+from .hull import Hull, HullError, PreparedHull, diagnose, prepare, read_hull
 from .recover import RecoveryError
-from .refine import RefineResult, mesh_hull
+from .refine import RefineResult, Tuning, mesh_hull
+from .remesh import SurfaceMesh, remesh_surface
 from .verify import TetReport, verify_tets
 
-__all__ = ["FillError", "TetFill", "compute_fill", "fill_hull"]
+__all__ = ["FillError", "TetFill", "compute_body", "compute_fill", "fill_hull"]
 
 #: The formulation a new section gets: the one-point nodal-pressure tetrahedron.
 #: The plain one (10) locks in nearly incompressible material, soft tissue above all.
 ELFORM = 13
+
+#: Spacing of the points started with inside a body meshed to a size, in sizes: the
+#: edges inside then come out as long as those of the surface.
+_CORE = 0.95
 
 #: The checks of a :class:`~.verify.TetReport` that say the mesh is a mesh at all;
 #: the others (size, angle) are wishes a caller may waive.
@@ -78,10 +89,13 @@ class FillError(InsertError):
 class TetFill:
     """A hull filled with tets, checked, not yet in the deck (see :func:`compute_fill`).
 
-    ``points`` are the hull's nodes (``prepared.node_ids``, in that order) and
-    then the new ones, as a ``*NODE`` card holds them; ``tets`` index them.
-    ``check`` is the independent check of exactly these numbers and ``mesh`` the
-    mesher's own result.
+    ``points`` are the nodes of the surface that was filled (``prepared``) and then those
+    inside, as a ``*NODE`` card holds them; ``tets`` index them. ``check`` is the
+    independent check of exactly these numbers and ``mesh`` the mesher's own result.
+    ``surface`` is the new surface mesh when a size was asked for, and ``source`` the
+    hull in the deck (None for a body that is in none); without a size that is
+    ``prepared`` itself, and the tets share its nodes. ``given`` is the surface before it
+    was meshed anew.
     """
 
     hull_parts: tuple[int, ...]
@@ -91,6 +105,9 @@ class TetFill:
     check: TetReport
     mesh: RefineResult
     include: object = None
+    surface: SurfaceMesh | None = None
+    source: PreparedHull | None = None
+    given: PreparedHull | None = None
 
     @property
     def sound(self) -> bool:
@@ -104,16 +121,34 @@ class TetFill:
 
     @property
     def added(self) -> int:
-        """How many interior nodes the mesh needs."""
-        return len(self.points) - len(self.prepared.points)
+        """How many new nodes the mesh needs."""
+        return len(self.points) - len(self._shared)
+
+    @property
+    def _shared(self) -> np.ndarray:
+        """Ids of the deck's nodes the tets stand on: the first of ``points``."""
+        return (self.source.node_ids if self.surface is None and self.source is not None
+                else np.zeros(0, dtype=np.int64))
+
+    def edge_lengths(self) -> np.ndarray:
+        """Length of every edge of the tets, each once."""
+        e = np.concatenate([self.tets[:, [i, j]] for i in range(4) for j in range(i)])
+        e = np.unique(np.sort(e, axis=1), axis=0)
+        return np.linalg.norm(self.points[e[:, 0]] - self.points[e[:, 1]], axis=1)
 
     def text(self) -> str:
         c = self.check
-        lines = [f"hull of part(s) {', '.join(map(str, self.hull_parts))}: "
-                 f"{len(self.prepared)} triangles, volume {self.prepared.volume:.6g}",
-                 f"{len(self.tets)} tets, {self.added} new nodes, dihedral angle "
-                 f"{c.min_dihedral:.1f} to {c.max_dihedral:.1f} deg, smallest height "
-                 f"{c.min_length:.4g} ({self.mesh.seconds:.1f} s)"]
+        given = self.given or self.prepared
+        name = (f"hull of part(s) {', '.join(map(str, self.hull_parts))}" if self.hull_parts
+                else "given surface")
+        lines = [f"{name}: {len(given)} triangles, volume {given.volume:.6g}"]
+        if self.surface is not None:
+            lines.append(self.surface.text())
+        e = self.edge_lengths()
+        lines += [f"{len(self.tets)} tets, {self.added} new nodes, edges {e.min():.3g} to "
+                  f"{e.max():.3g} (median {np.median(e):.3g}), dihedral angle "
+                  f"{c.min_dihedral:.1f} to {c.max_dihedral:.1f} deg, smallest height "
+                  f"{c.min_length:.4g} ({self.mesh.seconds:.1f} s)"]
         forced = 0 if c.constrained is None else len(c.constrained.constrained)
         if forced:
             lines.append(f"{forced} tet(s) below the angle limit are forced by "
@@ -128,16 +163,17 @@ class TetFill:
     # -- into the deck ---------------------------------------------------------------
 
     def apply(self, deck, part: int | None = None, *, material: int | None = None,
-              title: str | None = None, accept_quality: bool = False) -> InsertReport:
+              title: str | None = None, accept_quality: bool = False,
+              elform: int = ELFORM) -> InsertReport:
         """Write the tets into ``deck``; return what was added.
 
         Parameters
         ----------
         deck : Deck
-            The deck the fill was computed from.
+            The deck the fill was computed from; any deck for :func:`compute_body`.
         part : int, optional
             An existing solid part the tets join. Without it a new part is made,
-            with a ``*SECTION_SOLID`` of its own (ELFORM 13).
+            with a ``*SECTION_SOLID`` of its own (``elform``, 13 by default).
         material : int, optional
             The new part's material, which must exist: the hull's is not taken for
             it, as a skin's material is rarely that of what it encloses.
@@ -155,38 +191,42 @@ class TetFill:
         """
         if not self.sound or not (self.ok or accept_quality):
             raise FillError("the mesh did not pass its check:\n" + self.text())
-        self._same_hull(deck)
+        if self.source is not None:
+            self._same_hull(deck)
         report = insert_solids(deck, self.points, self.tets, part, material=material,
-                               title=title, elform=ELFORM, include=self.include,
-                               shared=self.prepared.node_ids, beside=self.hull_parts[0])
+                               title=title, elform=elform, include=self.include,
+                               shared=self._shared,
+                               beside=self.hull_parts[0] if self.hull_parts else None)
+        if self.surface is not None and self.hull_parts:
+            report.notes.append(
+                f"the shells of part(s) {', '.join(map(str, self.hull_parts))} keep their own "
+                "mesh and share no node with the tets: tie them (a contact) or delete them")
         if part is not None:
-            elform = deck.solid_section(deck.part(part)["secid"])["elform"]
-            if elform != ELFORM:
-                report.notes.append(f"part {part} has ELFORM {elform}; {ELFORM} is the usual "
+            has = deck.solid_section(deck.part(part)["secid"])["elform"]
+            if has != ELFORM:
+                report.notes.append(f"part {part} has ELFORM {has}; {ELFORM} is the usual "
                                     "choice for four-node tets in soft tissue")
         return report
 
     def _same_hull(self, deck) -> None:
         """Refuse a deck whose hull is not the one that was filled."""
+        was = self.source
         try:
             now = read_hull(deck, self.hull_parts)
-            same = (np.array_equal(now.node_ids, self.prepared.node_ids)
-                    and np.array_equal(as_written(now.points),
-                                       self.points[:len(now.points)])
-                    and np.array_equal(np.sort(now.shell_ids),
-                                       np.unique(self.prepared.shell_ids)))
+            same = (np.array_equal(now.node_ids, was.node_ids)
+                    and np.array_equal(as_written(now.points), as_written(was.points))
+                    and np.array_equal(np.sort(now.shell_ids), np.unique(was.shell_ids)))
             if same:
-                again = prepare(now)
-                same = np.array_equal(again.tri_index, self.prepared.tri_index)
+                same = np.array_equal(prepare(now).tri_index, was.tri_index)
         except ValueError:                        # the parts are gone, or no hull any more
             same = False
         if not same:
             raise FillError("the hull has changed since it was filled; compute the fill again")
 
 
-def compute_fill(deck, hull_parts, *, include=None, max_volume: float | None = None,
-                 min_dihedral: float = 10.0, growth: float = 1.3,
-                 max_seconds: float | None = None) -> TetFill:
+def compute_fill(deck, hull_parts, *, size: float | None = None, include=None,
+                 max_volume: float | None = None, min_dihedral: float = 10.0,
+                 growth: float = 1.3, max_seconds: float | None = None) -> TetFill:
     """Fill the closed hull the shell parts ``hull_parts`` make; change nothing.
 
     Parameters
@@ -194,12 +234,17 @@ def compute_fill(deck, hull_parts, *, include=None, max_volume: float | None = N
     deck : Deck
     hull_parts : list of int
         Shell parts that together close one body.
+    size : float, optional
+        Edge length of the elements wanted. The surface is meshed anew in triangles of
+        that size first -- sharp edges kept, nodes on the given shells, smaller triangles
+        where it bends tightly -- and the body filled from there. The tets then share no
+        node with the shells. Without it they stand on the shells as they are.
     include : IncludeFile or str, optional
         The file the result is meant for (default: the target part's, else the
         hull's).
     max_volume : float, optional
-        Largest tet wanted (length unit cubed). Without it the size grows inward
-        from the hull's edge length by ``growth``.
+        Largest tet wanted (length unit cubed). Without it, and without ``size``, the
+        size grows inward from the hull's edge length by ``growth``.
     min_dihedral : float
         Smallest dihedral angle wanted, in degrees. Tets the hull's own shape
         forces below it are listed, not failed.
@@ -216,7 +261,8 @@ def compute_fill(deck, hull_parts, *, include=None, max_volume: float | None = N
     ------
     FillError
         Naming the shells at fault, when the parts do not make one closed, clean
-        hull, or the mesher cannot fill it.
+        hull, the surface crosses itself when meshed to ``size`` (which is then too
+        coarse for a thin place), or the mesher cannot fill it.
     """
     parts = tuple(dict.fromkeys(int(p) for p in np.atleast_1d(hull_parts)))
     if include is not None:
@@ -225,25 +271,96 @@ def compute_fill(deck, hull_parts, *, include=None, max_volume: float | None = N
         hull = read_hull(deck, parts)
     except ValueError as exc:
         raise FillError(str(exc)) from None
+    prepared = _closed(hull, f"part(s) {', '.join(map(str, parts))} do not make one closed "
+                             "hull")
+    fill = _fill(prepared, size, max_volume, min_dihedral, growth, max_seconds)
+    fill.hull_parts, fill.include, fill.source = parts, include, prepared
+    return fill
+
+
+def compute_body(points, faces, size: float, *, include=None, max_volume: float | None = None,
+                 min_dihedral: float = 10.0, growth: float = 1.3,
+                 max_seconds: float | None = None) -> TetFill:
+    """Fill a closed surface that is in no deck with tets of edge length ``size``.
+
+    ``points`` ``(n, 3)``, ``faces`` ``(m, 3)`` triangles or ``(m, 4)`` quads (a triangle
+    with its last index repeated), in any winding: a body made with :mod:`..blockmesh`
+    (its ``points`` and ``skin()``), or a surface read from elsewhere. First the surface
+    mesh, then the tets; the rest as in :func:`compute_fill`.
+
+    Examples
+    --------
+    >>> from HBMToolbox.Tools import blockmesh
+    >>> block = blockmesh.extrude(blockmesh.grid([0, 20], [0, 10]), 10, 1)
+    >>> fill = compute_body(block.points, block.skin(), size=5)
+    >>> fill.ok, round(fill.surface.volume, 6)
+    (True, 2000.0)
+    """
+    prepared = _closed(_hull(points, faces), "the surface is not one closed hull")
+    fill = _fill(prepared, size, max_volume, min_dihedral, growth, max_seconds)
+    fill.include = include
+    return fill
+
+
+def _hull(points, faces) -> Hull:
+    """A surface given as arrays, as if it were shells 1, 2, ... of a deck."""
+    faces = np.asarray(faces, dtype=np.int64)
+    if faces.ndim != 2 or faces.shape[1] not in (3, 4) or not len(faces):
+        raise FillError("faces are rows of three or four point indices")
+    if faces.shape[1] == 3:
+        faces = faces[:, [0, 1, 2, 2]]
+    used, faces = np.unique(faces, return_inverse=True)
+    return Hull(node_ids=used + 1, points=np.asarray(points, dtype=float)[used],
+                faces=faces.reshape(-1, 4), shell_ids=np.arange(1, len(faces.reshape(-1, 4)) + 1),
+                part_ids=np.ones(len(faces.reshape(-1, 4)), dtype=np.int64))
+
+
+def _closed(hull: Hull, blame: str) -> PreparedHull:
     found = diagnose(hull)
     if not found.ok:
-        raise FillError(f"part(s) {', '.join(map(str, parts))} do not make one closed hull:\n"
-                        + found.text(),
+        raise FillError(f"{blame}:\n{found.text()}",
                         sorted({s for f in found.findings for s in f.shell_ids}),
                         sorted({n for f in found.findings for n in f.node_ids}))
     try:
-        prepared = prepare(hull)
+        return prepare(hull)
+    except HullError as exc:
+        raise FillError(f"{blame}: {exc}") from None
+
+
+def _fill(given: PreparedHull, size, max_volume, min_dihedral, growth, max_seconds) -> TetFill:
+    """The surface mesh, if a size is asked for, the tets, and their check."""
+    prepared, surface, tuning = given, None, None
+    start = time.perf_counter()
+    if size is not None:
+        try:
+            surface = remesh_surface(given.points, given.tri_index, size,
+                                     max_seconds=max_seconds)
+        except (ValueError, TimeoutError) as exc:
+            raise FillError(f"the surface could not be meshed: {exc}") from None
+        surface.points = as_written(surface.points)
+        found = diagnose(_hull(surface.points, surface.tri))
+        if not found.ok:
+            kinds = ", ".join(sorted(found.kinds()))
+            raise FillError(f"size {size:g} is too coarse for this body: its surface, meshed "
+                            f"that way, is no clean hull any more ({kinds}). "
+                            "Take a size nearer to its smallest thickness")
+        prepared = prepare(_hull(surface.points, surface.tri))
+        tuning = Tuning(core=_CORE * float(size))
+        if max_seconds is not None:
+            max_seconds = max(0.0, max_seconds - (time.perf_counter() - start))
+    try:
         mesh = mesh_hull(prepared, max_volume=max_volume, min_dihedral=min_dihedral,
-                         growth=growth, max_seconds=max_seconds)
+                         growth=growth, max_seconds=max_seconds, tuning=tuning)
     except (HullError, RecoveryError) as exc:
         raise FillError(f"the hull could not be filled: {exc}",
-                        getattr(exc, "shell_ids", ())) from None
+                        getattr(exc, "shell_ids", ()) if surface is None else ()) from None
+    mesh.seconds = time.perf_counter() - start
     points, tets = _used(as_written(mesh.points), mesh.tets, len(prepared.points))
     check = verify_tets(prepared.tri_index, points, tets,
                         boundary_coords=points[:len(prepared.points)],
                         max_volume=max_volume, min_dihedral=min_dihedral, constrained=True,
                         shell_ids=prepared.shell_ids)
-    return TetFill(parts, prepared, points, tets, check, mesh, include)
+    return TetFill((), prepared, points, tets, check, mesh, surface=surface, given=given)
 
 
 def _used(points: np.ndarray, tets: np.ndarray, hull: int):

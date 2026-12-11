@@ -1368,8 +1368,29 @@ that misses the size or angle asked for unless ``accept_quality=True``, one with
 inverted elements always, and a hull that changed in the meantime. When it refuses or fails,
 the deck is as it was. ``fill_hull`` does both steps.
 
-A hull of 5000 triangles takes a minute or two. One whose nodes lie on regular circles or
-grids (a cylinder, a box) takes far longer; mesh those with :ref:`blockmesh <blockmesh>`.
+That way the tets stand on the shells as they are, and are as big as they are. For elements
+of a size of your choice pass ``size``: the surface is meshed anew in triangles of that edge
+length first, and the body filled from there at the same size:
+
+.. code-block:: python
+
+   fill = tetmesh.compute_fill(deck, [84600703], size=5)
+   print(fill.text())       # edges of the surface mesh and of the tets, volume lost
+
+Sharp edges (over 40 degrees) and corners stay, all nodes lie on the given surface, and where
+it bends tightly the triangles are smaller. The tets then have nodes of their own: tie the
+shells to them or delete them. ``compute_body(points, faces, size)`` does the same for a
+surface that is in no deck, such as the ``skin()`` of a :ref:`blockmesh <blockmesh>` body:
+
+.. code-block:: python
+
+   tube = bm.extrude(bm.section_face({"tube": [100, 80]}, 5), 100, layers=20)
+   fill = tetmesh.compute_body(tube.points, tube.skin(), size=5)
+   report = fill.apply(deck, material=1, title="tube")
+
+With a size, 50 000 tets take about 15 s. On the shells as they are, a hull of 5000 triangles
+takes a minute or two, and one whose nodes lie on regular circles or grids (a cylinder, a
+box) far longer: give those a size.
 
 The steps are there one by one as well:
 

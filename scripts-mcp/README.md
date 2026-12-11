@@ -107,8 +107,8 @@ ws.export("model_thicker/")
 | `mesh_quality(parts=None, limit=20)` | element quality findings | no |
 | `part_references(parts, limit=20)` | elements, sets and everything else that depends on parts | no |
 | `add_elastic_material(title, density, youngs_modulus, poisson=0.3)` | a `*MAT_ELASTIC` for parts made from scratch | yes |
-| `mesh_extrusion(section, length, size, material=None, ...)` | a beam, plate, tube or cylinder in hexahedra (a few pentahedra), as a new part | yes |
-| `fill_with_tets(hull_parts, part=None, material=None, ...)` | tetrahedra in the body a closed set of shell parts encloses | yes |
+| `mesh_extrusion(section, length, size, material=None, ...)` | a beam, plate, tube or cylinder as a new part, in hexahedra (a few pentahedra) or with `elements="tetra"` in tets | yes |
+| `fill_with_tets(hull_parts, part=None, material=None, size=None, ...)` | tetrahedra in the body a closed set of shell parts encloses; with `size` its surface is meshed to that edge length first | yes |
 | `extract_parts(parts)` | the parts as a self-contained model: the new version is the sub-deck | yes |
 | `scale_thickness(parts, factor)` | per-part shell thickness, other parts untouched | yes |
 | `translate_parts(parts, offset)` | move parts; reports nodes shared with others | yes |
