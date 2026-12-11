@@ -1,9 +1,10 @@
 """The ``*CONSTRAINED_*`` keywords.
 
-Implemented: ``*CONSTRAINED_NODAL_RIGID_BODY``, ``*CONSTRAINED_EXTRA_NODES_NODE``
-/ ``_SET``, ``*CONSTRAINED_RIGID_BODIES`` / ``_SET``, and ``*CONSTRAINED_JOINT_*``
-(the common joint subtypes share one card layout). The ``_TITLE`` option is
-supported except for ``*CONSTRAINED_RIGID_BODIES``, which has none.
+Implemented: ``*CONSTRAINED_NODAL_RIGID_BODY`` (+ ``_SPC`` / ``_INERTIA``),
+``*CONSTRAINED_EXTRA_NODES_NODE`` / ``_SET``, ``*CONSTRAINED_RIGID_BODIES`` / ``_SET``, and
+``*CONSTRAINED_JOINT_*`` (+ ``_ID``; the common joint subtypes share one card layout).
+The ``_TITLE`` option is supported except for ``*CONSTRAINED_RIGID_BODIES``, which has
+none.
 """
 
 from __future__ import annotations
@@ -18,10 +19,27 @@ from ..core.structured import CardKeyword
 
 @register
 class ConstrainedNodalRigidBodyKeyword(CardKeyword):
-    """``*CONSTRAINED_NODAL_RIGID_BODY`` -- rigid body from a node set."""
+    """``*CONSTRAINED_NODAL_RIGID_BODY`` -- rigid body from a node set.
+
+    ``_SPC`` adds a card that holds the body's centre of mass (CMO, CON1, CON2);
+    ``_INERTIA`` three that give its mass and inertia instead of the nodes' (XC .. NOPT,
+    IXX .. IZZ, VTX .. VRZ). One or the other, each with ``_TITLE``. A block whose lines
+    do not divide into whole bodies is read as one body, the lines past its cards kept
+    verbatim in :attr:`extra`.
+    """
 
     keyword = "*CONSTRAINED_NODAL_RIGID_BODY"
+    #: Lines past the cards, kept verbatim, in card order.
+    compare_collections = {"extra": "position"}
     HAS_TITLE_OPTION = True
+    OPTIONS = ("_SPC", "_INERTIA")
+    SPC_CARD = Card(Field("cmo", float, 10), Field("con1", int, 10), Field("con2", int, 10))
+    INERTIA_CARDS = [
+        Card(Field("xc", float, 10), Field("yc", float, 10), Field("zc", float, 10),
+             Field("tm", float, 10), Field("nopt", int, 10)),
+        Card(*(Field(n, float, 10) for n in ("ixx", "ixy", "ixz", "iyy", "iyz", "izz"))),
+        Card(*(Field(n, float, 10) for n in ("vtx", "vty", "vtz", "vrx", "vry", "vrz"))),
+    ]
     CARDS = [
         Card(
             Field("pid", int, 10),
@@ -33,6 +51,44 @@ class ConstrainedNodalRigidBodyKeyword(CardKeyword):
             Field("rrflag", int, 10),
         )
     ]
+
+    def __init__(self, name, values, title=None, extra=None) -> None:
+        super().__init__(name, values, title)
+        #: Lines past the cards, kept as they were.
+        self.extra = list(extra or [])
+
+    @classmethod
+    def options_supported(cls, name: str) -> bool:
+        upper = name.upper()
+        return not ("_SPC" in upper and "_INERTIA" in upper)
+
+    @classmethod
+    def _cards_for(cls, name: str) -> list[Card]:
+        upper = name.upper()
+        return [*cls.CARDS, *([cls.SPC_CARD] if "_SPC" in upper else []),
+                *(cls.INERTIA_CARDS if "_INERTIA" in upper else [])]
+
+    @classmethod
+    def option_suffixes(cls) -> list[str]:
+        """The options a card editor toggles, each adding cards."""
+        return list(cls.OPTIONS)
+
+    @classmethod
+    def active_cards(cls, values, name: str) -> list[Card]:
+        return cls._cards_for(name)
+
+    @classmethod
+    def read_block(cls, keyword_line, name, body_lines):
+        data = [ln for ln in body_lines if ln.strip() and not ln.lstrip().startswith("$")]
+        per = name.upper().endswith("_TITLE") + len(cls._cards_for(name))
+        if data and len(data) % per:
+            body = cls.from_block(keyword_line, name, data[:per])
+            body.extra = [ln.rstrip("\n") for ln in data[per:]]
+            return [body]
+        return super().read_block(keyword_line, name, body_lines)
+
+    def write(self) -> list[str]:
+        return [*super().write(), *self.extra]
 
 
 @register
@@ -83,7 +139,12 @@ class ConstrainedRigidBodiesKeyword(CardKeyword):
 
 @register
 class ConstrainedJointKeyword(CardKeyword):
-    """``*CONSTRAINED_JOINT_*`` -- joints sharing the N1..N6, RPS, DAMP card."""
+    """``*CONSTRAINED_JOINT_*`` -- joints sharing the N1..N6, RPS, DAMP card.
+
+    ``_ID`` puts a card before it: JID, the id a ``*CONSTRAINED_JOINT_STIFFNESS`` names the
+    joint by, and HEADING. (``_LOCAL`` and ``_FAILURE`` are not modelled: such a joint is
+    kept verbatim.)
+    """
 
     keyword = "*CONSTRAINED_JOINT_SPHERICAL"
     aliases = [
@@ -95,6 +156,8 @@ class ConstrainedJointKeyword(CardKeyword):
         "*CONSTRAINED_JOINT_LOCKING",
     ]
     HAS_TITLE_OPTION = True
+    OPTIONS = ("_ID",)
+    ID_CARD = Card(Field("jid", int, 10), Field("heading", str, 70))
     CARDS = [
         Card(
             Field("n1", int, 10),
@@ -107,6 +170,27 @@ class ConstrainedJointKeyword(CardKeyword):
             Field("damp", float, 10),
         )
     ]
+
+    @classmethod
+    def _cards_for(cls, name: str) -> list[Card]:
+        return [cls.ID_CARD, *cls.CARDS] if cls.is_id_name(name) else cls.CARDS
+
+    @staticmethod
+    def is_id_name(name: str) -> bool:
+        return name.upper().removesuffix("_TITLE").endswith("_ID")
+
+    @property
+    def is_id(self) -> bool:
+        """True with the ``_ID`` option: the joint has an id (JID)."""
+        return self.is_id_name(self.name)
+
+    @classmethod
+    def option_suffixes(cls) -> list[str]:
+        return list(cls.OPTIONS)
+
+    @classmethod
+    def active_cards(cls, values, name: str) -> list[Card]:
+        return cls._cards_for(name)
 
 
 @register

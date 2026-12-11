@@ -27,9 +27,22 @@
   },
   "*CONSTRAINED_NODAL_RIGID_BODY": {
    "cid": 0,
+   "cmo": 0.0,
+   "con1": 0,
+   "con2": 0,
    "drflag": 0,
+   "ixy": 0.0,
+   "ixz": 0.0,
+   "iyz": 0.0,
+   "izz": 0.0,
    "pnode": 0,
-   "rrflag": 0
+   "rrflag": 0,
+   "vrx": 0.0,
+   "vry": 0.0,
+   "vrz": 0.0,
+   "vtx": 0.0,
+   "vty": 0.0,
+   "vtz": 0.0
   },
   "*CONSTRAINED_RIGID_BODIES": {
    "iflag": 0
@@ -1423,28 +1436,29 @@
   }
  },
  "manual": {
-  "extracted": "2026-11-17",
-  "fields": 1163,
+  "extracted": "2026-12-11",
+  "fields": 1176,
   "keywords": 129,
   "sources": [
    "LS-DYNA_Manual_Vol_II_R16.pdf",
    "LS-DYNA_Manual_Vol_I_R16.pdf"
   ],
   "statistics": {
-   "  of them conditional on a value (taken)": 45,
+   "  of them conditional on a value (taken)": 47,
    "default stated by the variable list": 168,
    "dropped: same field, different defaults on several cards": 1,
    "field default not a plain number": 25,
-   "matched cards": 299,
-   "mismatched: no card of ours has these fields": 258,
+   "matched cards": 302,
+   "mismatched: no card of ours has these fields": 235,
    "skipped: ambiguous alignment": 24,
    "skipped: ambiguous alignment (variable/type rows differ)": 52,
    "skipped: card not in the Card Summary": 32,
+   "skipped: contact card of a single contact type": 20,
    "skipped: keyword not supported": 4530,
    "skipped: no Variable/Type rows": 7,
    "skipped: no keyword in page header (restart data etc.)": 44,
    "tables": 3880,
-   "unmatched cards": 3422
+   "unmatched cards": 3419
   },
   "version": "R16",
   "zero_means_default_fields": 3

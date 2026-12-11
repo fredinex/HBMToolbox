@@ -51,7 +51,7 @@ def _missing(deck_text: str, kind: str) -> list[int]:
     return sorted(d.missing_id for d in report.dangling if d.kind == kind)
 
 _SENSOR_TARGETS = {
-    "X-SECTION": "cross_section", "RWALL": "rigidwall", "JOINTSTIF": "joint",
+    "X-SECTION": "cross_section", "RWALL": "rigidwall", "JOINTSTIF": "joint_stiffness",
     "AIRBAG": "airbag", "CONTACT": "contact",
 }
 

@@ -82,3 +82,19 @@ def test_welds_stiffnesses_and_what_is_not_read() -> None:
     assert not constraints.is_condition(deck.part(1))
     assert constraints.conditions_of(deck, deck.part(1)) == []
     assert constraints.conditions_of(deck, found[0].keyword)[0].label == "weld of nodes 1 and 2"
+
+
+def test_the_options_of_rigid_bodies_and_joints_are_read() -> None:
+    found = _read("*CONSTRAINED_NODAL_RIGID_BODY_INERTIA", _card(50, 0, 10),
+                  _card(0.0, 0.0, 0.0, 2.5, 0), _card(1.0, 0.0, 0.0, 1.0, 0.0, 1.0),
+                  _card(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                  "*CONSTRAINED_NODAL_RIGID_BODY_SPC", _card(51, 0, 10), _card(1.0, 111, 111),
+                  "*CONSTRAINED_JOINT_REVOLUTE_ID", f"{7:>10}knee", _card(1, 1, 2, 2),
+                  "*CONSTRAINED_JOINT_STIFFNESS_GENERALIZED", _card(3, 1, 2, 0, 0, 7),
+                  "*CONSTRAINED_JOINT_STIFFNESS_GENERALIZED", _card(4, 1, 2, 0, 0, 8))
+    assert found[0].label == "part 50: 2 nodes as one rigid body, mass 2.5 given"
+    assert found[1].label.endswith("its centre of mass held")
+    assert found[2].label == "revolute joint 7 at node 1" and found[2].marks[0].shape == "hinge"
+    assert found[3].label.endswith("at joint 7") and found[3].nodes.tolist() == [1]
+    assert found[3].hub is None and not found[3].body
+    assert found[4].body and found[4].hub is not None              # joint 8: not in the deck

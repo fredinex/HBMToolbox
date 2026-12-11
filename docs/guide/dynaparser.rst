@@ -190,9 +190,9 @@ The parser targets the keywords an occupant / HBM crash model uses. By family:
   :meth:`~HBMToolbox.DynaParser.model.deck.Deck.evaluate_set`). A ``_LIST``
   or ``_ADD`` set is written with its ids in ascending order, however they were
   read or added (``kw.ids`` itself keeps its order; duplicates stay).
-- **Connections & contact** -- ``*CONSTRAINED_*`` (nodal rigid body, rigid
-  bodies, interpolation, spherical joint, joint stiffness, extra nodes, spot
-  weld), the whole ``*CONTACT_*`` family, and ``*RIGIDWALL_PLANAR`` (+ ``_ID``).
+- **Connections & contact** -- ``*CONSTRAINED_*`` (nodal rigid body + ``_SPC`` /
+  ``_INERTIA``, rigid bodies, interpolation, joints + ``_ID``, joint stiffness,
+  extra nodes, spot weld), the whole ``*CONTACT_*`` family, and ``*RIGIDWALL_PLANAR`` (+ ``_ID``).
 - **Initial state** -- what a ``dynain`` file carries out of a settling or
   forming run and into the next one: ``*INITIAL_FOAM_REFERENCE_GEOMETRY``
   (+ ``RAMP``), ``*INITIAL_STRAIN_BEAM`` / ``_SHELL`` / ``_SOLID`` and

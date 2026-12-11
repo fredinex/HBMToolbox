@@ -550,9 +550,9 @@ def test_an_assembly_s_rows_are_remapped_by_field() -> None:
                          kinds=[ids.NODE]).rewritten[ids.NODE] == 2
     assert [c.node_a for c in assembly.children] == [21589, 11597]
 
-    # JSTF names a *CONSTRAINED_JOINT_STIFFNESS, whose own id is a joint.
+    # JSTF names a *CONSTRAINED_JOINT_STIFFNESS -- not a joint.
     assert ids.remap_ids([assembly], ids.offset(1000),
-                         kinds=[ids.JOINT]).rewritten[ids.JOINT] == 2
+                         kinds=[ids.JOINT_STIFFNESS]).rewritten[ids.JOINT_STIFFNESS] == 2
     assert [c.jstf for c in assembly.children] == [1009, 1004]
 
 

@@ -8,7 +8,7 @@ to.
 
 Covered, one condition per card:
 
-``*CONSTRAINED_NODAL_RIGID_BODY``
+``*CONSTRAINED_NODAL_RIGID_BODY`` (+ ``_SPC`` / ``_INERTIA``)
     ``nodes``: the set's; ``hub``: PNODE, or the same nodes -- their middle.
 ``*CONSTRAINED_EXTRA_NODES_NODE`` / ``_SET``
     ``nodes``: those added to the rigid part.
@@ -19,12 +19,13 @@ Covered, one condition per card:
     ``nodes``: the independent ones; ``hub``: the dependent one.
 ``*CONSTRAINED_SPOTWELD``
     ``nodes``: N1; ``hub``: N2.
-``*CONSTRAINED_JOINT_...``
+``*CONSTRAINED_JOINT_...`` (+ ``_ID``)
     ``nodes``: N1, where the joint is; ``hub``: N3, along its axis. The marks say what it
     leaves free, as the mesh is in the deck: ``"hinge"`` (a rotation about ``direction``),
     ``"slide"`` (a translation along it) and ``"ball"`` (every rotation).
 ``*CONSTRAINED_JOINT_STIFFNESS_...``
-    ``nodes``: part A's as one ``body``; ``hub``: part B's.
+    at the joint JID names (``nodes``: its N1), or else ``nodes``: part A's as one ``body``;
+    ``hub``: part B's.
 
 Examples
 --------
@@ -96,6 +97,7 @@ class _ConstraintReader(_Reader):
     def __init__(self, deck) -> None:
         super().__init__(deck)
         self._parts: dict[int, tuple[np.ndarray, list]] = {}
+        self._joints: dict | None = None
 
     def read(self, kw) -> list[Condition]:
         for cls, method in _READERS.items():
@@ -120,8 +122,11 @@ class _ConstraintReader(_Reader):
         pid, lead = self._id(kw, "pid"), self._id(kw, "pnode")
         nodes = self.node_set(self._id(kw, "nsid") or pid, notes)
         hub = self.known([lead], notes) if lead > 0 else nodes
+        name = kw.name.upper()
+        more = (f", mass {self.number(kw.values.get('tm')):g} given" if "_INERTIA" in name
+                else ", its centre of mass held" if "_SPC" in name else "")
         return [Condition("constrained", kw, None,
-                          f"part {pid}: {len(nodes)} nodes as one rigid body", nodes,
+                          f"part {pid}: {len(nodes)} nodes as one rigid body{more}", nodes,
                           notes=notes, hub=hub if len(hub) else nodes)]
 
     def extra_nodes(self, kw) -> list[Condition]:
@@ -172,6 +177,8 @@ class _ConstraintReader(_Reader):
     def joint(self, kw) -> list[Condition]:
         notes: list[str] = []
         kind = kw.name.upper()[len("*CONSTRAINED_JOINT_"):].removesuffix("_TITLE")
+        kind = kind.removesuffix("_ID")
+        jid = self._id(kw, "jid") if kw.is_id else 0
         ids = [self._id(kw, f"n{i}") for i in range(1, 5)]
         at = self.places(ids)
         nodes = self.known(ids[:1], notes)
@@ -193,16 +200,32 @@ class _ConstraintReader(_Reader):
                 marks.append(Mark("hinge", other))
         if not len(nodes):
             marks = []
-        return [Condition("constrained", kw, None, f"{kind.lower()} joint at node {ids[0]}",
+        named = f" {jid}" if jid else ""
+        return [Condition("constrained", kw, None,
+                          f"{kind.lower()} joint{named} at node {ids[0]}",
                           nodes, marks, notes=notes, hub=hub)]
 
     def stiffness(self, kw) -> list[Condition]:
         notes: list[str] = []
         a, b = self._id(kw, "pida"), self._id(kw, "pidb")
+        what = f"joint stiffness {self._id(kw, 'jsid')} between parts {a} and {b}"
+        joint = self._joint(self._id(kw, "jid"))
+        if joint is not None:
+            at = self.known([self._id(joint, "n1")], notes)
+            return [Condition("constrained", kw, None,
+                              f"{what}, at joint {self._id(kw, 'jid')}", at, notes=notes)]
         nodes, hub = self._part(a, notes), self._part(b, notes)
-        return [Condition("constrained", kw, None,
-                          f"joint stiffness {self._id(kw, 'jsid')} between parts {a} and {b}",
-                          nodes, body=True, notes=notes, hub=hub)]
+        return [Condition("constrained", kw, None, what, nodes, body=True, notes=notes,
+                          hub=hub)]
+
+    def _joint(self, jid: int):
+        """The ``*CONSTRAINED_JOINT_..._ID`` with id ``jid``, or None."""
+        if not jid:
+            return None
+        if self._joints is None:
+            self._joints = {self._id(kw, "jid"): kw for kw in self.deck.keywords
+                            if isinstance(kw, ConstrainedJointKeyword) and kw.is_id}
+        return self._joints.get(jid)
 
 
 _READERS = {

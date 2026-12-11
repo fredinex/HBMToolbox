@@ -297,3 +297,66 @@ def test_spotweld_and_rigidwall_name_their_cards_by_option() -> None:
     assert Wall.active_cards({}, "*RIGIDWALL_PLANAR_MOVING_ID") == [
         Wall.ID_CARD, Wall.CARD1, Wall.CARD2, *dict(Wall.OPTION_CARDS)["_MOVING"]]
     assert "_DISPLAY" in Wall.option_suffixes()
+
+
+_NRB_OPTIONS = """*KEYWORD
+*CONSTRAINED_NODAL_RIGID_BODY_INERTIA
+         5         0        10
+       0.0       0.0       0.0       2.5         0
+       1.0       0.0       0.0       1.0       0.0       1.0
+       0.0       0.0       0.0       0.0       0.0       0.0
+         6         0        11
+       1.0       0.0       0.0       3.5         0
+       1.0       0.0       0.0       1.0       0.0       1.0
+       0.0       0.0       0.0       0.0       0.0       0.0
+*CONSTRAINED_NODAL_RIGID_BODY_SPC_TITLE
+body
+         7         0        12
+       1.0    111000    111000
+*END
+"""
+
+
+def test_nodal_rigid_body_spc_and_inertia_options() -> None:
+    deck = DynaParser.read_string(_NRB_OPTIONS)
+    assert not deck.unsupported_names
+    a, b, c = deck.filter("*CONSTRAINED_NODAL_RIGID_BODY")
+    assert (a["pid"], a["tm"], a["izz"], b["pid"], b["xc"], b["tm"]) == (5, 2.5, 1.0, 6, 1.0, 3.5)
+    assert c.title == "body" and (c["cmo"], c["con1"], c["con2"]) == (1.0, 111000, 111000)
+    assert DynaParser.read_string(deck.write_string()).write_string() == deck.write_string()
+    assert type(c).option_suffixes() == ["_SPC", "_INERTIA"]
+    assert len(type(a).active_cards(a.values, a.name)) == 4
+    both = DynaParser.read_string("*KEYWORD\n*CONSTRAINED_NODAL_RIGID_BODY_SPC_INERTIA\n"
+                                  "         1\n*END\n")
+    assert both.unsupported_names == ["*CONSTRAINED_NODAL_RIGID_BODY_SPC_INERTIA"]
+
+
+def test_an_inertia_body_with_a_line_more_keeps_it() -> None:
+    src = _NRB_OPTIONS.split("         6")[0].rstrip("\n").split("\n")
+    text = "\n".join([*src, "       9.0       9.0", "*END", ""])
+    deck = DynaParser.read_string(text)
+    (body,) = deck.filter("*CONSTRAINED_NODAL_RIGID_BODY")
+    assert body.extra == ["       9.0       9.0"] and body["tm"] == 2.5
+    assert "       9.0       9.0" in deck.write_string()
+
+
+def test_joint_id_option_is_a_joint_id_a_stiffness_names() -> None:
+    deck = DynaParser.read_string(
+        "*KEYWORD\n*NODE\n       1             0.0             0.0             0.0\n"
+        "       2             0.0             0.0             1.0\n"
+        "*CONSTRAINED_JOINT_REVOLUTE_ID\n         7knee\n"
+        "         1         1         2         2\n"
+        "*CONSTRAINED_JOINT_STIFFNESS_GENERALIZED\n"
+        "         1         0         0         0         0         7\n"
+        "*CONSTRAINED_JOINT_STIFFNESS_GENERALIZED\n"
+        "         2         0         0         0         0         9\n*END\n")
+    joint = deck.filter("*CONSTRAINED_JOINT_REVOLUTE")[0]
+    assert joint.is_id and (joint["jid"], joint["heading"], joint["n3"]) == (7, "knee", 2)
+    assert "         7knee" in deck.write_string()
+    missing = sorted((d.kind, d.missing_id) for d in deck.validate().dangling)
+    assert ("joint", 9) in missing and ("joint", 7) not in missing
+    deck.renumber_references("joint", 7, 70)
+    assert deck.filter("*CONSTRAINED_JOINT_STIFFNESS")[0]["jid"] == 70
+    plain = DynaParser.read_string("*KEYWORD\n*CONSTRAINED_JOINT_SPHERICAL\n         1         2\n"
+                                   "*END\n").filter("*CONSTRAINED_JOINT")[0]
+    assert not plain.is_id and "jid" not in plain.values

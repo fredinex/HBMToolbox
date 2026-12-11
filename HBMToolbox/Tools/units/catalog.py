@@ -1370,6 +1370,13 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
 
     # -- constraints --------------------------------------------------------- #
     "*CONSTRAINED_JOINT_SPHERICAL": {"rps": N, "damp": N},
+    # _SPC: CMO is a flag; _INERTIA: the body's centre, mass, inertia and initial velocities.
+    "*CONSTRAINED_NODAL_RIGID_BODY": {
+        "cmo": N, "xc": L, "yc": L, "zc": L, "tm": M,
+        **{name: INER for name in ("ixx", "ixy", "ixz", "iyy", "iyz", "izz")},
+        **{name: V for name in ("vtx", "vty", "vtz")},
+        **{name: RT for name in ("vrx", "vry", "vrz")},
+    },
     "*CONSTRAINED_SPOTWELD": {
         "sn": FRC, "ss": FRC, "n": N, "m": N, "tf": T, "ep": N, "tw": T,
     },

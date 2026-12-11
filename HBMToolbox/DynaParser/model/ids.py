@@ -106,7 +106,13 @@ DISCRETE_SET = "discrete_set"
 #: contact names it with SURFATYP 7, not 2.
 PART_TREE = "part_tree"
 WELD = "weld"
+#: A joint's id: the JID of a ``*CONSTRAINED_JOINT_REVOLUTE_ID`` (and the other types with
+#: ``_ID``), what a joint stiffness's JID and a force sensor of FTYPE JOINT name. A joint
+#: without ``_ID`` has none.
 JOINT = "joint"
+#: A ``*CONSTRAINED_JOINT_STIFFNESS`` id (JSID), what a force sensor's JOINTSTIF and a PRIMER
+#: assembly's JSTF name. Numbered apart from the joints.
+JOINT_STIFFNESS = "joint_stiffness"
 CONSTRAINT = "constraint"
 FRICTION = "friction"
 RIGIDWALL = "rigidwall"
@@ -143,7 +149,7 @@ SET_KINDS = frozenset({NODE_SET, PART_SET, SHELL_SET, SOLID_SET, BEAM_SET,
 ALL_KINDS = frozenset({
     NODE, ELEMENT, PART, MATERIAL, SECTION, CURVE, COORDINATE, TRANSFORM,
     VECTOR, BOX, EOS, HOURGLASS, SEATBELT, SENSOR, SENSOR_SWITCH, CROSS_SECTION,
-    WELD, JOINT,
+    WELD, JOINT, JOINT_STIFFNESS,
     CONSTRAINT, FRICTION, RIGIDWALL, SWITCH_SET, PULLEY, PRELOAD, INTEGRATION,
     AIRBAG, CONTACT, SD_ORIENTATION,
 }) | SET_KINDS
@@ -170,7 +176,8 @@ DEFINING_KEYWORDS: dict[str, tuple[str, ...]] = {
     BEAM_SET: ("*SET_BEAM",), SEGMENT_SET: ("*SET_SEGMENT",),
     DISCRETE_SET: ("*SET_DISCRETE",), PART_TREE: ("*SET_PART_TREE",),
     WELD: ("*CONSTRAINED",),
-    JOINT: ("*CONSTRAINED_JOINT",), CONSTRAINT: ("*CONSTRAINED",),
+    JOINT: ("*CONSTRAINED_JOINT",), JOINT_STIFFNESS: ("*CONSTRAINED_JOINT_STIFFNESS",),
+    CONSTRAINT: ("*CONSTRAINED",),
     FRICTION: ("*DEFINE_FRICTION",), RIGIDWALL: ("*RIGIDWALL",),
     SWITCH_SET: ("*DEFORMABLE_TO_RIGID",), PULLEY: ("*ELEMENT_BEAM_PULLEY",),
     PRELOAD: ("*INITIAL_STRESS_SECTION",), INTEGRATION: ("*INTEGRATION",),
@@ -982,7 +989,7 @@ class CodedRef(IdRef):
     VELOCITY_TARGET = ((1, PART_SET), (2, PART), (3, NODE_SET))
     #: FTYPE -> the kind a ``*SENSOR_DEFINE_FORCE`` TYPEID names (Table 42-3).
     FORCE_SENSOR_TARGET = (("AIRBAG", AIRBAG), ("CONTACT", CONTACT),
-                           ("JOINTSTIF", JOINT),
+                           ("JOINT", JOINT), ("JOINTSTIF", JOINT_STIFFNESS),
                            ("RWALL", RIGIDWALL), ("X-SECTION", CROSS_SECTION))
     #: PTYPE spelling -> the kind the id beside it names, on a
     #: ``*DEFORMABLE_TO_RIGID`` card and a ``*DEFINE_FRICTION`` pair alike. Both
@@ -1989,8 +1996,9 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
     table[constrained.ConstrainedRigidBodiesKeyword] = (
         ValueRef(PART, "pidl"),
         VariantRef("pidc", (("_SET", PART_SET),), default=PART))
-    table[constrained.ConstrainedJointKeyword] = tuple(
-        ValueRef(NODE, f"n{i}") for i in range(1, 7))
+    table[constrained.ConstrainedJointKeyword] = (
+        ValueRef(JOINT, "jid", DEFINES, optional=True),
+        *(ValueRef(NODE, f"n{i}") for i in range(1, 7)))
     table[initial.InitialVelocityNodeKeyword] = (
         VariantRef("nid", (("_SET", NODE_SET),), default=NODE, store="rows"),
         ColumnRef(COORDINATE, "icid", table="rows"))
@@ -2081,9 +2089,8 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
         SignedRef("stime", negative=SENSOR_SWITCH, kind=SENSOR_SWITCH),)
     # TYPEID is an id "defined in the associated KEYWORD" -- which one follows
     # FTYPE (Table 42-3). Only the types whose id this registry moves are
-    # listed; the others (CONTACT2D, JOINT: the *CONSTRAINED_JOINT's own id is
-    # not modelled, PRESC-MOT, SPC, CPM, SPOTWELD: a weld element, not the
-    # *CONSTRAINED_SPOTWELD id) name nothing here. CRD is the coordinate
+    # listed; the others (CONTACT2D, PRESC-MOT, SPC, CPM, SPOTWELD: a weld element,
+    # not the *CONSTRAINED_SPOTWELD id) name nothing here. CRD is the coordinate
     # system VID is attached to; a numeric VID is a *DEFINE_VECTOR.
     table[sensor.SensorDefineForceKeyword] = (
         ValueRef(SENSOR, "sensid", DEFINES),
@@ -2127,7 +2134,7 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
     # a curve or table when written negative ("-FMAL is the load curve or table
     # ID").
     table[constrained.ConstrainedJointStiffnessKeyword] = (
-        ValueRef(JOINT, "jsid", DEFINES), ValueRef(PART, "pida"),
+        ValueRef(JOINT_STIFFNESS, "jsid", DEFINES), ValueRef(PART, "pida"),
         ValueRef(PART, "pidb"), ValueRef(COORDINATE, "cida"),
         ValueRef(COORDINATE, "cidb"), ValueRef(JOINT, "jid"),
         *(ValueRef(CURVE, name, optional=True) for name in (
@@ -2281,10 +2288,9 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
     # the parts and sets it positions, the systems and nodes it turns about, and
     # the contacts it suppresses while it moves (Primer23UsersManual 20.2).
     # Its own <label> and its children's stay put with the rest of PRIMER's
-    # numbering; JSTF names a *CONSTRAINED_JOINT_STIFFNESS, whose own id this
-    # registry already calls a joint. <locked>, <dyna_pos>, the dof codes, the
-    # soft-stop angles, a contact's thickness factor and its active flag are
-    # not ids.
+    # numbering; JSTF names a *CONSTRAINED_JOINT_STIFFNESS (JOINT_STIFFNESS).
+    # <locked>, <dyna_pos>, the dof codes, the soft-stop angles, a contact's
+    # thickness factor and its active flag are not ids.
     table[primer.AssemblyKeyword] = (
         ArrayRef(PART_SET, "set_parts"),
         ArrayRef(PART, "parts"),
@@ -2293,7 +2299,7 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
         AttrRef(COORDINATE, "csys"),
         RecordRef(PART_SET, "contacts", "part_set"),
         RecordRef(BOX, "contacts", "box"),
-        RecordRef(JOINT, "children", "jstf"),
+        RecordRef(JOINT_STIFFNESS, "children", "jstf"),
         RecordRef(NODE, "children", "node_a"),
         RecordRef(NODE, "children", "node_b"),
     )
