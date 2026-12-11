@@ -1474,6 +1474,21 @@ With a size, 50 000 tets take about 15 s. On the shells as they are, a hull of 5
 takes a minute or two, and one whose nodes lie on regular circles or grids (a cylinder, a
 box) far longer: give those a size.
 
+The improvement of the tets (``refine`` and ``mesh_hull``: sizing, edge removal, flips,
+smoothing, new nodes where nothing else helps) is compiled when the Rust extension of the
+library is built (``DynaParser/_rust/build.sh``, or ``pip install -e .``); the surface
+remeshing and the boundary recovery are still Python. ``backend=None`` (the default) takes the
+compiled one when it is there and Python otherwise, ``"python"`` forces the Python one (the
+reference: the two follow the same algorithm and acceptance rules, but give different meshes
+and reach the limits equally often), ``"rust:strict"`` raises when the extension lacks it.
+The compiled one is deterministic, lets go of the interpreter while it works, reports to
+``progress`` and honours ``max_seconds`` about every tenth of a second, and when the moves get
+stuck it repeats the run with another order of equal candidates (``Tuning.restarts``) and
+keeps the best. On a sphere meshed with 77 000 tets the whole ``compute_body`` takes 5 s
+instead of 11 s, the refinement 0.8 s instead of 6.7 s; with 311 000 tets 22 s instead of 45 s,
+the refinement 5 s instead of 28 s. (The seed lattice, ``Tuning.seed``, and the recovery
+inside cavities, ``Tuning.remesh_recover``, run in Python.)
+
 The steps are there one by one as well:
 
 .. code-block:: python

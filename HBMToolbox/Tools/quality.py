@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .._arrays import in_sorted
 from ..DynaParser import Deck
 from ..DynaParser.keywords.element import (
     ElementShellKeyword,
@@ -201,6 +202,7 @@ class MeshQuality:
         order = np.argsort(ids, kind="stable")
         self._nid_sorted = ids[order]
         self._xyz_sorted = xyz[order]
+        self._xyz_by_axis = None
 
     def _coords(self, conn: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Map an ``(M, k)`` connectivity to ``(M, k, 3)`` coords + an ``(M,)`` mask of
@@ -225,6 +227,21 @@ class MeshQuality:
         xyz = self._xyz_sorted[pos].reshape(*conn.shape, 3)
         valid = found.reshape(conn.shape).all(axis=1)
         return xyz, valid
+
+    def _coords_by_node(self, conn: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """As :meth:`_coords`, the coordinates laid out ``(3, k, M)`` (see
+        :meth:`_by_node`), gathered that way without the ``(M, k, 3)`` copy."""
+        conn = self._fill_padding(conn)
+        if len(self._nid_sorted) == 0:
+            return (np.zeros((3, conn.shape[1], conn.shape[0])),
+                    np.zeros(conn.shape[0], dtype=bool))
+        flat = np.ascontiguousarray(conn.T)
+        pos = np.clip(np.searchsorted(self._nid_sorted, flat), 0, len(self._nid_sorted) - 1)
+        found = (flat != 0) & (self._nid_sorted[pos] == flat)
+        if self._xyz_by_axis is None:
+            self._xyz_by_axis = np.ascontiguousarray(self._xyz_sorted.T)
+        q = self._xyz_by_axis[:, pos]                    # (3, k, M)
+        return q, found.all(axis=0)
 
     @staticmethod
     def _fill_padding(conn: np.ndarray) -> np.ndarray:
@@ -274,6 +291,13 @@ class MeshQuality:
             ``angle`` (defaults 20 / 160).
         """
         report = QualityReport()
+        wanted = (None if self._parts is None
+                  else np.array(sorted(self._parts), dtype=np.int64))
+        # Every block of a kind is measured in one go -- a model read part by part
+        # has thousands of small blocks, and per block the numpy calls cost more
+        # than their arithmetic -- and the findings are then given out block by
+        # block, in the order a block-by-block check gives them.
+        shells, solids, order = [], [], []
         for kw in self.deck.keywords:
             # A thick shell is an eight-node hexahedron like a solid, and is
             # measured as one: skipping it would let "N checked -- OK" cover a
@@ -284,21 +308,51 @@ class MeshQuality:
                                     ElementTshellKeyword))
                     and len(kw.table)):
                 continue
-            pid = kw.table.column("pid")
-            mask = (np.ones(len(pid), dtype=bool) if self._parts is None
-                    else np.isin(pid, np.fromiter(self._parts, dtype=np.int64)))
-            if not mask.any():
-                continue
-            eids = kw.ids[mask]
-            pids = pid[mask]
-            conn = kw.connectivity[mask]
-            if isinstance(kw, (ElementSolidKeyword, ElementTshellKeyword)):
-                self._check_solids(conn, eids, pids, report, min_volume,
-                                   min_jacobian, degenerate_volume, max_aspect,
-                                   etype=kw.kind)
+            pid = np.asarray(kw.table.column("pid"), dtype=np.int64)
+            if wanted is None:
+                rows = None
             else:
-                self._check_shells(conn, eids, pids, report,
-                                   min_area, max_aspect, max_warpage, min_angle, max_angle)
+                rows = np.flatnonzero(in_sorted(pid, wanted))
+                if not len(rows):
+                    continue
+            eids = kw.ids if rows is None else kw.ids[rows]
+            conn = kw.connectivity if rows is None else kw.rows_connectivity(rows)
+            block = (eids, pid if rows is None else pid[rows], conn)
+            if isinstance(kw, (ElementSolidKeyword, ElementTshellKeyword)):
+                order.append((solids, len(solids), kw.kind))
+                solids.append(block)
+            else:
+                order.append((shells, len(shells), "shell"))
+                shells.append(block)
+        found = {}
+        for blocks, measure, args in (
+                (solids, self._solid_findings,
+                 (min_volume, min_jacobian, degenerate_volume, max_aspect)),
+                (shells, self._shell_findings,
+                 (min_area, max_aspect, max_warpage, min_angle, max_angle))):
+            if not blocks:
+                continue
+            width = max(b[2].shape[1] for b in blocks)
+            conn = np.concatenate([np.pad(np.asarray(b[2], dtype=np.int64),
+                                          ((0, 0), (0, width - b[2].shape[1])))
+                                   for b in blocks])
+            eids = np.concatenate([b[0] for b in blocks])
+            pids = np.concatenate([b[1] for b in blocks])
+            bounds = np.r_[0, np.cumsum([len(b[0]) for b in blocks])]
+            valid, checks = measure(conn, *args)
+            hits = []
+            for kind, flag, value in checks:
+                rows = np.flatnonzero(flag)
+                hits.append((kind, rows, value, np.searchsorted(rows, bounds).tolist()))
+            found[id(blocks)] = (eids, pids, bounds, valid, hits)
+        for blocks, index, etype in order:
+            eids, pids, bounds, valid, hits = found[id(blocks)]
+            lo, hi = bounds[index], bounds[index + 1]
+            self._account(eids[lo:hi], valid[lo:hi], etype, report)
+            for kind, rows, value, cut in hits:
+                for i in rows[cut[index]:cut[index + 1]].tolist():
+                    report.issues.append(QualityIssue(
+                        kind, int(eids[i]), int(pids[i]), etype, float(value[i])))
         return report
 
     @staticmethod
@@ -319,36 +373,48 @@ class MeshQuality:
             report.solids_checked += checked
 
     # -- solids ---------------------------------------------------------------
-    def _check_solids(self, conn, eids, pids, report, min_volume, min_jacobian,
-                      degen_vol, max_aspect, etype="solid"):
+    def _solid_findings(self, conn, min_volume, min_jacobian, degen_vol, max_aspect):
+        """``(valid, [(kind, flag, value), ...])`` of solids ``conn``: which rows could
+        be measured, and per check the rows it flags with their values."""
         # a ten-node tet is measured on its corners: cut to eight ids it was a
         # hexahedron, and a sound one read as a negative Jacobian
         from ._faces import solid_corners
 
         conn = solid_corners(conn)
-        xyz, valid = self._coords(conn[:, :8])
-        self._account(eids, valid, etype, report)
-        p = xyz                                      # (M, 8, 3)
-        volume = self._hex_volume(p)
-        edges = self._edge_lengths(p, _HEX_EDGES)    # (M, 12)
+        q, valid = self._coords_by_node(conn[:, :8])   # (3, 8, M)
+        volume = self._volume_q(q)
+        edges = self._edges_q(q, _HEX_EDGES)            # (M, 12)
         aspect = self._aspect(edges)
         # scaled Jacobian only for true 8-distinct-node hexes (see run() docstring).
         # Distinct-node count per row without a Python loop: sort each row and count
         # the changes (the same trick as geometry.flip_solid).
         srt = np.sort(conn[:, :8], axis=1)
         is_hex = (1 + (np.diff(srt, axis=1) != 0).sum(axis=1)) == 8
-        scaled = self._hex_scaled_jacobian(p)
-        for kind, flag, value in (
+        scaled = self._scaled_jacobian_q(q)
+        return valid, [
             ("negative_volume", valid & (volume <= min_volume), volume),
             ("jacobian", valid & is_hex & (volume > min_volume) & (scaled <= min_jacobian),
              scaled),
             ("degenerate", valid & (np.abs(volume) < degen_vol) & (volume > min_volume),
              np.abs(volume)),
             ("aspect_ratio", valid & (aspect > max_aspect), aspect),
-        ):
-            for i in np.nonzero(flag)[0]:
-                report.issues.append(QualityIssue(
-                    kind, int(eids[i]), int(pids[i]), etype, float(value[i])))
+        ]
+
+    @staticmethod
+    def _by_node(p: np.ndarray) -> np.ndarray:
+        """``(M, k, 3)`` coordinates as ``(3, k, M)``: one contiguous run per
+        component and node, what the per-corner arithmetic below reads."""
+        return np.ascontiguousarray(p.transpose(2, 1, 0))
+
+    @staticmethod
+    def _triple(a, b, c) -> np.ndarray:
+        """``a . (b x c)`` of component triples ``(x, y, z)``, row by row."""
+        return (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2])
+                + a[2] * (b[0] * c[1] - b[1] * c[0]))
+
+    @staticmethod
+    def _sq(e) -> np.ndarray:
+        return e[0] * e[0] + e[1] * e[1] + e[2] * e[2]
 
     @classmethod
     def _hex_scaled_jacobian(cls, p: np.ndarray) -> np.ndarray:
@@ -358,32 +424,38 @@ class MeshQuality:
         normalised by their lengths: +1 for a perfect cube, 0 for a flat corner,
         negative for a locally inverted one. The element value is the corner minimum.
         """
-        worst = np.full(len(p), np.inf)
+        return cls._scaled_jacobian_q(cls._by_node(p))
+
+    @classmethod
+    def _scaled_jacobian_q(cls, q: np.ndarray) -> np.ndarray:
+        worst = np.full(q.shape[2], np.inf)
         for (a0, b0), (a1, b1), (a2, b2) in _HEX_CORNERS:
-            e1, e2, e3 = p[:, a0] - p[:, b0], p[:, a1] - p[:, b1], p[:, a2] - p[:, b2]
-            det = (e1 * np.cross(e2, e3)).sum(1)
-            norm = (np.linalg.norm(e1, axis=1) * np.linalg.norm(e2, axis=1)
-                    * np.linalg.norm(e3, axis=1))
+            e1, e2, e3 = q[:, a0] - q[:, b0], q[:, a1] - q[:, b1], q[:, a2] - q[:, b2]
+            det = cls._triple(e1, e2, e3)
+            norm = np.sqrt(cls._sq(e1) * cls._sq(e2) * cls._sq(e3))
             scaled = np.divide(det, norm, out=np.zeros_like(det), where=norm > 0)
-            worst = np.minimum(worst, scaled)
+            np.minimum(worst, scaled, out=worst)
         return worst
 
-    @staticmethod
-    def _hex_volume(p: np.ndarray) -> np.ndarray:
+    @classmethod
+    def _hex_volume(cls, p: np.ndarray) -> np.ndarray:
         """Signed volume of each hex via the divergence theorem over its outward
         faces (correct for concave and collapsed tet/wedge solids)."""
-        v = np.zeros(len(p))
+        return cls._volume_q(cls._by_node(p))
+
+    @classmethod
+    def _volume_q(cls, q: np.ndarray) -> np.ndarray:
+        v = np.zeros(q.shape[2])
         for a, b, c, d in _HEX_FACES:                # each quad face -> two outward tris
-            pa, pb, pc, pd = p[:, a], p[:, b], p[:, c], p[:, d]
-            v += (pa * np.cross(pb, pc)).sum(1)
-            v += (pa * np.cross(pc, pd)).sum(1)
+            v += cls._triple(q[:, a], q[:, b], q[:, c])
+            v += cls._triple(q[:, a], q[:, c], q[:, d])
         return v / 6.0
 
     # -- shells ---------------------------------------------------------------
-    def _check_shells(self, conn, eids, pids, report,
-                      min_area, max_aspect, max_warpage, min_angle, max_angle):
+    def _shell_findings(self, conn, min_area, max_aspect, max_warpage, min_angle,
+                        max_angle):
+        """As :meth:`_solid_findings`, for shells."""
         xyz, valid = self._coords(conn[:, :4])
-        self._account(eids, valid, "shell", report)
         p0, p1, p2, p3 = xyz[:, 0], xyz[:, 1], xyz[:, 2], xyz[:, 3]
         is_tri = (conn[:, 3] == conn[:, 2]) | (conn[:, 3] == 0) | (conn[:, 3] == conn[:, 0])
         is_quad = valid & ~is_tri
@@ -409,24 +481,26 @@ class MeshQuality:
         angle_lo = np.where(is_tri, lo_t, lo_q)
         angle_hi = np.where(is_tri, hi_t, hi_q)
 
-        checks = [
+        return valid, [
             ("degenerate", valid & (area < min_area), area),
             ("aspect_ratio", valid & (area >= min_area) & (aspect > max_aspect), aspect),
             ("warpage", is_quad & (warp > max_warpage), warp),
             ("angle", valid & (area >= min_area) & (angle_lo < min_angle), angle_lo),
             ("angle", valid & (area >= min_area) & (angle_hi > max_angle), angle_hi),
         ]
-        for kind, flag, value in checks:
-            for i in np.nonzero(flag)[0]:
-                report.issues.append(QualityIssue(
-                    kind, int(eids[i]), int(pids[i]), "shell", float(value[i])))
 
     # -- shared geometry helpers ---------------------------------------------
     @staticmethod
     def _edge_lengths(p: np.ndarray, edges) -> np.ndarray:
         """Length of each ``edges`` pair for every element -> ``(M, len(edges))``."""
-        cols = [np.linalg.norm(p[:, b] - p[:, a], axis=1) for a, b in edges]
-        return np.column_stack(cols)
+        return MeshQuality._edges_q(MeshQuality._by_node(p), edges)
+
+    @staticmethod
+    def _edges_q(q: np.ndarray, edges) -> np.ndarray:
+        out = np.empty((q.shape[2], len(edges)))
+        for k, (a, b) in enumerate(edges):
+            out[:, k] = np.sqrt(MeshQuality._sq(q[:, b] - q[:, a]))
+        return out
 
     @staticmethod
     def _aspect(edges: np.ndarray) -> np.ndarray:

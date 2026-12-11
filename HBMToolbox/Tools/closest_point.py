@@ -17,8 +17,9 @@ of the nearest centroid's distance plus the *widest* reach in the whole mesh
 around the query point cannot exclude the winner. Simple and correct rather
 than tight: one very large triangle among many small ones pulls every query's
 candidate set wider than it needs to be, which is a performance question, not
-a correctness one, and has not been worth chasing for the sizes Node Project
-picks (a handful of nodes, not a million).
+a correctness one. Most points are settled sooner: their few nearest centres are
+tried for all points at once, and a point whose best foot is nearer than any
+other triangle can come needs no ball at all (:meth:`SurfaceLocator.nearest`).
 
 :func:`nearest_on_surface` answers the geometry question alone (a foot, its
 triangle, the distance); :func:`project_onto_surface` is Node Project's own
@@ -29,7 +30,12 @@ a projection of points once asked of VTK.
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
+
+#: Point-triangle pairs worked on at once when a point needs its whole ball.
+_PAIRS = 2_000_000
 
 
 def triangle_normals(vertices, triangles) -> np.ndarray:
@@ -51,7 +57,8 @@ def triangle_normals(vertices, triangles) -> np.ndarray:
 
 
 def _closest_on_triangles(p, a, b, c) -> np.ndarray:
-    """The closest point on each of a batch of triangles to the one point *p*.
+    """The closest point on each of a batch of triangles to the one point *p*
+    (or to the point of its row, ``p`` an ``(n, 3)`` array).
 
     Ericson's seven-region method, vectorised over the triangle axis: the
     regions partition the plane the triangle spans, and are visited in the
@@ -144,40 +151,112 @@ class SurfaceLocator:
         self.normals = triangle_normals(self.vertices, self.triangles)
 
     def nearest(self, points):
-        """``(feet, triangle_ids, distances)`` -- see :func:`nearest_on_surface`."""
-        points = np.atleast_2d(np.asarray(points, dtype=np.float64))
-        a, b, c = self._corners
-        nearest_centroid, _ = self._tree.query(points, k=1)
-        radius = nearest_centroid + self._widest
+        """``(feet, triangle_ids, distances)`` -- see :func:`nearest_on_surface`.
 
+        The nearest few triangle centres of every point are tried at once; a point
+        whose best foot is nearer than any triangle beyond them can come (the
+        farthest of them minus the widest reach) is settled. The others try more
+        centres, and the last few the whole ball of :meth:`_one`. Of triangles
+        equally near, the lowest index wins.
+        """
+        points = np.atleast_2d(np.asarray(points, dtype=np.float64))
         n = points.shape[0]
         feet = np.empty((n, 3), dtype=np.float64)
         triangle_ids = np.empty(n, dtype=np.int64)
         distances = np.empty(n, dtype=np.float64)
-        for i in range(n):
-            candidates = self._tree.query_ball_point(points[i], radius[i])
-            idx = np.asarray(candidates, dtype=np.int64)
-            with np.errstate(invalid="ignore", divide="ignore"):
-                foot = _closest_on_triangles(points[i], a[idx], b[idx], c[idx])
-            d = np.linalg.norm(foot - points[i], axis=1)
-            # A triangle with no area (a collapsed shell, three nodes on a
-            # line) comes out of the region test as NaN. Its edges belong to
-            # its neighbours, so it is simply not a candidate -- and where
-            # every candidate is one, the nearest of their corners is the
-            # answer rather than NaN.
-            finite = np.isfinite(d)
-            if not finite.any():
-                corners = np.stack([a[idx], b[idx], c[idx]], axis=1).reshape(-1, 3)
-                dc = np.linalg.norm(corners - points[i], axis=1)
-                k = int(np.argmin(dc))
-                feet[i], triangle_ids[i], distances[i] = corners[k], idx[k // 3], dc[k]
-                continue
-            d = np.where(finite, d, np.inf)
-            best = int(np.argmin(d))
-            feet[i] = foot[best]
-            triangle_ids[i] = idx[best]
-            distances[i] = d[best]
+        n_tri = len(self.triangles)
+        todo = np.arange(n)
+        k = min(8, n_tri)
+        while len(todo) and k <= 32:
+            done = self._batch(points, todo, k, n_tri, feet, triangle_ids, distances)
+            todo = todo[~done]
+            if k == n_tri:
+                break
+            k = min(4 * k, n_tri)
+        if len(todo):
+            self._balls(points, todo, feet, triangle_ids, distances)
         return feet, triangle_ids, distances
+
+    def _balls(self, points, rows, feet, triangle_ids, distances) -> None:
+        """Settle ``rows`` from every triangle in the provable ball, in chunks of
+        about :data:`_PAIRS` point-triangle pairs."""
+        a, b, c = self._corners
+        nearest_centroid, _ = self._tree.query(points[rows], k=1)
+        balls = self._tree.query_ball_point(points[rows], nearest_centroid + self._widest,
+                                            return_sorted=True)
+        sizes = np.fromiter((len(x) for x in balls), dtype=np.int64, count=len(rows))
+        lo = 0
+        while lo < len(rows):
+            hi = lo + max(1, int(np.searchsorted(np.cumsum(sizes[lo:]), _PAIRS)))
+            hi = min(hi, len(rows))
+            idx = np.fromiter(itertools.chain.from_iterable(balls[lo:hi]), dtype=np.int64,
+                              count=int(sizes[lo:hi].sum()))
+            seg = np.repeat(np.arange(hi - lo), sizes[lo:hi])
+            p = points[rows[lo:hi]][seg]
+            with np.errstate(invalid="ignore", divide="ignore"):
+                foot = _closest_on_triangles(p, a[idx], b[idx], c[idx])
+            d = np.linalg.norm(foot - p, axis=1)
+            d = np.where(np.isfinite(d), d, np.inf)
+            # per point: the nearest, of equals the lowest index (the ball is sorted)
+            pick = np.lexsort((d, seg))
+            pick = pick[np.r_[True, seg[pick][1:] != seg[pick][:-1]]]
+            take = rows[lo:hi][seg[pick]]
+            feet[take], triangle_ids[take], distances[take] = foot[pick], idx[pick], d[pick]
+            for i in np.flatnonzero(~np.isfinite(d[pick])).tolist():
+                at = int(take[i])
+                feet[at], triangle_ids[at], distances[at] = self._one(points[at])
+            lo = hi
+
+    def _batch(self, points, rows, k, n_tri, feet, triangle_ids, distances) -> np.ndarray:
+        """Settle ``rows`` from their ``k`` nearest centres where that is provably
+        enough; returns the mask of those settled."""
+        a, b, c = self._corners
+        reach, idx = self._tree.query(points[rows], k=k)
+        reach, idx = reach.reshape(len(rows), k), idx.reshape(len(rows), k)
+        idx = np.sort(idx, axis=1)                   # ties go to the lowest index
+        flat = idx.ravel()
+        p = np.repeat(points[rows], k, axis=0)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            foot = _closest_on_triangles(p, a[flat], b[flat], c[flat])
+        d = np.linalg.norm(foot - p, axis=1).reshape(len(rows), k)
+        d = np.where(np.isfinite(d), d, np.inf)
+        best = np.argmin(d, axis=1)
+        best_d = d[np.arange(len(rows)), best]
+        settled = np.isfinite(best_d)
+        if k < n_tri:
+            # strictly nearer than anything beyond: no tie with an unseen triangle
+            settled &= best_d < reach[:, -1] - self._widest
+        take = rows[settled]
+        pick = np.flatnonzero(settled) * k + best[settled]
+        feet[take] = foot[pick]
+        triangle_ids[take] = flat[pick]
+        distances[take] = best_d[settled]
+        return settled
+
+    def _one(self, point):
+        """``(foot, triangle id, distance)`` of one point, from every triangle whose
+        centre lies within the provable radius."""
+        a, b, c = self._corners
+        nearest_centroid, _ = self._tree.query(point, k=1)
+        idx = np.sort(np.asarray(self._tree.query_ball_point(
+            point, nearest_centroid + self._widest), dtype=np.int64))
+        with np.errstate(invalid="ignore", divide="ignore"):
+            foot = _closest_on_triangles(point, a[idx], b[idx], c[idx])
+        d = np.linalg.norm(foot - point, axis=1)
+        # A triangle with no area (a collapsed shell, three nodes on a
+        # line) comes out of the region test as NaN. Its edges belong to
+        # its neighbours, so it is simply not a candidate -- and where
+        # every candidate is one, the nearest of their corners is the
+        # answer rather than NaN.
+        finite = np.isfinite(d)
+        if not finite.any():
+            corners = np.stack([a[idx], b[idx], c[idx]], axis=1).reshape(-1, 3)
+            dc = np.linalg.norm(corners - point, axis=1)
+            k = int(np.argmin(dc))
+            return corners[k], idx[k // 3], dc[k]
+        d = np.where(finite, d, np.inf)
+        best = int(np.argmin(d))
+        return foot[best], idx[best], d[best]
 
     def project(self, points, *, offset: float = 0.0):
         """``(projected, triangle_ids)`` -- see :func:`project_onto_surface`."""

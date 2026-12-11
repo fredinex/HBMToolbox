@@ -178,3 +178,54 @@ def test_invalid_parameters_raise() -> None:
         MeshSmoother(deck, parts=[5]).run(lam=1.5)
     with pytest.raises(ValueError, match="mu must be negative"):
         MeshSmoother(deck, parts=[5]).run(lam=0.5, mu=0.2)
+
+
+def _reference_topology(faces):
+    """The topology as the per-face loops built it: edges, their faces, rings."""
+    nid = sorted({n for f in faces for n in f})
+    local = {n: i for i, n in enumerate(nid)}
+    edge_faces = {}
+    for fi, face in enumerate(faces):
+        loop = [local[n] for n in face]
+        for j in range(len(loop)):
+            a, b = loop[j], loop[(j + 1) % len(loop)]
+            if a != b:
+                edge_faces.setdefault((min(a, b), max(a, b)), []).append(fi)
+    rings = {i: set() for i in range(len(nid))}
+    for a, b in edge_faces:
+        rings[a].add(b)
+        rings[b].add(a)
+    return nid, edge_faces, rings
+
+
+def test_the_topology_is_the_one_the_face_loops_give() -> None:
+    from HBMToolbox.Tools.smoother import _build_topology
+
+    rng = np.random.default_rng(3)
+    faces = [list(rng.choice(40, size=int(rng.integers(3, 5)), replace=False) + 1)
+             for _ in range(120)]
+    topo = _build_topology(faces)
+    nid, edge_faces, rings = _reference_topology(faces)
+    assert topo.nid.tolist() == nid
+    assert [tuple(e) for e in topo.edges.tolist()] == sorted(edge_faces)
+    assert topo.n_edge_faces.tolist() == [len(edge_faces[e]) for e in sorted(edge_faces)]
+    assert [r[r >= 0].tolist() for r in topo.edge_faces] == [
+        edge_faces[e][:2] for e in sorted(edge_faces)]
+    for i in range(len(nid)):
+        assert topo.ring_idx[i, :topo.ring_deg[i]].tolist() == sorted(rings[i])
+
+
+def test_a_surface_wound_both_ways_is_oriented_one_way() -> None:
+    from HBMToolbox.Tools.smoother import _build_topology, _face_normals
+
+    # a 3 x 3 grid of quads, every other one wound the wrong way
+    faces = []
+    for j in range(3):
+        for i in range(3):
+            a = 1 + i + 4 * j
+            quad = [a, a + 1, a + 5, a + 4]
+            faces.append(quad[::-1] if (i + j) % 2 else quad)
+    xyz = np.array([[i, j, 0.0] for j in range(4) for i in range(4)])
+    normals = _face_normals(xyz, _build_topology(faces))
+    assert np.allclose(np.abs(normals[:, 2]), 1.0)
+    assert len(set(np.sign(normals[:, 2]).tolist())) == 1

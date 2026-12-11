@@ -18,7 +18,9 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"       # HBMToolbox/DynaParser/_rust
 root="$(cd "$here/../../.." && pwd)"          # repo root
-py="${PYO3_PYTHON:-$root/.venv/bin/python}"
+# the virtual environment: ./.venv, or ../.venv in a working folder that holds this checkout
+venv="$root/.venv"; [ -x "$venv/bin/python" ] || venv="$root/../.venv"
+py="${PYO3_PYTHON:-$venv/bin/python}"
 pkg="$here/.."                                # HBMToolbox/DynaParser
 dest="$pkg/_dynaparser_rs.abi3.so"
 
@@ -42,12 +44,12 @@ mv -f "$tmp" "$dest"
 echo "installed $(basename "$dest") into HBMToolbox/DynaParser/"
 
 # Smoke test: import the freshly built module and check it exposes the backend
-# entry points (the reader scan/parse and the writer). Catches an ABI/build
+# entry points (the reader scan/parse, the writer, the tet refinement). Catches an ABI/build
 # mismatch here rather than at first use.
 PYTHONPATH="$root" "$py" - <<'PY'
 from HBMToolbox.DynaParser import _dynaparser_rs as m
 
-required = ("version", "scan_blocks", "parse_block", "format_table_rows")
+required = ("version", "scan_blocks", "parse_block", "format_table_rows", "refine_tets")
 missing = [name for name in required if not hasattr(m, name)]
 if missing:
     raise SystemExit(f"build is missing entry points: {missing}")

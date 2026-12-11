@@ -300,3 +300,25 @@ def test_a_surface_of_nothing_but_points_answers_its_nearest_corner():
                                          [[4.0, 2.0, 3.0]])
     assert feet[0] == pytest.approx([5.0, 2.0, 3.0])
     assert ids.tolist() == [1] and dist[0] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("height", [0.01, 1.0])
+def test_all_points_at_once_find_what_each_alone_finds(height):
+    rng = np.random.default_rng(5)
+    n = 30
+    x, y = np.meshgrid(np.linspace(0, 6, n), np.linspace(0, 6, n))
+    vertices = np.column_stack([x.ravel(), y.ravel(), 0.3 * np.sin(x * y).ravel()])
+    i, j = np.meshgrid(np.arange(n - 1), np.arange(n - 1))
+    a = (j * n + i).ravel()
+    triangles = np.concatenate([np.column_stack([a, a + 1, a + n]),
+                                np.column_stack([a + 1, a + n + 1, a + n])])
+    # one large triangle widens every provable ball
+    vertices = np.vstack([vertices, [[-5, -5, -2], [12, -5, -2], [-5, 12, -2]]])
+    triangles = np.vstack([triangles, [[n * n, n * n + 1, n * n + 2]]])
+    locator = cp.SurfaceLocator(vertices, triangles)
+    points = vertices[rng.integers(0, n * n, 400)] + rng.normal(0, height, (400, 3))
+    feet, ids, distances = locator.nearest(points)
+    one = [locator._one(p) for p in points]
+    assert np.array_equal(feet, np.array([f for f, _, _ in one]))
+    assert np.array_equal(distances, np.array([d for _, _, d in one]))
+    assert np.array_equal(ids, np.array([t for _, t, _ in one]))

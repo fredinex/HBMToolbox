@@ -4,7 +4,7 @@ name = "dynaparser_rs"
 # syncs this literal to VERSION before building, so "Compiling dynaparser_rs vX"
 # matches the library version; build.rs also injects VERSION as the module's
 # runtime version. (This internal crate is never published.)
-version = "0.8.1024"
+version = "0.9.16"
 edition = "2021"
 description = "Rust backend for HBMToolbox.DynaParser (switchable parser)."
 

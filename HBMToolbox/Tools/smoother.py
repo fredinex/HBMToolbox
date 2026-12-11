@@ -83,8 +83,9 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .._arrays import sorted_unique
+from .._arrays import in_sorted, sorted_unique
 from ..DynaParser.keywords.element import ElementShellKeyword, ElementSolidKeyword
+from ._faces import _compact, _face_keys, _once, solid_corners
 
 if TYPE_CHECKING:
     from ..DynaParser.model.deck import Deck
@@ -128,6 +129,8 @@ _TET_FACES: tuple[tuple[int, ...], ...] = (
     (0, 2, 3),
     (1, 2, 3),
 )
+_HEX_FACES_A = np.array(_HEX_FACES)
+_TET_FACES_A = np.array(_TET_FACES)
 
 
 # ---------------------------------------------------------------------------
@@ -154,96 +157,118 @@ class _Topology:
     ring_deg: np.ndarray       #: (M,) 1-ring size
 
 
-def _build_topology(faces: list[list[int]]) -> _Topology:
-    """Derive the cached connectivity of a surface given as node-id faces."""
-    nid = sorted_unique(np.fromiter((n for f in faces for n in f), dtype=np.int64))
+def _padded(faces) -> np.ndarray:
+    """``(F, W)`` node ids, a face shorter than ``W`` repeating its last node.
+
+    ``faces`` is that array already, or a list of node-id lists.
+    """
+    if isinstance(faces, np.ndarray):
+        return np.asarray(faces, dtype=np.int64)
     width = max(len(f) for f in faces)
+    return np.array([list(f) + [f[-1]] * (width - len(f)) for f in faces], dtype=np.int64)
+
+
+def _build_topology(faces) -> _Topology:
+    """Derive the cached connectivity of a surface given as node-id faces.
+
+    ``faces``: a list of node-id lists, or the ``(F, W)`` array of them with a short
+    face repeating its last node (:func:`_padded`).
+    """
+    rows = _padded(faces)
+    nid = sorted_unique(rows.ravel())
 
     # local face table; a triangle is padded by repeating its last node, which
     # Newell's formula ignores (a repeated consecutive vertex adds a zero term)
-    face_idx = np.zeros((len(faces), width), dtype=np.int64)
-    for fi, face in enumerate(faces):
-        local = np.searchsorted(nid, face)
-        face_idx[fi, :len(local)] = local
-        face_idx[fi, len(local):] = local[-1]
+    face_idx = np.searchsorted(nid, rows)
+    n_faces, width = face_idx.shape
 
-    # edge -> faces, from the true (unpadded) face loops
-    edge_faces_map: dict[tuple[int, int], list[int]] = defaultdict(list)
-    for fi, face in enumerate(faces):
-        local = np.searchsorted(nid, face)
-        k = len(local)
-        for j in range(k):
-            a, b = int(local[j]), int(local[(j + 1) % k])
-            if a != b:
-                edge_faces_map[(a, b) if a < b else (b, a)].append(fi)
-
-    edges = np.array(sorted(edge_faces_map), dtype=np.int64).reshape(-1, 2)
-    n_edge_faces = np.array([len(edge_faces_map[tuple(e)]) for e in edges.tolist()],
-                            dtype=np.int64)
+    # edge -> faces, from the face loops (a padded loop adds only a == b steps);
+    # in scan order: face by face, side by side
+    a = face_idx.ravel()
+    b = np.roll(face_idx, -1, axis=1).ravel()
+    fi = np.repeat(np.arange(n_faces, dtype=np.int64), width)
+    real = a != b
+    a, b, fi = a[real], b[real], fi[real]
+    lo, hi = np.minimum(a, b), np.maximum(a, b)
+    forward = a < b
+    order = np.lexsort((np.arange(len(lo)), hi, lo))          # by edge, then scan order
+    lo, hi, fi, forward = lo[order], hi[order], fi[order], forward[order]
+    scan = order                                               # each entry's scan position
+    start = np.flatnonzero(np.r_[True, (lo[1:] != lo[:-1]) | (hi[1:] != hi[:-1])])
+    count = np.diff(np.r_[start, len(lo)])
+    edges = np.column_stack([lo[start], hi[start]]).reshape(-1, 2)
+    n_edge_faces = count.astype(np.int64)
     edge_faces = np.full((len(edges), 2), -1, dtype=np.int64)
-    for ei, e in enumerate(edges.tolist()):
-        adj = edge_faces_map[tuple(e)][:2]
-        edge_faces[ei, :len(adj)] = adj
+    edge_faces[:, 0] = fi[start]
+    two = count >= 2
+    edge_faces[two, 1] = fi[start[two] + 1]
 
-    # node 1-ring, padded
-    ring: list[set[int]] = [set() for _ in range(len(nid))]
-    for a, b in edges.tolist():
-        ring[a].add(b)
-        ring[b].add(a)
-    ring_deg = np.array([len(r) for r in ring], dtype=np.int64)
+    # node 1-ring, sorted, padded
+    src = np.concatenate([edges[:, 0], edges[:, 1]])
+    dst = np.concatenate([edges[:, 1], edges[:, 0]])
+    by = np.lexsort((dst, src))
+    src, dst = src[by], dst[by]
+    ring_deg = np.bincount(src, minlength=len(nid)).astype(np.int64)
     r_width = int(ring_deg.max()) if len(ring_deg) else 0
+    first = np.r_[0, np.cumsum(ring_deg)[:-1]]
+    slot = np.arange(len(src)) - first[src]
     ring_idx = np.zeros((len(nid), r_width), dtype=np.int64)
     ring_mask = np.zeros((len(nid), r_width, 1), dtype=np.float64)
-    for i, r in enumerate(ring):
-        if r:
-            ring_idx[i, :len(r)] = sorted(r)
-            ring_mask[i, :len(r), 0] = 1.0
+    ring_idx[src, slot] = dst
+    ring_mask[src, slot, 0] = 1.0
 
+    pairs = count == 2
+    flip = _orient(n_faces, fi[start[pairs]], fi[start[pairs] + 1],
+                   forward[start[pairs]] == forward[start[pairs] + 1],
+                   np.minimum(scan[start[pairs]], scan[start[pairs] + 1]))
     return _Topology(nid=nid, face_idx=face_idx, edges=edges, edge_faces=edge_faces,
-                     n_edge_faces=n_edge_faces, flip=_orient(faces, edge_faces_map),
+                     n_edge_faces=n_edge_faces, flip=flip,
                      ring_idx=ring_idx, ring_mask=ring_mask, ring_deg=ring_deg)
 
 
-def _orient(faces: list[list[int]],
-            edge_faces_map: dict[tuple[int, int], list[int]]) -> np.ndarray:
+def _orient(n_faces: int, f0: np.ndarray, f1: np.ndarray, same: np.ndarray,
+            seen_at: np.ndarray) -> np.ndarray:
     """Per-face ±1 that makes the face normals of each shell component agree.
 
     Shell decks are routinely wound inconsistently, which flips a face normal and
-    makes a flat edge look folded.  A breadth-first walk over the face adjacency
-    fixes that: two faces sharing an edge are consistently wound exactly when they
-    traverse that edge in *opposite* directions.  With a coherent field, the true
-    dihedral angle -- including folds sharper than 90° -- can be measured from the
-    signed dot product, instead of ``abs()``-ing the ambiguity away (which reads a
-    150° fold as a harmless 30° bend and smooths the feature off).
+    makes a flat edge look folded.  A walk over the face adjacency fixes that: two
+    faces sharing an edge are consistently wound exactly when they traverse that
+    edge in *opposite* directions.  With a coherent field, the true dihedral angle
+    -- including folds sharper than 90° -- can be measured from the signed dot
+    product, instead of ``abs()``-ing the ambiguity away (which reads a 150° fold
+    as a harmless 30° bend and smooths the feature off).
+
+    ``f0`` / ``f1`` are the two faces of each manifold edge, ``same`` whether they
+    run along it the same way, ``seen_at`` where the edge first came up in the scan
+    of the faces: the neighbours are visited in that order.
     """
-    # directed edges of each face, so we can tell "same direction" from "opposite"
-    directed: list[set[tuple[int, int]]] = []
-    for face in faces:
-        k = len(face)
-        directed.append({(face[j], face[(j + 1) % k]) for j in range(k)})
+    order = np.argsort(seen_at, kind="stable")
+    f0, f1, same = f0[order], f1[order], same[order]
+    src = np.empty(2 * len(f0), dtype=np.int64)
+    src[0::2], src[1::2] = f0, f1
+    dst = np.empty_like(src)
+    dst[0::2], dst[1::2] = f1, f0
+    turn = np.repeat(same, 2)
+    by = np.argsort(src, kind="stable")
+    dst_l, turn_l = dst[by].tolist(), turn[by].tolist()
+    bounds = np.searchsorted(src[by], np.arange(n_faces + 1)).tolist()
 
-    flip = np.zeros(len(faces), dtype=np.int64)          # 0 = not visited yet
-    adjacency: dict[int, list[int]] = defaultdict(list)
-    for adj in edge_faces_map.values():
-        if len(adj) == 2:
-            adjacency[adj[0]].append(adj[1])
-            adjacency[adj[1]].append(adj[0])
-
-    for start in range(len(faces)):
+    flip = [0] * n_faces                                 # 0 = not visited yet
+    for start in range(n_faces):
         if flip[start]:
             continue
         flip[start] = 1
         queue = [start]
         while queue:
             fi = queue.pop()
-            for fj in adjacency[fi]:
+            for k in range(bounds[fi], bounds[fi + 1]):
+                fj = dst_l[k]
                 if flip[fj]:
                     continue
                 # same direction on the shared edge => fj is wound against fi
-                same = bool(directed[fi] & directed[fj])
-                flip[fj] = -flip[fi] if same else flip[fi]
+                flip[fj] = -flip[fi] if turn_l[k] else flip[fi]
                 queue.append(fj)
-    return flip.astype(np.float64)
+    return np.asarray(flip, dtype=np.float64)
 
 
 def _face_normals(coords: np.ndarray, topo: _Topology) -> np.ndarray:
@@ -263,14 +288,25 @@ def _face_normals(coords: np.ndarray, topo: _Topology) -> np.ndarray:
 def _node_normals(coords: np.ndarray, topo: _Topology) -> np.ndarray:
     """Unit node normals: the mean of the surrounding (oriented) face normals."""
     fn = _face_normals(coords, topo)
-    acc = np.zeros_like(coords)
-    for col in range(topo.face_idx.shape[1]):
-        # a padded triangle repeats its last node: count each face once per node
-        first = np.ones(len(topo.face_idx), dtype=bool) if col == 0 else \
-            (topo.face_idx[:, col] != topo.face_idx[:, col - 1])
-        np.add.at(acc, topo.face_idx[first, col], fn[first])
+    idx = topo.face_idx
+    # a padded triangle repeats its last node: count each face once per node.
+    # Summed column by column, in face order (as one np.add.at per column would).
+    first = np.ones(idx.shape, dtype=bool)
+    first[:, 1:] = idx[:, 1:] != idx[:, :-1]
+    at = idx.T[first.T]
+    face = np.broadcast_to(np.arange(len(idx)), idx.T.shape)[first.T]
+    acc = np.column_stack([np.bincount(at, weights=fn[face, k], minlength=len(coords))
+                           for k in range(3)])
     norm = np.linalg.norm(acc, axis=1, keepdims=True)
     return np.divide(acc, norm, out=np.zeros_like(acc), where=norm > 0)
+
+
+def _row_median(values: np.ndarray) -> np.ndarray:
+    """``np.nanmedian(values, axis=1)`` for rows that have a number: sorted, NaN last."""
+    ordered = np.sort(values, axis=1)
+    count = (~np.isnan(values)).sum(axis=1)
+    rows = np.arange(len(values))
+    return (ordered[rows, (count - 1) // 2] + ordered[rows, count // 2]) / 2.0
 
 
 def mean_edge_length(coords: np.ndarray, topo: _Topology) -> float:
@@ -421,57 +457,92 @@ class MeshSmoother:
 
     # -- face collection (once per part set) ------------------------------------
 
-    def _shell_faces(self, part_set: set[int]) -> list[list[int]]:
-        """Shell element faces of *part_set*, as node-id lists."""
-        faces: list[list[int]] = []
+    def _shell_faces(self, part_set: set[int]) -> np.ndarray:
+        """Shell element faces of *part_set*: ``(F, W)`` node ids, see :func:`_padded`."""
+        wanted = np.array(sorted(part_set), dtype=np.int64)
+        blocks = []
         for kw in self.deck.keywords:
             if not isinstance(kw, ElementShellKeyword):
                 continue
             pid_col = np.asarray(kw.table.column("pid"), dtype=np.int64)
-            conn = kw.connectivity
-            for i in np.flatnonzero(np.isin(pid_col, list(part_set))):
-                row = [int(n) for n in conn[i] if int(n) != 0]
-                # a triangle stored as a quad repeats its last node
-                while len(row) > 3 and row[-1] == row[-2]:
-                    row.pop()
-                if len(row) >= 3:
-                    faces.append(row)
-        return faces
+            rows = np.flatnonzero(in_sorted(pid_col, wanted))
+            if len(rows):
+                blocks.append(np.asarray(kw.rows_connectivity(rows), dtype=np.int64))
+        width = max((b.shape[1] for b in blocks), default=0)
+        if not width:
+            return np.zeros((0, 3), dtype=np.int64)
+        conn = np.concatenate([np.pad(b, ((0, 0), (0, width - b.shape[1])))
+                               for b in blocks])
+        # zeros out, the order kept; a triangle stored as a quad repeats its last node
+        nonzero = conn != 0
+        conn = np.take_along_axis(conn, np.argsort(~nonzero, axis=1, kind="stable"), axis=1)
+        size = nonzero.sum(axis=1)
+        cols = np.arange(width)
+        for _ in range(width):
+            last = conn[np.arange(len(conn)), np.maximum(size - 1, 0)]
+            before = conn[np.arange(len(conn)), np.maximum(size - 2, 0)]
+            trim = (size > 3) & (last == before)
+            if not trim.any():
+                break
+            size = size - trim
+        keep = size >= 3
+        conn, size = conn[keep], size[keep]
+        if not len(conn):
+            return np.zeros((0, 3), dtype=np.int64)
+        width = int(size.max())
+        last = conn[np.arange(len(conn)), size - 1]
+        return np.where(cols[None, :width] < size[:, None], conn[:, :width], last[:, None])
 
-    def _solid_faces(self, part_set: set[int]) -> list[list[int]]:
-        """The free (single-owner) boundary faces of *part_set*'s solid elements."""
-        raw: list[list[int]] = []
+    def _solid_faces(self, part_set: set[int]) -> np.ndarray:
+        """The free (single-owner) boundary faces of *part_set*'s solid elements.
+
+        ``(F, W)`` node ids (see :func:`_padded`), in the order the elements give
+        them; each face's nodes in the order they first appear in it.
+        """
+        wanted = np.array(sorted(part_set), dtype=np.int64)
+        blocks = []
         for kw in self.deck.keywords:
             if not isinstance(kw, ElementSolidKeyword):
                 continue
             pid_col = np.asarray(kw.table.column("pid"), dtype=np.int64)
-            conn = kw.connectivity
-            for i in np.flatnonzero(np.isin(pid_col, list(part_set))):
-                seen: set[int] = set()
-                unique: list[int] = []
-                for n in (int(v) for v in conn[i]):
-                    if n != 0 and n not in seen:
-                        seen.add(n)
-                        unique.append(n)
-                raw.append(unique)
-
-        owners: dict[tuple[int, ...], int] = defaultdict(int)
-        ordered: dict[tuple[int, ...], list[int]] = {}
-        for unique in raw:
-            if len(unique) == 4:
-                face_defs, nodes = _TET_FACES, unique
-            else:   # hex (8) or pentahedron (6) -- pad to 8
-                face_defs, nodes = _HEX_FACES, (unique + [unique[-1]] * 8)[:8]
-            for fi in face_defs:
-                seen2: set[int] = set()
-                dedup = [n for n in (nodes[k] for k in fi)
-                         if not (n in seen2 or seen2.add(n))]
-                if len(dedup) < 3:
-                    continue
-                key = tuple(sorted(dedup))
-                owners[key] += 1
-                ordered.setdefault(key, dedup)
-        return [ordered[k] for k, count in owners.items() if count == 1]
+            rows = np.flatnonzero(in_sorted(pid_col, wanted))
+            if len(rows):
+                blocks.append(solid_corners(kw.rows_connectivity(rows)))
+        if not blocks:
+            return np.zeros((0, 3), dtype=np.int64)
+        conn = np.concatenate(blocks)
+        # each element's distinct nodes, in the order they first appear
+        first = conn != 0
+        for j in range(1, 8):
+            first[:, j] &= (conn[:, j:j + 1] != conn[:, :j]).all(axis=1)
+        count = first.sum(axis=1)
+        unique = np.take_along_axis(conn, np.argsort(~first, axis=1, kind="stable"), axis=1)
+        unique, count = unique[count >= 1], count[count >= 1]
+        # a hex (8) or pentahedron (6) is padded to 8 by its last node
+        last = unique[np.arange(len(unique)), count - 1]
+        padded = np.where(np.arange(8)[None, :] < count[:, None], unique, last[:, None])
+        tet = count == 4
+        faces, owner, slot = [], [], []
+        for mask, defs in ((tet, _TET_FACES_A), (~tet, _HEX_FACES_A)):
+            rows = np.flatnonzero(mask)
+            if not len(rows):
+                continue
+            f = padded[rows][:, defs]                        # (n, k, w)
+            f = np.pad(f, ((0, 0), (0, 0), (0, 4 - f.shape[2])), mode="edge")
+            faces.append(f.reshape(-1, 4))
+            owner.append(np.repeat(rows, len(defs)))
+            slot.append(np.tile(np.arange(len(defs)), len(rows)))
+        faces = np.concatenate(faces)
+        order = np.lexsort((np.concatenate(slot), np.concatenate(owner)))
+        faces = faces[order]
+        # a face's distinct nodes in order; fewer than three is no face
+        faces = _compact(faces)
+        if not len(faces):
+            return np.zeros((0, 3), dtype=np.int64)
+        faces = faces[_once(_face_keys(faces))]
+        if len(faces) and (faces[:, 3] == faces[:, 2]).all():
+            faces = faces[:, :3]
+        return faces
 
     def _topology(self, kind: str, part_set: set[int]) -> _Topology | None:
         """The cached surface topology of *part_set* (``kind`` is shell or solid)."""
@@ -479,9 +550,9 @@ class MeshSmoother:
             faces = (self._shell_faces(part_set) if kind == "shell"
                      else self._solid_faces(part_set))
             # drop faces whose nodes have no coordinates
-            known = set(self.deck.geometry.node_coordinate_table()[0].tolist())
-            faces = [f for f in faces if all(n in known for n in f)]
-            self._topo[kind] = _build_topology(faces) if faces else None
+            known = sorted_unique(self.deck.geometry.node_coordinate_table()[0])
+            faces = faces[in_sorted(faces, known).all(axis=1)]
+            self._topo[kind] = _build_topology(faces) if len(faces) else None
         return self._topo[kind]
 
     # -- crease classification --------------------------------------------------
@@ -763,9 +834,9 @@ class MeshSmoother:
         solid_parts: set[int] = set()
         for kw in self.deck.keywords:
             if isinstance(kw, ElementShellKeyword):
-                shell_parts.update(int(p) for p in kw.table.column("pid").tolist())
+                shell_parts.update(sorted_unique(kw.table.column("pid")).tolist())
             elif isinstance(kw, ElementSolidKeyword):
-                solid_parts.update(int(p) for p in kw.table.column("pid").tolist())
+                solid_parts.update(sorted_unique(kw.table.column("pid")).tolist())
         target_shell = {p for p in self.parts if p in shell_parts}
         target_solid = {p for p in self.parts if p in solid_parts}
         unknown = [p for p in self.parts if p not in shell_parts and p not in solid_parts]
@@ -860,7 +931,7 @@ class MeshSmoother:
             around = np.where(measure, offset[topo.ring_idx], np.nan)
             some = measure.any(axis=1)
             typical = np.zeros(len(coords))
-            typical[some] = np.nanmedian(around[some], axis=1)
+            typical[some] = _row_median(around[some])
             excess = np.abs(offset - typical)
             flagged = candidate & some & (excess > threshold * edge)
             if not flagged.any():
@@ -880,7 +951,7 @@ class MeshSmoother:
             calm = measure & ~flagged[topo.ring_idx]
             level = typical.copy()
             has = calm.any(axis=1)
-            level[has] = np.nanmedian(np.where(calm, offset[topo.ring_idx], np.nan)[has], axis=1)
+            level[has] = _row_median(np.where(calm, offset[topo.ring_idx], np.nan)[has])
             coords[spike] -= (offset - level)[spike, None] * normals[spike]
             moved |= spike
         return int(moved.sum())

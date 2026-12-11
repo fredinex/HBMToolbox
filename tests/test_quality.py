@@ -349,3 +349,20 @@ def test_a_sound_ten_node_tet_is_no_quality_issue() -> None:
 
     report = MeshQuality(_straight_tet10_deck()).run()
     assert report.ok and report.solids_checked == 1 and not report.issues
+
+
+def test_findings_come_block_by_block_as_the_blocks_stand() -> None:
+    # shells, then solids, then shells again: each block's findings in its turn,
+    # in check order, as a check block by block gives them
+    nodes = "".join(f"{i + 1:8d}{x:16.1f}{y:16.1f}{z:16.1f}\n" for i, (x, y, z) in enumerate(
+        [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1),
+         (0, 1, 1)]))
+    deck = read_string(
+        "*KEYWORD\n*NODE\n" + nodes
+        + "*ELEMENT_SHELL\n       1       1       1       2       2       1\n"
+        + "*ELEMENT_SOLID\n       2       2       5       6       7       8"
+          "       1       2       3       4\n"
+        + "*ELEMENT_SHELL\n       3       3       3       4       4       3\n*END\n")
+    issues = MeshQuality(deck).run().issues
+    assert [(i.element, i.kind) for i in issues] == [
+        (1, "degenerate"), (2, "negative_volume"), (3, "degenerate")]

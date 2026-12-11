@@ -12,10 +12,13 @@ edge, and a skin cannot be split.
 
 from __future__ import annotations
 
+import functools
 import os
+import sys
 
 import numpy as np
 import pytest
+from HBMToolbox.Tools.tetmesh import refine as refine_module
 from HBMToolbox.Tools.tetmesh.recover import tetrahedralize
 from HBMToolbox.Tools.tetmesh.refine import mesh_hull, refine
 from HBMToolbox.Tools.tetmesh.verify import verify_tets
@@ -29,6 +32,20 @@ from test_tetmesh_recover import (
     reference_hull,
     schoenhardt,
 )
+
+
+@pytest.fixture(autouse=True, params=["python", "rust:strict"])
+def backend(request, monkeypatch):
+    """Every test of this module runs with the Python and with the compiled refinement."""
+    if request.param == "rust:strict" and refine_module._rust_module() is None:
+        pytest.skip("the compiled refinement is not built")
+    this = sys.modules[__name__]
+    monkeypatch.setattr(this, "refine",
+                        functools.partial(refine_module.refine, backend=request.param))
+    monkeypatch.setattr(this, "mesh_hull",
+                        functools.partial(refine_module.mesh_hull, backend=request.param))
+    return request.param
+
 
 #: The gap hull's limits are reached only with the rounding of some BLAS kernels:
 #: OpenBLAS's generic ones (``OPENBLAS_CORETYPE=Prescott``) and the CI runner's

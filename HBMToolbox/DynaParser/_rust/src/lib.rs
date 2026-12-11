@@ -4,6 +4,8 @@
 //! behind a guard. Built abi3 (stable ABI, py3.10+) so one .so works on the
 //! project's Python 3.14. The actual scan + bulk-table parse lands here next.
 
+mod tetmesh;
+
 use numpy::{IntoPyArray, PyReadonlyArray1};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList};
@@ -858,5 +860,6 @@ fn _dynaparser_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(scan_blocks, m)?)?;
     m.add_function(wrap_pyfunction!(format_table_rows, m)?)?;
     m.add_function(wrap_pyfunction!(format_table_text, m)?)?;
+    tetmesh::register(m)?;
     Ok(())
 }

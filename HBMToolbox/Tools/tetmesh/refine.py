@@ -1,4 +1,4 @@
-"""Size and quality refinement of a boundary-conforming tet mesh (prototype).
+"""Size and quality refinement of a boundary-conforming tet mesh.
 
 :func:`refine` takes the :class:`~.hull.PreparedHull` and the
 :class:`~.recover.TetResult` of :func:`~.recover.tetrahedralize` and improves the
@@ -62,6 +62,16 @@ The run stops with one of four reasons (``RefineResult.stop_reason``):
 limit), ``"point_budget"`` (``max_points`` interior points were added),
 ``"no_progress"`` (the remaining bad tets could not be improved by any move) or
 ``"time_limit"`` (``max_seconds``).
+
+**Two implementations.** The code of this module and of ``_refine_*.py`` / ``_quality.py`` is
+the reference. The same algorithm is compiled in the Rust extension (``DynaParser/_rust/src/
+tetmesh``, entry point ``refine_tets``) and used by default when the extension is built
+(``backend`` of :func:`refine` and :func:`mesh_hull`). The compiled one differs in what the
+Python one leaves to chance (the order of equal candidates, the linear-programme solver, the
+Delaunay mesh of a cavity), in not letting a merging move create a tet above ``max_volume``
+that the tets it replaces did not have, and in repeating a run that ends in ``no_progress``
+with another order (``Tuning.restarts``). The surface remeshing, the offset seeds and the
+boundary recovery are Python in both.
 """
 
 from __future__ import annotations
@@ -141,6 +151,11 @@ class Tuning:
     lattice of points so far apart inside the offset layer too (:mod:`._refine_seed`),
     shaken a little. For a mesh of one size throughout: splitting the long tets of an
     empty interior until they are small takes far longer and leaves some.
+    ``restarts``, ``restart_budget``: the compiled implementation only. Where a run ends with
+    ``no_progress`` (the moves are stuck, which on the hard hulls depends on the order the bad
+    tets were taken in), it is repeated from the start mesh up to ``restarts`` times with the
+    order of near-equal tets changed, and the best result is kept; this costs as much as the
+    first run each time, so it is not done when that took more than ``restart_budget`` seconds.
     """
 
     volume_factor: float = 2.25
@@ -161,6 +176,8 @@ class Tuning:
     offset_min_depth: float = 0.75
     offset_min_thickness: float = 1.0
     core: float = 0.0
+    restarts: int = 6
+    restart_budget: float = 20.0
 
 
 @dataclass
@@ -474,14 +491,13 @@ class _Refiner:
     # -- phase 2: slivers -----------------------------------------------------
 
     def classify(self):
-        """``(tids, table, constrained)`` of the present mesh."""
+        """``(tids, conn, table, cons)`` of the present mesh."""
         mesh = self.mesh
         tids = np.fromiter(mesh.tets, dtype=np.int64, count=len(mesh.tets))
         conn = np.array([mesh.tets[t] for t in tids], dtype=np.int64).reshape(-1, 4)
         arr = mesh.array()
-        table = dihedral_table(arr, conn)
-        cons = constrained_tets(self.tri, arr, conn, self.limit, radius_edge=self.rho_max,
-                                shell_ids=self.prep.shell_ids, table=table, cache=self.reach)
+        table, cons = _classify_arrays(self.prep, self.tri, arr, conn, self.limit, self.rho_max,
+                                       self.reach)
         return tids, conn, table, cons
 
     def improve_tet(self, tid: int) -> bool:
@@ -740,56 +756,164 @@ class _Refiner:
 
     def finish(self, t0: float) -> RefineResult:
         tids, conn, table, cons = self.classify()
-        arr = self.mesh.array()
-        low = table.min(axis=1) if len(table) else np.empty(0)
-        high = table.max(axis=1) if len(table) else np.empty(0)
-        forced = np.zeros(len(tids), bool)
-        forced[cons.constrained] = True
+        return _result(self.mesh.array(), conn, table, cons, limit=self.limit,
+                       max_volume=self.max_volume, max_points=self.max_points, stop=self.stop,
+                       stats=self.stats, added=len(self.mesh.pl) - self.n_input, t0=t0)
 
-        def span(values, mask):
-            sel = values[mask]
-            return float(sel.min()) if len(sel) else float("nan"), \
-                float(sel.max()) if len(sel) else float("nan")
 
-        lo_free, _ = span(low, ~forced)
-        _, hi_free = span(high, ~forced)
-        lo_con, _ = span(low, forced)
-        _, hi_con = span(high, forced)
-        p = arr[conn]
-        vol = np.einsum("ij,ij->i", p[:, 3] - p[:, 0],
-                        np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])) / 6.0
-        max_vol = float(vol.max()) if len(vol) else float("nan")
-        oversized = int((vol > self.max_volume).sum()) if self.max_volume is not None else 0
-        free_below = len(cons.free)
-        stop = self.stop
-        unrefined = self.stats["unrefined"]
-        if stop == "point_budget":
-            msg = (f"point budget of {self.max_points} reached; {free_below} free tets below "
-                   f"{self.limit:g} deg, {oversized} above the volume limit remain")
-        elif stop == "time_limit":
-            msg = f"time limit reached; {free_below} free tets below {self.limit:g} deg remain"
-        elif free_below == 0 and oversized == 0:
-            stop, msg = "converged", (
-                f"all free tets reach {self.limit:g} deg"
-                + (f" ({len(cons.constrained)} constrained by the hull)" if len(cons.constrained)
-                   else ""))
-        else:
-            stop = "no_progress"
-            msg = (f"no move improves the remaining tets: {free_below} free tets below "
-                   f"{self.limit:g} deg (smallest {lo_free:.3g}), {oversized} above the volume "
-                   f"limit, {unrefined} bad tets where no point could be placed")
-        stats = dict(self.stats)
-        stats["tets"] = len(tids)
-        return RefineResult(
-            points=arr.copy(), tets=conn.copy(),
-            added=len(self.mesh.pl) - self.n_input,
-            min_dihedral=float(low.min()) if len(low) else float("nan"),
-            max_dihedral=float(high.max()) if len(high) else float("nan"),
-            min_dihedral_free=lo_free, max_dihedral_free=hi_free,
-            min_dihedral_constrained=lo_con, max_dihedral_constrained=hi_con,
-            max_volume=max_vol, free_below=free_below, oversized=oversized,
-            constrained=cons, stop_reason=stop, message=msg,
-            seconds=time.perf_counter() - t0, stats=stats)
+def _classify_arrays(prep, tri, arr, conn, limit, rho_max, reach):
+    """``(table, constrained)`` of the mesh ``arr``, ``conn``."""
+    table = dihedral_table(arr, conn)
+    cons = constrained_tets(tri, arr, conn, limit, radius_edge=rho_max,
+                            shell_ids=prep.shell_ids, table=table, cache=reach)
+    return table, cons
+
+
+def _result(arr, conn, table, cons, *, limit, max_volume, max_points, stop, stats, added, t0):
+    """The :class:`RefineResult` of a finished run (the Python and the Rust one alike)."""
+    low = table.min(axis=1) if len(table) else np.empty(0)
+    high = table.max(axis=1) if len(table) else np.empty(0)
+    forced = np.zeros(len(conn), bool)
+    forced[cons.constrained] = True
+
+    def span(values, mask):
+        sel = values[mask]
+        return float(sel.min()) if len(sel) else float("nan"), \
+            float(sel.max()) if len(sel) else float("nan")
+
+    lo_free, _ = span(low, ~forced)
+    _, hi_free = span(high, ~forced)
+    lo_con, _ = span(low, forced)
+    _, hi_con = span(high, forced)
+    p = arr[conn]
+    vol = np.einsum("ij,ij->i", p[:, 3] - p[:, 0],
+                    np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])) / 6.0
+    max_vol = float(vol.max()) if len(vol) else float("nan")
+    oversized = int((vol > max_volume).sum()) if max_volume is not None else 0
+    free_below = len(cons.free)
+    unrefined = stats["unrefined"]
+    if stop == "point_budget":
+        msg = (f"point budget of {max_points} reached; {free_below} free tets below "
+               f"{limit:g} deg, {oversized} above the volume limit remain")
+    elif stop == "time_limit":
+        msg = f"time limit reached; {free_below} free tets below {limit:g} deg remain"
+    elif free_below == 0 and oversized == 0:
+        stop, msg = "converged", (
+            f"all free tets reach {limit:g} deg"
+            + (f" ({len(cons.constrained)} constrained by the hull)" if len(cons.constrained)
+               else ""))
+    else:
+        stop = "no_progress"
+        msg = (f"no move improves the remaining tets: {free_below} free tets below "
+               f"{limit:g} deg (smallest {lo_free:.3g}), {oversized} above the volume "
+               f"limit, {unrefined} bad tets where no point could be placed")
+    stats = dict(stats)
+    stats["tets"] = len(conn)
+    return RefineResult(
+        points=arr.copy(), tets=conn.copy(), added=added,
+        min_dihedral=float(low.min()) if len(low) else float("nan"),
+        max_dihedral=float(high.max()) if len(high) else float("nan"),
+        min_dihedral_free=lo_free, max_dihedral_free=hi_free,
+        min_dihedral_constrained=lo_con, max_dihedral_constrained=hi_con,
+        max_volume=max_vol, free_below=free_below, oversized=oversized,
+        constrained=cons, stop_reason=stop, message=msg,
+        seconds=time.perf_counter() - t0, stats=stats)
+
+
+def _rust_module():
+    """The compiled extension if it has the refinement, else ``None``."""
+    try:
+        from HBMToolbox.DynaParser import _dynaparser_rs as mod
+    except ImportError:
+        return None
+    return mod if hasattr(mod, "refine_tets") else None
+
+
+def _backend(backend: str | None, tune: Tuning):
+    """The extension module to refine with, or ``None`` for the Python implementation."""
+    if backend not in (None, "python", "rust", "rust:strict"):
+        raise ValueError(f"unknown backend {backend!r} (None, 'python', 'rust', 'rust:strict')")
+    if backend == "python":
+        return None
+    mod = _rust_module()
+    unsupported = ("the seed lattice (Tuning.seed)" if tune.seed else
+                   "the recovery inside cavities (Tuning.remesh_recover)"
+                   if tune.remesh_recover else None)
+    if backend == "rust:strict":
+        if mod is None:
+            raise RuntimeError("the compiled tet refinement is not available "
+                               "(build it with DynaParser/_rust/build.sh)")
+        if unsupported:
+            raise RuntimeError(f"the compiled tet refinement does not support {unsupported}")
+    return None if unsupported else mod
+
+
+def _refine_rust_once(rs, prepared, result, *, max_volume, min_dihedral, radius_edge, growth,
+                      max_points, max_seconds, tune: Tuning, t0: float,
+                      variant: int = 0) -> RefineResult:
+    """:func:`refine` by the compiled implementation; the result is built here, as in Python."""
+    tri = np.asarray(prepared.tri_index, dtype=np.int64).reshape(-1, 3)
+    points = np.ascontiguousarray(result.points, dtype=np.float64).reshape(-1, 3)
+    tets = np.ascontiguousarray(result.tets, dtype=np.int64).reshape(-1, 4)
+    hull = np.ascontiguousarray(prepared.points, dtype=np.float64).reshape(-1, 3)
+    deadline = None if max_seconds is None else time.perf_counter() + max_seconds
+    limit = float(min_dihedral)
+    reach: dict = {}
+
+    def tick() -> bool:
+        return over(deadline)
+
+    def constrain(pts, conn, table):
+        cons = constrained_tets(tri, pts, conn, limit, radius_edge=radius_edge,
+                                shell_ids=prepared.shell_ids, table=table, cache=reach)
+        mask = np.zeros(len(conn), bool)
+        mask[cons.constrained] = True
+        return mask
+
+    pts, conn, stats, stop = rs.refine_tets(
+        points, tets, np.ascontiguousarray(tri), hull, tick, constrain,
+        max_volume=None if max_volume is None else float(max_volume), min_dihedral=limit,
+        radius_edge=float(radius_edge), growth=float(growth),
+        max_points=None if max_points is None else int(max_points),
+        volume_factor=tune.volume_factor, split_floor=tune.split_floor, goal=tune.goal,
+        cavity_levels=[int(v) for v in tune.cavity_levels], rounds=tune.rounds,
+        deep_early=tune.deep_early, variant=variant)
+    table, cons = _classify_arrays(prepared, tri, pts, conn, limit, radius_edge, reach)
+    stats = dict(stats)
+    stats["backend"] = "rust"
+    return _result(pts, conn, table, cons, limit=limit, max_volume=max_volume,
+                   max_points=max_points, stop=stop, stats=stats,
+                   added=len(pts) - len(points), t0=t0)
+
+
+def _refine_rust(rs, prepared, result, *, t0: float, max_seconds, tune: Tuning,
+                 **kw) -> RefineResult:
+    """:func:`_refine_rust_once`, repeated with another order when the moves got stuck."""
+    deadline = None if max_seconds is None else t0 + max_seconds
+
+    def one(variant: int) -> RefineResult:
+        left = None if deadline is None else max(0.0, deadline - time.perf_counter())
+        return _refine_rust_once(rs, prepared, result, t0=t0, max_seconds=left, tune=tune,
+                                 variant=variant, **kw)
+
+    best = one(0)
+    first = best.seconds
+    tried = 0
+
+    def rank(r):
+        return (r.free_below + r.oversized, -r.min_dihedral_free)
+
+    while (not best.ok and best.stop_reason == "no_progress" and tried < tune.restarts
+           and first <= tune.restart_budget):
+        tried += 1
+        got = one(tried)
+        if got.stop_reason == "time_limit" and not got.ok:
+            break
+        if got.ok or rank(got) < rank(best):
+            best = got
+    best.stats["restarts"] = tried
+    best.seconds = time.perf_counter() - t0
+    return best
 
 
 def _inward_normal(pl, u, v, c, d):
@@ -806,7 +930,7 @@ def _inward_normal(pl, u, v, c, d):
 def refine(prepared: PreparedHull, result: TetResult, *, max_volume: float | None = None,
            min_dihedral: float = 10.0, radius_edge: float = 2.0, growth: float = 1.3,
            max_points: int | None = None, max_seconds: float | None = None,
-           tuning: Tuning | None = None) -> RefineResult:
+           tuning: Tuning | None = None, backend: str | None = None) -> RefineResult:
     """Refine the tets of ``result`` for size and quality; the hull stays as it is.
 
     ``max_volume`` is the largest tet volume wanted (model length unit cubed;
@@ -818,6 +942,11 @@ def refine(prepared: PreparedHull, result: TetResult, *, max_volume: float | Non
     allowed edge length grows by 0.3 per unit of distance from the hull).
     ``max_points`` caps the number of interior points this run adds,
     ``max_seconds`` its time, ``tuning`` the heuristic constants (:class:`Tuning`).
+    ``backend`` chooses the implementation: ``None`` the compiled one when the extension has
+    it (and the tuning is one it supports) and Python otherwise, ``"python"`` the Python one
+    (the reference), ``"rust"`` the compiled one with a fall-back to Python, ``"rust:strict"``
+    the compiled one or an error. The two follow the same algorithm and acceptance rules but
+    do not give bit-identical meshes.
 
     The hull points come back unchanged and first in ``points``; no point is
     added on the hull. The result never claims more than it has: ``ok`` is
@@ -827,6 +956,11 @@ def refine(prepared: PreparedHull, result: TetResult, *, max_volume: float | Non
     """
     t0 = time.perf_counter()
     tune = Tuning() if tuning is None else tuning
+    rs = _backend(backend, tune)
+    if rs is not None:
+        return _refine_rust(rs, prepared, result, max_volume=max_volume,
+                            min_dihedral=min_dihedral, radius_edge=radius_edge, growth=growth,
+                            max_points=max_points, max_seconds=max_seconds, tune=tune, t0=t0)
     ref = _Refiner(prepared, result, max_volume=max_volume, min_dihedral=min_dihedral,
                    radius_edge=radius_edge, growth=growth, max_points=max_points,
                    max_seconds=max_seconds, tuning=tune)
@@ -885,7 +1019,8 @@ def _with_core(prepared: PreparedHull, seeds, tune: Tuning) -> np.ndarray:
 def mesh_hull(prepared: PreparedHull, *, max_volume: float | None = None,
               min_dihedral: float = 10.0, radius_edge: float = 2.0, growth: float = 1.3,
               max_points: int | None = None, max_seconds: float | None = None,
-              max_steiner: int | None = None, tuning: Tuning | None = None) -> RefineResult:
+              max_steiner: int | None = None, tuning: Tuning | None = None,
+              backend: str | None = None) -> RefineResult:
     """The whole mesher: offset seeds, boundary-conforming Delaunay, refinement.
 
     ``tuning.offset`` (0.5 by default, 0 for none) decides the offset layer of
@@ -897,6 +1032,7 @@ def mesh_hull(prepared: PreparedHull, *, max_volume: float | None = None,
     seeds and the recovery's interior points, then those the refinement added;
     ``stats`` has the figures of the seeding and the recovery (``seeds``,
     ``seeds_rejected``, ``recovery_seconds``) and ``seconds`` covers the whole run.
+    ``backend`` is that of :func:`refine` (the seeding and the recovery are Python in any case).
     """
     t0 = time.perf_counter()
     tune = Tuning() if tuning is None else tuning
@@ -916,7 +1052,7 @@ def mesh_hull(prepared: PreparedHull, *, max_volume: float | None = None,
     phase("Improving the tets")
     res = refine(prepared, start, max_volume=max_volume, min_dihedral=min_dihedral,
                  radius_edge=radius_edge, growth=growth, max_points=max_points,
-                 max_seconds=max_seconds, tuning=tune)
+                 max_seconds=max_seconds, tuning=tune, backend=backend)
     res.stats["seeds"] = 0 if seeds is None else len(seeds)
     res.stats["seeds_rejected"] = start.stats.get("seeds_rejected", 0)
     res.stats["recovery_seconds"] = t1 - t0

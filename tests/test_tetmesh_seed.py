@@ -18,10 +18,17 @@ import pytest
 from HBMToolbox.Tools.tetmesh._offset_seed import offset_seeds, triangle_geometry
 from HBMToolbox.Tools.tetmesh._refine_seed import inside_body, surface_distance
 from HBMToolbox.Tools.tetmesh.recover import tetrahedralize
-from HBMToolbox.Tools.tetmesh.refine import Tuning, mesh_hull
+from HBMToolbox.Tools.tetmesh.refine import Tuning, _rust_module, mesh_hull
 from HBMToolbox.Tools.tetmesh.verify import verify_tets
 
 from test_tetmesh_recover import hull_of, quad_cube
+
+BACKENDS = pytest.mark.parametrize("backend", ["python", "rust:strict"])
+
+
+def _need(backend):
+    if backend == "rust:strict" and _rust_module() is None:
+        pytest.skip("the compiled refinement is not built")
 
 
 def grid_box(nx, ny, nz, size, bump=0.0, seed=1):
@@ -188,17 +195,20 @@ def test_seeds_that_break_the_recovery_are_left_out():
     assert rep.ok, rep.text()
 
 
-def test_mesh_hull_reaches_ten_degrees_on_a_flat_body():
+@BACKENDS
+def test_mesh_hull_reaches_ten_degrees_on_a_flat_body(backend):
     """300 nodes on a 3 x 2 x 1 ellipsoid: with the offset layer 10 deg in a few seconds.
 
     Without it (``Tuning(offset=0)``) the same run stops with 30 free tets below the limit
     after most of a minute (measured, not asserted: the time would double this test).
     """
+    _need(backend)
     hull = ellipsoid(300, (3.0, 2.0, 1.0))
     tri = hull.points[hull.tri_index]
     edge = np.mean(np.linalg.norm(tri[:, 1] - tri[:, 0], axis=1))
     max_volume = (2.0 * edge) ** 3 / 8.485
-    res = mesh_hull(hull, max_volume=max_volume, min_dihedral=10.0, max_seconds=60)
+    res = mesh_hull(hull, max_volume=max_volume, min_dihedral=10.0, max_seconds=60,
+                    backend=backend)
     assert res.stats["seeds"] > 100 and res.stats["seeds_rejected"] == 0
     rep = verify_tets(hull.tri_index, res.points, res.tets, max_volume=max_volume,
                       min_dihedral=10.0, constrained=True, shell_ids=hull.shell_ids,
@@ -208,9 +218,11 @@ def test_mesh_hull_reaches_ten_degrees_on_a_flat_body():
     assert np.array_equal(res.points[:len(hull.points)], hull.points)
 
 
-def test_mesh_hull_without_the_layer_is_the_plain_pipeline():
+@BACKENDS
+def test_mesh_hull_without_the_layer_is_the_plain_pipeline(backend):
+    _need(backend)
     hull = quad_cube()
-    res = mesh_hull(hull, max_volume=0.05, tuning=Tuning(offset=0.0))
+    res = mesh_hull(hull, max_volume=0.05, tuning=Tuning(offset=0.0), backend=backend)
     assert res.stats["seeds"] == 0 and res.stats["seeds_rejected"] == 0
     assert res.ok
     assert res.seconds >= res.stats["recovery_seconds"] > 0.0

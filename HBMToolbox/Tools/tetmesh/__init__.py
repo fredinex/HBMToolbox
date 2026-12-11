@@ -15,7 +15,8 @@ Stages, each a module of its own:
 - :mod:`.recover` -- the boundary-conforming Delaunay start (``tetrahedralize``)
   and :mod:`.refine` -- size and quality (``refine``, and ``mesh_hull`` for the
   whole run with the offset seeds under the skin of :mod:`._offset_seed`).
-  These are a Python prototype.
+  The recovery is a Python prototype; the refinement is also compiled (the Rust extension,
+  ``backend=`` of ``refine`` / ``mesh_hull``), the Python version stays as reference and fall-back.
 - :mod:`.fill` -- from a deck to the mesher and back: ``compute_fill`` /
   ``TetFill.apply``, or ``fill_hull`` for both; ``compute_body`` for a surface that is in
   no deck.
