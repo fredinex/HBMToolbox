@@ -43,6 +43,12 @@ Running scripts against a working copy
 .. automodule:: HBMToolbox.Tools.runner
    :members: Workspace, RunResult, default_root
 
+Undo and redo
+-------------
+
+.. automodule:: HBMToolbox.Tools.history
+   :members: DeckHistory, HistoryStep
+
 The verdict on a change
 -----------------------
 
@@ -224,6 +230,12 @@ Boundary and initial conditions
 -------------------------------
 
 .. automodule:: HBMToolbox.Tools.boundary
+   :members:
+
+Constraints
+-----------
+
+.. automodule:: HBMToolbox.Tools.constraints
    :members:
 
 Colours and coordinate systems

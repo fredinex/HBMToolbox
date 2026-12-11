@@ -76,6 +76,7 @@ from .health import (
     PartCurves,
     SolverHealth,
 )
+from .history import DeckHistory, HistoryStep
 from .kriging import (
     EdgeGraphPath,
     KrigingControlPoints,
@@ -188,6 +189,7 @@ __all__ = ["__version__", "Binout", "expand_family", "api_reference", "api_help"
            "MaterialAudit", "MaterialReport", "MaterialIssue", "RunRates",
            "rates_from_run",
            "set_material_value", "MaterialEdit", "MaterialChange",
+           "DeckHistory", "HistoryStep",
            "D3plot", "D3plotHeader", "D3plotError", "D3plotRestarted",
            "TreePositioner", "AnatomySpec", "discover", "attach_tree", "pose_bones",
            "map_soft_tissue",

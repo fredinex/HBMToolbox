@@ -50,6 +50,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ._clock import over
 from ._recover_predicates import improper, orient, orient_many
 from .hull import PreparedHull
 
@@ -439,7 +440,7 @@ class _Recovery:
     # -- Steiner accounting ------------------------------------------------
 
     def in_time(self) -> None:
-        if self.deadline is not None and time.perf_counter() > self.deadline:
+        if over(self.deadline):
             raise OutOfTime("the time allowed was over before the start mesh was made "
                             "(slow where many nodes lie on regular circles or grids); allow "
                             "more, or give the hull fewer elements")

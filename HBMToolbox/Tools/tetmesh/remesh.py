@@ -32,6 +32,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ._clock import over
+
 __all__ = ["SurfaceMesh", "remesh_surface"]
 
 _LONG, _SHORT = 4 / 3, 4 / 5
@@ -290,7 +292,7 @@ class _Remesher:
     # -- looking ----------------------------------------------------------------------
 
     def in_time(self) -> None:
-        if self.limit is not None and time.perf_counter() > self.limit:
+        if over(self.limit):
             raise TimeoutError("the time allowed was over while the surface was meshed")
 
     def edges_by_length(self):

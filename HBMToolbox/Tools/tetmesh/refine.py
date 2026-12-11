@@ -73,6 +73,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ._clock import over, phase
 from ._offset_seed import offset_seeds
 from ._quality import tet_min_dihedral
 from ._recover_predicates import orient_pts
@@ -271,7 +272,7 @@ class _Refiner:
     # -- helpers ------------------------------------------------------------
 
     def out_of_time(self) -> bool:
-        return self.deadline is not None and time.perf_counter() > self.deadline
+        return over(self.deadline)
 
     def hull_edge(self, u: int, v: int) -> bool:
         """Is edge ``u v`` an edge of a hull triangle (it cannot be split)?"""
@@ -912,6 +913,7 @@ def mesh_hull(prepared: PreparedHull, *, max_volume: float | None = None,
     t1 = time.perf_counter()
     if max_seconds is not None:
         max_seconds = max(0.0, max_seconds - (t1 - t0))
+    phase("Improving the tets")
     res = refine(prepared, start, max_volume=max_volume, min_dihedral=min_dihedral,
                  radius_edge=radius_edge, growth=growth, max_points=max_points,
                  max_seconds=max_seconds, tuning=tune)

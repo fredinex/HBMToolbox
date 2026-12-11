@@ -157,6 +157,28 @@ def test_the_time_limit_holds_for_the_start_mesh_too(deck):
     assert deck.write_string() == before
 
 
+def test_progress_hears_every_stage_and_ends_the_run_by_raising(deck):
+    heard = []
+    compute_fill(deck, [1], size=4.0, progress=heard.append)
+    assert list(dict.fromkeys(heard)) == ["Meshing the surface", "Filling the body",
+                                          "Improving the tets", "Checking the mesh"]
+
+    class Stop(Exception):
+        pass
+
+    def stop(text):
+        if text == "Improving the tets":
+            raise Stop
+
+    before = deck.write_string()
+    with pytest.raises(Stop):
+        compute_fill(deck, [1], size=4.0, progress=stop)
+    assert deck.write_string() == before
+    heard.clear()
+    compute_fill(deck, [1])                                 # nobody listens any more
+    assert heard == []
+
+
 def test_a_failure_half_way_puts_the_deck_back(deck, monkeypatch):
     fill = compute_fill(deck, [1], max_volume=5.0)
     assert fill.added > 0

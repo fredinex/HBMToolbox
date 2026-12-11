@@ -2465,6 +2465,8 @@ def _kind(keyword) -> str:
 
 def _same(a, b) -> bool:
     """Exact equality of two keywords' values, arrays compared whole."""
+    if a is b:                                     # an array two versions share
+        return True
     if type(a) is not type(b):
         return False
     if isinstance(a, np.ndarray):
@@ -2508,11 +2510,10 @@ def share_unchanged(old, new) -> int:
     in place any more -- a change would land in both. Take a
     :func:`copy.deepcopy` to change one (its arrays are writable again).
     """
-    pairs = _file_pairs(old, new)
-    if pairs is None:
-        return 0
+    before = dict(_files_of(old))                  # a file that came or went: the others' still
     saved = 0
-    for _name, kws_a, kws_b in pairs:
+    for name, kws_b in _files_of(new):
+        kws_a = before.get(name, ())
         by_key_a, by_key_b = _by_identity(kws_a), _by_identity(kws_b)
         for key, list_b in by_key_b.items():
             for kw_a, kw_b in zip(by_key_a.get(key, ()), list_b, strict=False):

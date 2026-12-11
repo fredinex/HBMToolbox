@@ -68,7 +68,8 @@ from .orientation import coordinate_system
 __all__ = ["KINDS", "Condition", "Mark", "conditions", "conditions_of", "is_condition", "unread"]
 
 #: The kinds of condition, and what to call them.
-KINDS = {"spc": "Constraints", "motion": "Prescribed motions", "initial": "Initial conditions"}
+KINDS = {"spc": "Constraints", "motion": "Prescribed motions", "initial": "Initial conditions",
+         "constrained": "Connections"}                   # HBMToolbox.Tools.constraints
 
 _AXES = np.eye(3)
 _NAMES = ("X", "Y", "Z")
@@ -84,9 +85,10 @@ class Mark:
 
     ``shape``: ``"fixed"`` / ``"fixed_turn"`` (a held translation / rotation), ``"moved"`` /
     ``"turned"`` (a prescribed one), ``"velocity"`` / ``"spin"`` (an initial one), or ``"to"``
-    (a position the node goes to). ``direction`` is global: ``(3,)`` for all nodes or
-    ``(n, 3)`` for each; of unit length for the first four, with its magnitude for a
-    velocity or spin, and the position itself for ``"to"``.
+    (a position the node goes to); :mod:`~HBMToolbox.Tools.constraints` has ``"hinge"``,
+    ``"slide"`` and ``"ball"`` for what a joint leaves free. ``direction`` is global: ``(3,)``
+    for all nodes or ``(n, 3)`` for each; of unit length, with its magnitude for a velocity or
+    spin, and the position itself for ``"to"``.
     """
 
     shape: str
@@ -100,7 +102,8 @@ class Condition:
     ``keyword`` is the card and ``row`` the row of its table (None: it has none).
     ``nodes`` are the nodes it acts on. With ``body`` they move as one rigid body and one
     symbol in their middle says it all. ``elements`` is ``(family, ids)`` for a state given
-    per element (``"beam"``, ``"shell"``, ``"solid"``, or ``None`` with no ids).
+    per element (``"beam"``, ``"shell"``, ``"solid"``, or ``None`` with no ids). ``hub``: the
+    nodes are tied to the middle of these (see :mod:`~HBMToolbox.Tools.constraints`).
     """
 
     kind: str
@@ -112,6 +115,7 @@ class Condition:
     body: bool = False
     elements: tuple | None = None
     notes: list[str] = field(default_factory=list)
+    hub: np.ndarray | None = None
 
     def text(self) -> str:
         """The label, with what could not be worked out."""

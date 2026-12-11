@@ -93,6 +93,11 @@ names the boundary and initial keywords that the parser does not model.
 :mod:`HBMToolbox.GlView.symbols` makes the shapes to draw them with: arrows,
 cones, turning arrows and rings, as triangles.
 
+:mod:`HBMToolbox.Tools.constraints` answers in the same way for the
+``*CONSTRAINED_`` cards -- nodal rigid bodies, extra nodes, merged rigid
+bodies, interpolations, spot welds, joints and joint stiffnesses: the nodes a
+card ties, and in ``Condition.hub`` those they are tied to.
+
 The library, described for a language model
 -------------------------------------------
 
@@ -159,6 +164,29 @@ the network. Put an operating-system layer around it through ``wrapper`` --
 ``~/.cache/hbmtoolbox/workspaces`` by default rather than the temporary
 directory, which is often RAM-backed: every version is a full copy of the model (THUMS AM50 V4.1: ~190
 MB; creating the workspace takes 5 s, a run 2-3 s).
+
+Undo and redo
+-------------
+
+A program that lets its user edit a deck hands it to
+:class:`~HBMToolbox.Tools.history.DeckHistory` after every change:
+
+.. code-block:: python
+
+   from HBMToolbox.Tools import DeckHistory
+
+   history = DeckHistory(deck)
+   deck.part(4).title = "bone"
+   history.commit(deck, "Rename part 4")
+   deck = history.undo()                          # a deck of its own; redo() likewise
+   deck, kept = history.without(history.steps[0]) # one change further down alone
+
+The snapshots are compared exactly, so nobody says what was edited, and they share what did
+not change: a step costs the arrays it touched. ``without`` keeps the later changes; where one
+of them changed the same value, that value stays and is named in ``kept``. ``saved()`` notes
+what was written, ``unsaved()`` names the files that differ from it, also after an undo. The
+oldest steps go when the changes take more than ``limit`` bytes. THUMS AM50 V4.1: 200 MB for
+the first snapshot, 0.12 s for the copy a step takes.
 
 The verdict on a change
 -----------------------
@@ -1419,7 +1447,8 @@ fault (:class:`~HBMToolbox.Tools.tetmesh.fill.FillError`). The new nodes are rou
 ``include=``), with ids from its label range; a new section gets ELFORM 13. It refuses a mesh
 that misses the size or angle asked for unless ``accept_quality=True``, one with gaps or
 inverted elements always, and a hull that changed in the meantime. When it refuses or fails,
-the deck is as it was. ``fill_hull`` does both steps.
+the deck is as it was. ``fill_hull`` does both steps. ``progress=`` is called with what is being
+done, many times a second; raising from it ends the run, and the deck is untouched.
 
 That way the tets stand on the shells as they are, and are as big as they are. For elements
 of a size of your choice pass ``size``: the surface is meshed anew in triangles of that edge

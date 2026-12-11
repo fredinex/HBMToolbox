@@ -51,6 +51,7 @@ from .._newmesh import (
     insert_solids,
     resolve_include,
 )
+from ._clock import phase, reporting
 from .hull import Hull, HullError, PreparedHull, diagnose, prepare, read_hull
 from .recover import RecoveryError
 from .refine import RefineResult, Tuning, mesh_hull
@@ -226,7 +227,7 @@ class TetFill:
 
 def compute_fill(deck, hull_parts, *, size: float | None = None, include=None,
                  max_volume: float | None = None, min_dihedral: float = 10.0,
-                 growth: float = 1.3, max_seconds: float | None = None) -> TetFill:
+                 growth: float = 1.3, max_seconds: float | None = None, progress=None) -> TetFill:
     """Fill the closed hull the shell parts ``hull_parts`` make; change nothing.
 
     Parameters
@@ -251,6 +252,9 @@ def compute_fill(deck, hull_parts, *, size: float | None = None, include=None,
     max_seconds : float, optional
         Time for the whole meshing. Running out while the mesh is being improved leaves
         a sound mesh of lower quality; running out before there is one raises.
+    progress : callable, optional
+        ``progress(text)`` is told what is being done, many times a second. What it raises
+        ends the meshing (a cancel); nothing is changed by that.
 
     Returns
     -------
@@ -273,14 +277,15 @@ def compute_fill(deck, hull_parts, *, size: float | None = None, include=None,
         raise FillError(str(exc)) from None
     prepared = _closed(hull, f"part(s) {', '.join(map(str, parts))} do not make one closed "
                              "hull")
-    fill = _fill(prepared, size, max_volume, min_dihedral, growth, max_seconds)
+    with reporting(progress):
+        fill = _fill(prepared, size, max_volume, min_dihedral, growth, max_seconds)
     fill.hull_parts, fill.include, fill.source = parts, include, prepared
     return fill
 
 
 def compute_body(points, faces, size: float, *, include=None, max_volume: float | None = None,
                  min_dihedral: float = 10.0, growth: float = 1.3,
-                 max_seconds: float | None = None) -> TetFill:
+                 max_seconds: float | None = None, progress=None) -> TetFill:
     """Fill a closed surface that is in no deck with tets of edge length ``size``.
 
     ``points`` ``(n, 3)``, ``faces`` ``(m, 3)`` triangles or ``(m, 4)`` quads (a triangle
@@ -297,7 +302,8 @@ def compute_body(points, faces, size: float, *, include=None, max_volume: float 
     (True, 2000.0)
     """
     prepared = _closed(_hull(points, faces), "the surface is not one closed hull")
-    fill = _fill(prepared, size, max_volume, min_dihedral, growth, max_seconds)
+    with reporting(progress):
+        fill = _fill(prepared, size, max_volume, min_dihedral, growth, max_seconds)
     fill.include = include
     return fill
 
@@ -332,6 +338,7 @@ def _fill(given: PreparedHull, size, max_volume, min_dihedral, growth, max_secon
     prepared, surface, tuning = given, None, None
     start = time.perf_counter()
     if size is not None:
+        phase("Meshing the surface")
         try:
             surface = remesh_surface(given.points, given.tri_index, size,
                                      max_seconds=max_seconds)
@@ -348,6 +355,7 @@ def _fill(given: PreparedHull, size, max_volume, min_dihedral, growth, max_secon
         tuning = Tuning(core=_CORE * float(size))
         if max_seconds is not None:
             max_seconds = max(0.0, max_seconds - (time.perf_counter() - start))
+    phase("Filling the body")
     try:
         mesh = mesh_hull(prepared, max_volume=max_volume, min_dihedral=min_dihedral,
                          growth=growth, max_seconds=max_seconds, tuning=tuning)
@@ -355,6 +363,7 @@ def _fill(given: PreparedHull, size, max_volume, min_dihedral, growth, max_secon
         raise FillError(f"the hull could not be filled: {exc}",
                         getattr(exc, "shell_ids", ()) if surface is None else ()) from None
     mesh.seconds = time.perf_counter() - start
+    phase("Checking the mesh")
     points, tets = _used(as_written(mesh.points), mesh.tets, len(prepared.points))
     check = verify_tets(prepared.tri_index, points, tets,
                         boundary_coords=points[:len(prepared.points)],
