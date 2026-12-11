@@ -468,11 +468,19 @@ def bridge(one: ShellMesh, two: ShellMesh, layers: int | None = None, *, bend: f
         layers = max(1, round(span / float(np.median(edge[edge > 0]))))
     if int(layers) < 1 or not middle > 0:
         raise ValueError("a bridge needs a layer or more and a middle above 0")
+    start, end = normal(a, one.faces), -normal(two.points, two.faces)
+    for which, along in (("first", start), ("second", end)):
+        if along @ way < -0.5 * span:
+            raise ValueError(f"the {which} patch looks away from the other one: take the side of "
+                             "the body that faces it, or turn the patch's faces round")
     # A cubic from a to b for every node. Its direction at the ends: the node's own straight way,
-    # or the patches' normals, the same for all nodes.
+    # or the patches' normals; its speed there the one that makes a part of a circle of a turn,
+    # so that the inner and the outer side of a bend stay apart.
     t = np.linspace(0.0, 1.0, int(layers) + 1)[:, None, None]
-    leave = bend * span * normal(a, one.faces) + (1 - bend) * (b - a)
-    arrive = -bend * span * normal(two.points, two.faces) + (1 - bend) * (b - a)
+    turn = math.acos(float(np.clip(start @ end, -1, 1)))
+    speed = np.linalg.norm(b - a, axis=1, keepdims=True) / math.cos(turn / 4) ** 2
+    leave = bend * speed * start + (1 - bend) * (b - a)
+    arrive = bend * speed * end + (1 - bend) * (b - a)
     points = (a + (b - a) * (3 * t**2 - 2 * t**3) + (t**3 - 2 * t**2 + t) * leave
               + (t**3 - t**2) * arrive)
     centre = points.mean(axis=1, keepdims=True)

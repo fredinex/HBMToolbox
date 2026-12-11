@@ -351,9 +351,14 @@ class _Reader:
             centre = np.zeros(3)
             centre[(i + 1) % 3] = self.number(kw.values.get("offset1"))
             centre[(i + 2) % 3] = self.number(kw.values.get("offset2"))
-            around = np.cross(_AXES[i], self.places(nodes) - centre)
+            at = self.places(nodes)
+            if rigid and len(at):                     # one symbol, in the middle of the body
+                at = at.mean(axis=0, keepdims=True)
+            around = np.cross(_AXES[i], at - centre)
             size = np.linalg.norm(around, axis=1, keepdims=True)
             direction = np.divide(around, size, out=np.zeros_like(around), where=size > 0)
+            if rigid and len(at):
+                direction = direction[0]
         else:
             notes.append(f"DOF {dof} is not drawn")
         marks = [] if direction is None else [

@@ -311,3 +311,45 @@ def test_a_failed_write_takes_the_shells_back(monkeypatch):
     with pytest.raises(RuntimeError, match="at the end"):
         bm.add_shells(deck, wall.moved([0, 50, 0]), first.part)
     assert deck.write_string() == before
+
+
+@pytest.mark.parametrize("way", [(60, 0, 0), (0, 60, 0), (45, 30, 0)])
+def test_a_bridge_between_two_tops_is_a_handle_of_even_thickness(way):
+    box = _box((0, 0, 0), (15, 10, 5), (3, 2, 1))
+    top = _side(box, 2, 1)
+    link = bm.bridge(top, top.moved(way), layers=20)
+    assert link.check().ok and bm.join(box, box.moved(way), link).check().ok
+    arch = link.points.reshape(21, -1, 3)[10]
+    assert np.ptp(arch[:, 2]) > 9
+
+
+def test_a_bridge_refuses_sides_that_look_away_from_each_other():
+    one, two = _box((0, 0, 0), (5, 10, 10), (1, 2, 2)), _box((30, 0, 0), (5, 10, 10), (1, 2, 2))
+    with pytest.raises(ValueError, match="first patch looks away"):
+        bm.bridge(_side(one, 0, -1), _side(two, 0, -1))
+    with pytest.raises(ValueError, match="second patch looks away"):
+        bm.bridge(_side(one, 0, 1), _side(two, 0, 1))
+
+
+def test_onto_keeps_layers_apart_that_are_far_thinner_than_wide():
+    deck = _deck()
+    base = bm.add_mesh(deck, _box((0, 0, 0), (10, 10, 5), (2, 2, 1)), material=1)
+    film = bm.extrude(bm.grid([0, 5, 10], [0, 5, 10]), [5, 5.03, 5.06])
+    report = bm.add_mesh(deck, film, material=1, onto=base.part)
+    assert len(report.shared_ids) == 9 and len(report.node_ids) == 18
+
+
+def test_onto_refuses_elements_on_top_of_those_there():
+    deck = _deck()
+    box = _box((0, 0, 0), (10, 10, 5), (2, 2, 1))
+    base = bm.add_mesh(deck, box, material=1)
+    skin = bm.ShellMesh(box.points, box.skin())
+    cover = bm.add_shells(deck, skin, material=1, thickness=1.0, onto=base.part)   # a skin may
+    before = deck.write_string()
+    with pytest.raises(ValueError, match="there already"):
+        bm.add_mesh(deck, box, material=1, onto=base.part)
+    with pytest.raises(ValueError, match="there already"):
+        bm.add_shells(deck, skin, material=1, thickness=1.0, onto=[base.part, cover.part])
+    assert deck.write_string() == before
+    again = bm.add_mesh(deck, box.moved([0, 0, 5]), base.part, onto=base.part)     # beside: fine
+    assert len(again.shared_ids) == 9

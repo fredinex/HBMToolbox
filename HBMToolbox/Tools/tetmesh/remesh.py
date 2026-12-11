@@ -473,11 +473,32 @@ class _Remesher:
         for _ in range(3):
             self.in_time()
             count = 0
-            for u, v in self.edges_by_length()[0].tolist():
-                if _key(u, v) not in self.line and self.flip_edge(u, v):
-                    count += 1
+            near: set[int] = set()                    # nodes of triangles flipped just now
+            for (u, v), better in zip(*self.flips(), strict=True):
+                if not better and not (u in near and v in near):
+                    continue
+                if _key(u, v) not in self.line:
+                    around = self.others_beside(u, v)
+                    if self.flip_edge(u, v):
+                        near.update((u, v, *around))
+                        count += 1
             if not count:
                 return
+
+    def others_beside(self, u: int, v: int) -> set[int]:
+        return {w for t in self.star[u] & self.star[v] for w in self.tri[t]} - {u, v}
+
+    def flips(self) -> tuple[list, list]:
+        """Every edge, and whether a flip raises the smallest angle beside it: worked out for
+        all at once, as few do."""
+        tri = np.array(list(self.tri.values()))
+        edges, one, two = _edge_pairs(tri)
+        p = np.array(self.p)
+        a, b = (tri[t].sum(axis=1) - edges.sum(axis=1) for t in (one, two))
+        pu, pv, pa, pb = p[edges[:, 0]], p[edges[:, 1]], p[a], p[b]
+        now = np.minimum(_least_angles(pu, pv, pa), _least_angles(pu, pv, pb))
+        then = np.minimum(_least_angles(pu, pa, pb), _least_angles(pv, pa, pb))
+        return edges.tolist(), (then > now).tolist()
 
     def flip_edge(self, u: int, v: int) -> bool:
         pair = self.beside(u, v)
@@ -618,6 +639,16 @@ def _back(tree, x, normal, p, up) -> np.ndarray:
     away = (normal[near] * up[:, None]).sum(-1) < 0.3
     far = np.where(away, far + 1e6 * (far.max() + 1e-300), far)
     return feet[np.arange(len(p)), far.argmin(axis=1)]
+
+
+def _least_angles(a, b, c) -> np.ndarray:
+    """Smallest angle of each triangle, as minus its cosine (:func:`_smallest_angle`)."""
+    out = np.full(len(a), 1.0)
+    for o, p, q in ((a, b, c), (b, c, a), (c, a, b)):
+        u, v = p - o, q - o
+        size = np.sqrt(np.maximum((u * u).sum(1) * (v * v).sum(1), 1e-300))
+        out = np.minimum(out, -(u * v).sum(1) / size)
+    return out
 
 
 def _smallest_angle(a, b, c, d, beside: bool = False) -> float:

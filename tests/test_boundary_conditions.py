@@ -116,6 +116,15 @@ def test_a_motion_about_an_offset_is_tangential() -> None:
     assert np.allclose(found.marks[0].direction, [[1, 0, 0], [-1, 0, 0]])
 
 
+def test_a_rigid_part_turning_about_an_offset_has_one_direction() -> None:
+    """One symbol in its middle: a direction per node broke the drawing of all of them."""
+    found = _one("*BOUNDARY_PRESCRIBED_MOTION_RIGID\n" + _card(1, 11, 2, 5, 1.0)
+                 + _card(-50.0, 0.0))
+    direction = found.marks[0].direction
+    assert found.body and direction.shape == (3,) and np.linalg.norm(direction) == pytest.approx(1)
+    assert direction[2] == 0
+
+
 def test_initial_velocity_everywhere_but_the_exempted() -> None:
     rest, apart = boundary.conditions(_deck(
         "*INITIAL_VELOCITY\n" + _card(0, 10) + _card(1.0, 0.0, 0.0)

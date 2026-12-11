@@ -222,8 +222,9 @@ def meet(deck, points, cells, faces, parts):
     ``parts``: ``(points, cells, shared node ids)``.
 
     A point stands on a node within a hundredth of the mesh's shortest edge, and takes its
-    place. ``faces``: the mesh's outer faces. :class:`InsertError` when no point does, or when
-    the mesh touches the parts elsewhere without sharing the node there.
+    place. ``faces``: the mesh's outer faces. :class:`InsertError` when no point does, when
+    the mesh touches the parts elsewhere without sharing the node there, or when it lies on
+    elements that are there.
     """
     from scipy.spatial import cKDTree
 
@@ -231,13 +232,13 @@ def meet(deck, points, cells, faces, parts):
     missing = [p for p in parts if deck.part(p) is None]
     if missing:
         raise InsertError(f"the deck has no part {missing[0]} to join the mesh onto")
-    ids, theirs = _surface_of(deck, parts)
+    ids, theirs, of_solid = _surface_of(deck, parts)
     if not len(ids):
         raise InsertError("the parts to join the mesh onto have no shells or solids")
     xyz = deck.geometry.coordinates_of(ids)
-    corners = points[cells]
-    edge = np.concatenate([np.linalg.norm(corners[:, k] - corners[:, (k + 1) % cells.shape[1]],
-                                          axis=1) for k in range(cells.shape[1])])
+    corners = points[faces]
+    edge = np.concatenate([np.linalg.norm(corners[:, k] - corners[:, (k + 1) % 4], axis=1)
+                           for k in range(4)])
     reach = 0.01 * float(edge[edge > 0].min())
     far, at = cKDTree(xyz).query(points)
     held = far <= reach
@@ -257,11 +258,36 @@ def meet(deck, points, cells, faces, parts):
         raise InsertError(f"the mesh meets {where} at {int(held.sum())} node(s), but at "
                           f"{len(loose)} more it only touches, the first at ({place}): give "
                           "both the same divisions there")
+    twice = _on_top(np.where(held, at, -1)[faces], theirs, of_solid, cells.shape[1] == 8)
+    if twice:
+        raise InsertError(f"the mesh lies on elements of {where} that are there already: "
+                          f"{twice} face(s) are the same, on the same side")
     order = np.concatenate([np.flatnonzero(held), np.flatnonzero(~held)])
     rank = np.empty(len(order), dtype=np.int64)
     rank[order] = np.arange(len(order))
     placed = np.where(held[:, None], xyz[at], points)
     return placed[order], rank[cells], ids[at[held]]
+
+
+def _on_top(mine, theirs, of_solid, solid: bool) -> int:
+    """How many faces ``mine`` (as indices of their nodes, -1: none) are one of ``theirs`` of
+    the same kind of element -- of solids, with the body on the same side of it."""
+    mine, theirs = mine[(mine >= 0).all(axis=1)], theirs[of_solid == solid]
+    if not len(mine) or not len(theirs):
+        return 0
+    if solid:                                   # the smallest first, the way round kept
+        mine, theirs = _from_smallest(mine), _from_smallest(theirs)
+    else:
+        mine, theirs = _face_keys(mine + 1), _face_keys(theirs + 1)
+    _, count = np.unique(np.concatenate([np.unique(mine, axis=0), np.unique(theirs, axis=0)]),
+                         axis=0, return_counts=True)
+    return int((count > 1).sum())
+
+
+def _from_smallest(faces) -> np.ndarray:
+    size = np.where(faces[:, 2] == faces[:, 3], 3, 4)[:, None]
+    turn = (np.arange(4) + faces.argmin(axis=1)[:, None]) % size
+    return np.where(np.arange(4) < size, np.take_along_axis(faces, turn, axis=1), -1)
 
 
 def _lies_on(points, vertices, faces, reach: float) -> np.ndarray:
@@ -277,9 +303,9 @@ def _lies_on(points, vertices, faces, reach: float) -> np.ndarray:
     return out
 
 
-def _surface_of(deck, parts) -> tuple[np.ndarray, np.ndarray]:
-    """The free faces of the solids and the shells of ``parts``: ``(node ids, faces)``, the
-    faces as indices into the ids."""
+def _surface_of(deck, parts) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The free faces of the solids and the shells of ``parts``: ``(node ids, faces, whether
+    a face is a solid's)``, the faces as indices into the ids."""
     solids, shells = [np.zeros((0, 8), np.int64)], [np.zeros((0, 4), np.int64)]
     index = deck.graph._part_rows
     for pid in parts:
@@ -293,9 +319,10 @@ def _surface_of(deck, parts) -> tuple[np.ndarray, np.ndarray]:
     faces = [_compact(shells)]
     if len(solids):
         faces.append(free_faces(_compact(_solid_faces(solids))))
+    of_solid = np.arange(sum(map(len, faces))) >= len(faces[0])
     faces = np.concatenate(faces)
     ids, local = np.unique(faces, return_inverse=True)
-    return ids, local.reshape(-1, 4)
+    return ids, local.reshape(-1, 4), of_solid
 
 
 class _Snapshot:
