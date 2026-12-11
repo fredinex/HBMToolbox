@@ -124,3 +124,35 @@ def test_mesh_hull_runs_on_both_backends():
         got[backend] = res
     assert got["rust:strict"].seconds < got["python"].seconds
     assert 0.6 < len(got["rust:strict"].tets) / len(got["python"].tets) < 1.6
+
+
+def test_bad_input_is_an_error_not_a_crash():
+    rs = _rust_module()
+    args = dict(max_volume=None, min_dihedral=10.0, radius_edge=2.0, growth=1.3,
+                max_points=None, volume_factor=2.0, split_floor=0.5, goal=11.0,
+                cavity_levels=[1], rounds=1, deep_early=False, variant=0)
+    pts = np.zeros((4, 3))
+    with pytest.raises(ValueError, match="outside"):
+        rs.refine_tets(pts, np.array([[0, 1, 2, 9]]), np.zeros((0, 3), np.int64), pts,
+                       lambda: False, lambda *a: None, **args)
+    nan = pts.copy()
+    nan[1, 0] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        rs.refine_tets(nan, np.array([[0, 1, 2, 3]]), np.zeros((0, 3), np.int64), nan,
+                       lambda: False, lambda *a: None, **args)
+
+
+def test_a_fault_of_the_compiled_code_falls_back_to_python(monkeypatch, caplog):
+    import HBMToolbox.Tools.tetmesh.refine as R
+
+    def boom(*a, **k):
+        raise type("PanicException", (BaseException,), {})("index out of bounds")
+
+    prepared = quad_cube()
+    start = tetrahedralize(prepared)
+    monkeypatch.setattr(R, "_refine_rust", boom)
+    res = R.refine(prepared, start)
+    assert res.ok and "backend" not in res.stats
+    assert "refining in Python" in caplog.text
+    with pytest.raises(BaseException, match="index out of bounds"):
+        R.refine(prepared, start, backend="rust:strict")

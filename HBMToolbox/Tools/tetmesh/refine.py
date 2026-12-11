@@ -77,6 +77,7 @@ boundary recovery are Python in both.
 from __future__ import annotations
 
 import heapq
+import logging
 import math
 import time
 from dataclasses import dataclass, field
@@ -111,6 +112,8 @@ from ._refine_seed import seed_points
 from .hull import PreparedHull
 from .recover import TetResult, tetrahedralize
 from .verify import _PAIR_EDGE, ConstrainedTets, constrained_tets, dihedral_table
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["RefineResult", "Tuning", "mesh_hull", "refine"]
 
@@ -944,9 +947,10 @@ def refine(prepared: PreparedHull, result: TetResult, *, max_volume: float | Non
     ``max_seconds`` its time, ``tuning`` the heuristic constants (:class:`Tuning`).
     ``backend`` chooses the implementation: ``None`` the compiled one when the extension has
     it (and the tuning is one it supports) and Python otherwise, ``"python"`` the Python one
-    (the reference), ``"rust"`` the compiled one with a fall-back to Python, ``"rust:strict"``
-    the compiled one or an error. The two follow the same algorithm and acceptance rules but
-    do not give bit-identical meshes.
+    (the reference), ``"rust"`` like ``None``, ``"rust:strict"`` the compiled one or an
+    error. Short of ``"rust:strict"``, a fault in the compiled code is logged and the run is
+    done again in Python. The two follow the same algorithm and acceptance rules but do not
+    give bit-identical meshes.
 
     The hull points come back unchanged and first in ``points``; no point is
     added on the hull. The result never claims more than it has: ``ok`` is
@@ -958,9 +962,20 @@ def refine(prepared: PreparedHull, result: TetResult, *, max_volume: float | Non
     tune = Tuning() if tuning is None else tuning
     rs = _backend(backend, tune)
     if rs is not None:
-        return _refine_rust(rs, prepared, result, max_volume=max_volume,
-                            min_dihedral=min_dihedral, radius_edge=radius_edge, growth=growth,
-                            max_points=max_points, max_seconds=max_seconds, tune=tune, t0=t0)
+        try:
+            return _refine_rust(rs, prepared, result, max_volume=max_volume,
+                                min_dihedral=min_dihedral, radius_edge=radius_edge,
+                                growth=growth, max_points=max_points, max_seconds=max_seconds,
+                                tune=tune, t0=t0)
+        except BaseException as exc:
+            # A fault of the compiled code (a Rust panic, which Python sees as a
+            # BaseException) falls back to the reference, as the parser's does; a
+            # cancellation raised by the caller's progress, or a strict run, does not.
+            if type(exc).__name__ != "PanicException" or backend == "rust:strict":
+                raise
+            logger.warning("compiled tet refinement failed (%s); refining in Python", exc)
+            if max_seconds is not None:
+                max_seconds = max(0.0, max_seconds - (time.perf_counter() - t0))
     ref = _Refiner(prepared, result, max_volume=max_volume, min_dihedral=min_dihedral,
                    radius_edge=radius_edge, growth=growth, max_points=max_points,
                    max_seconds=max_seconds, tuning=tune)

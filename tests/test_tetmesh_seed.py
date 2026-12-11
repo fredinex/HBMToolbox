@@ -226,3 +226,18 @@ def test_mesh_hull_without_the_layer_is_the_plain_pipeline(backend):
     assert res.stats["seeds"] == 0 and res.stats["seeds_rejected"] == 0
     assert res.ok
     assert res.seconds >= res.stats["recovery_seconds"] > 0.0
+
+
+def test_a_capped_thickness_is_the_full_one_up_to_the_cap():
+    from HBMToolbox.Tools.tetmesh._offset_seed import _thickness
+
+    rng = np.random.default_rng(0)
+    tri = rng.normal(size=(300, 3, 3))
+    base = rng.normal(size=(200, 3))
+    d = rng.normal(size=(200, 3))
+    d /= np.linalg.norm(d, axis=1)[:, None]
+    tmin = np.full(200, 1e-9)
+    full = _thickness(base, d, tri, tmin)
+    cap = rng.uniform(0.2, 3.0, 200)
+    assert np.array_equal(_thickness(base, d, tri, tmin, cap, pairs=1000),
+                          np.where(full <= cap, full, np.inf))

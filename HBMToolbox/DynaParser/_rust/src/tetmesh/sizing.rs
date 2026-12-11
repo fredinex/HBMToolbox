@@ -33,9 +33,9 @@ fn build(pts: &[P3], ids: &mut [usize], nodes: &mut Vec<Node>) -> Option<usize> 
         }
     }
     let axis = (0..3)
-        .max_by(|&a, &b| (hi[a] - lo[a]).partial_cmp(&(hi[b] - lo[b])).unwrap())
+        .max_by(|&a, &b| (hi[a] - lo[a]).total_cmp(&(hi[b] - lo[b])))
         .unwrap();
-    ids.sort_by(|&a, &b| pts[a][axis].partial_cmp(&pts[b][axis]).unwrap().then(a.cmp(&b)));
+    ids.sort_by(|&a, &b| pts[a][axis].total_cmp(&pts[b][axis]).then(a.cmp(&b)));
     let mid = ids.len() / 2;
     let idx = ids[mid];
     let (l, r) = ids.split_at_mut(mid);

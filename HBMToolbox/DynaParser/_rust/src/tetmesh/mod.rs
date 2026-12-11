@@ -14,13 +14,33 @@ mod refiner;
 mod sizing;
 
 use numpy::{IntoPyArray, PyArray2, PyArrayMethods, PyReadonlyArray2};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use refiner::{Params, Refiner};
 
-fn points_of(a: &PyReadonlyArray2<f64>) -> Vec<[f64; 3]> {
+/// The rows of an `(n, 3)` array of finite coordinates.
+fn points_of(a: &PyReadonlyArray2<f64>, what: &str) -> PyResult<Vec<[f64; 3]>> {
     let v = a.as_array();
-    (0..v.nrows()).map(|i| [v[[i, 0]], v[[i, 1]], v[[i, 2]]]).collect()
+    if v.ncols() != 3 {
+        return Err(PyValueError::new_err(format!("{what}: expected (n, 3), got {} columns", v.ncols())));
+    }
+    if v.iter().any(|x| !x.is_finite()) {
+        return Err(PyValueError::new_err(format!("{what}: not every coordinate is finite")));
+    }
+    Ok((0..v.nrows()).map(|i| [v[[i, 0]], v[[i, 1]], v[[i, 2]]]).collect())
+}
+
+/// The rows of an `(m, K)` index array, each index in `0..n`.
+fn rows_of<const K: usize>(a: &PyReadonlyArray2<i64>, n: usize, what: &str) -> PyResult<Vec<[usize; K]>> {
+    let v = a.as_array();
+    if v.ncols() != K {
+        return Err(PyValueError::new_err(format!("{what}: expected (m, {K}), got {} columns", v.ncols())));
+    }
+    if let Some(bad) = v.iter().find(|&&x| x < 0 || x as u64 >= n as u64) {
+        return Err(PyValueError::new_err(format!("{what}: index {bad} outside 0..{n}")));
+    }
+    Ok((0..v.nrows()).map(|i| std::array::from_fn(|k| v[[i, k]] as usize)).collect())
 }
 
 /// Refine a tet mesh. Returns `(points, tets, stats, stop)`; `stop` is `None`, `"time_limit"`
@@ -53,14 +73,13 @@ pub fn refine_tets<'py>(
     deep_early: bool,
     variant: u64,
 ) -> PyResult<(Bound<'py, PyArray2<f64>>, Bound<'py, PyArray2<i64>>, Bound<'py, PyDict>, Option<String>)> {
-    let pts = points_of(&points);
-    let hull = points_of(&hull_points);
-    let tv = tets.as_array();
-    let tt: Vec<[usize; 4]> =
-        (0..tv.nrows()).map(|i| [tv[[i, 0]] as usize, tv[[i, 1]] as usize, tv[[i, 2]] as usize, tv[[i, 3]] as usize]).collect();
-    let rv = tri.as_array();
-    let tr: Vec<[usize; 3]> =
-        (0..rv.nrows()).map(|i| [rv[[i, 0]] as usize, rv[[i, 1]] as usize, rv[[i, 2]] as usize]).collect();
+    let pts = points_of(&points, "points")?;
+    let hull = points_of(&hull_points, "hull points")?;
+    if hull.len() > pts.len() {
+        return Err(PyValueError::new_err("more hull points than points"));
+    }
+    let tt: Vec<[usize; 4]> = rows_of(&tets, pts.len(), "tets")?;
+    let tr: Vec<[usize; 3]> = rows_of(&tri, hull.len(), "hull triangles")?;
     let params = Params {
         max_volume,
         limit: min_dihedral,

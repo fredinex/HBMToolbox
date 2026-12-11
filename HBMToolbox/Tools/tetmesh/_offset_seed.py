@@ -42,6 +42,8 @@ decided by the crossing parity of a ray (see :mod:`._refine_seed`).
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 
 from ._refine_seed import inside_body, surface_distance
@@ -122,25 +124,61 @@ def _candidates(points: np.ndarray, tri: np.ndarray, mode: str):
 
 
 def _thickness(base: np.ndarray, direction: np.ndarray, tri_pts: np.ndarray, tmin: np.ndarray,
-               chunk: int = 256) -> np.ndarray:
-    """Distance along each ray ``base + t * direction`` to its first triangle past ``tmin``."""
+               cap: np.ndarray | None = None, pairs: int = 2_000_000) -> np.ndarray:
+    """Distance along each ray ``base + t * direction`` to its first triangle past ``tmin``.
+
+    With ``cap``, a ray only looks as far as its cap: a first hit beyond it comes back as
+    ``inf``. Only the triangles near the ray's reach are then tried (a k-d tree over their
+    centres), not all of them -- the difference between linear and quadratic in the size of
+    the hull. ``direction`` is a unit vector. Worked on in batches of about ``pairs``
+    ray-triangle pairs.
+    """
     v0 = tri_pts[:, 0]
     e1 = tri_pts[:, 1] - v0
     e2 = tri_pts[:, 2] - v0
+    scale = 1e-14 * np.linalg.norm(e1, axis=1) * np.linalg.norm(e2, axis=1)
     out = np.full(len(base), np.inf)
-    for s in range(0, len(base), chunk):
-        o, d = base[s:s + chunk], direction[s:s + chunk]
-        pv = np.cross(d[:, None, :], e2[None])                           # (c, m, 3)
-        det = np.einsum("mi,cmi->cm", e1, pv)
-        ok = np.abs(det) > 1e-14 * np.linalg.norm(e1, axis=1) * np.linalg.norm(e2, axis=1)
+    if cap is None:
+        step = max(1, pairs // max(len(tri_pts), 1))
+        rows = (np.repeat(np.arange(s, min(s + step, len(base))), len(tri_pts))
+                for s in range(0, len(base), step))
+        tris = (np.tile(np.arange(len(tri_pts)), min(step, len(base) - s))
+                for s in range(0, len(base), step))
+        limit = np.full(len(base), np.inf)
+    else:
+        from scipy.spatial import cKDTree
+
+        centre = tri_pts.mean(axis=1)
+        reach = float(np.linalg.norm(tri_pts - centre[:, None], axis=2).max())
+        balls = cKDTree(centre).query_ball_point(base, cap + reach)
+        sizes = np.fromiter((len(b) for b in balls), dtype=np.int64, count=len(base))
+        ends = np.cumsum(sizes)
+        rows, tris, lo = [], [], 0
+        while lo < len(base):
+            hi = max(lo + 1, int(np.searchsorted(ends, (ends[lo - 1] if lo else 0) + pairs)))
+            hi = min(hi, len(base))
+            rows.append(np.repeat(np.arange(lo, hi), sizes[lo:hi]))
+            tris.append(np.fromiter(itertools.chain.from_iterable(balls[lo:hi]),
+                                    dtype=np.int64, count=int(sizes[lo:hi].sum())))
+            lo = hi
+        limit = cap
+    for ray, k in zip(rows, tris, strict=True):
+        if not len(ray):
+            continue
+        o, d = base[ray], direction[ray]
+        a, b = e1[k], e2[k]
+        pv = np.cross(d, b)
+        det = np.einsum("ij,ij->i", a, pv)
+        ok = np.abs(det) > scale[k]
         inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
-        tv = o[:, None, :] - v0[None]
-        u = np.einsum("cmi,cmi->cm", tv, pv) * inv
-        qv = np.cross(tv, e1[None])
-        v = np.einsum("ci,cmi->cm", d, qv) * inv
-        t = np.einsum("mi,cmi->cm", e2, qv) * inv
-        hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > tmin[s:s + chunk, None])
-        out[s:s + chunk] = np.where(hit, t, np.inf).min(axis=1)
+        tv = o - v0[k]
+        u = np.einsum("ij,ij->i", tv, pv) * inv
+        qv = np.cross(tv, a)
+        v = np.einsum("ij,ij->i", d, qv) * inv
+        t = np.einsum("ij,ij->i", b, qv) * inv
+        hit = (ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > tmin[ray])
+               & (t <= limit[ray]))
+        np.minimum.at(out, ray[hit], t[hit])
     return out
 
 
@@ -181,7 +219,10 @@ def offset_seeds(points: np.ndarray, tri: np.ndarray, *, alpha: float = ALPHA, m
         seeds[idx[good]] = p[good]
         todo = np.setdiff1d(todo, idx[good], assume_unique=True)
 
-    thick_all = _thickness(base, direction, tri_pts, 1e-7 * length)
+    # how thick the body is matters only up to where it decides something: below
+    # min_thickness edges a seed is dropped, below 2 alpha / r edges it goes at half depth
+    cap = np.maximum(min_thickness, 2.0 * alpha / r) * length * 1.001
+    thick_all = _thickness(base, direction, tri_pts, 1e-7 * length, cap)
     todo = todo[thick_all >= min_thickness * length]
     attempt(todo, np.ones(len(todo)))
     if len(todo):
