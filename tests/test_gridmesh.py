@@ -386,3 +386,25 @@ def test_a_long_body_is_meshed_along_its_length_or_a_direction_given():
     assert np.linalg.det(q) > 0
     with pytest.raises(gm.GridMeshError, match="direction"):
         gm._frame(points, tri, [0, 0, 0])
+
+
+def test_poor_elements_mesh_the_body_again_on_a_grid_shifted_by_half_a_cell(monkeypatch):
+    points, tri = sphere(10.0)
+    origins = []
+    real = gm._attempt
+
+    def attempt(lattice, *args):
+        origins.append(lattice.origin.copy())
+        return real(lattice, *args)
+
+    monkeypatch.setattr(gm, "_attempt", attempt)
+    monkeypatch.setattr(gm, "_RETRY_BELOW", 0.99)              # every mesh counts as poor
+    result = gm.compute_body(points, tri, 2.5)
+    assert len(origins) == 4                                   # as it was, then x, y, z
+    assert np.allclose((np.array(origins[1:]) - origins[0]) / 2.5 % 1.0, np.eye(3) * 0.5)
+    assert any("4 grid positions tried" in r for r in result.report.repairs)
+    assert result.report.negative_cells == 0 and result.mesh.check().ok
+    for options in ({"retry": False}, {"origin": (0.0, 0.0, 0.0)}):
+        origins.clear()
+        gm.compute_body(points, tri, 2.5, **options)
+        assert len(origins) == 1

@@ -42,8 +42,10 @@ so and ``ok`` is false when the volume is off by more than 5 % or 2 % of the fac
 half an element from the surface: use a smaller size). Walls thinner than about
 ``2 * (margin + 0.5) * size`` get no core cells and the body fails to mesh; walls a few elements
 thick are fine. The merges of ``wedges`` repair crowding nodes; they do not put elements into a
-rim that no core cell reaches, and at a small size on a very irregular thin border a few
-elements can remain non-positive: the report counts them (``ok`` is then false).
+rim that no core cell reaches. Where elements fold depends on where the grid's nodes fall at a
+sharp border or a notch of the surface, not on how fine the grid is: when some stay poor, the
+body is meshed again on the grid shifted by half a cell (``retry``) and the best mesh kept. If
+none is sound, the report counts the elements that are not positive (``ok`` is then false).
 
 Examples
 --------
@@ -96,6 +98,8 @@ _KEEP_JACOBIAN = 0.4
 _OFF = 0.05
 #: ... and a node whose closest point is on the wrong side may go this many sizes farther.
 _WRONG_REACH = 1.5
+#: Elements below this scaled Jacobian make the body be meshed again on a shifted grid.
+_RETRY_BELOW = 0.2
 
 _CORNERS = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
                      (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)])
@@ -215,7 +219,7 @@ GridMesh.apply.__doc__ = GridMesh.apply.__doc__.format(TARGET_JACOBIAN)
 
 def compute_body(points, triangles, size: float, *, inside=None, frame="principal", origin=None,
                  margin: float = 0.3, smooth: int = 60, wedges: bool = True, shape: int = 10,
-                 max_seconds: float | None = None) -> GridMesh:
+                 retry: bool = True, max_seconds: float | None = None) -> GridMesh:
     """Mesh the closed triangle surface ``points`` ``(n, 3)``, ``triangles`` ``(m, 3)`` in
     hexahedra of edge length about ``size``; change nothing else.
 
@@ -248,6 +252,11 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
         Sweeps at most that even out the outer quads on the surface (0: none), after the
         smoothing of the cells; a cell may get worse by it, but not below a scaled Jacobian
         of 0.4.
+    retry : bool
+        When elements stay poor (scaled Jacobian below 0.2), mesh the body again with the
+        grid shifted by half a cell along one axis, then the next, and keep the best mesh:
+        where an element folds depends on where the grid's nodes fall at a sharp border or a
+        notch of the surface. Not with ``origin`` given. Default on.
     max_seconds : float, optional
         Time for the smoothing; the mesh at that point is returned.
 
@@ -268,6 +277,46 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
     p = points @ rot.T
     surface = float(_signed_volume(p, triangles))
     lattice = _Lattice(p, triangles, size, margin, origin @ rot.T if origin is not None else None)
+    best = _attempt(lattice, p, triangles, inside, wedges, smooth, shape, max_seconds, t0)
+    if retry and origin is None and _rank(best[0])[1] < 0:
+        tried = 1
+        for shift in np.eye(3) * 0.5:
+            moved = _Lattice(p, triangles, size, margin, lattice.origin + shift * size)
+            other = _attempt(moved, p, triangles, inside, wedges, smooth, shape, max_seconds,
+                             t0)
+            tried += 1
+            if _rank(other[0]) > _rank(best[0]):
+                best = other
+                best[4].append(f"the grid shifted by half a cell ({'xyz'[int(shift.argmax())]}"
+                               " in the grid's axes): elements were poor where it was")
+            if _rank(best[0])[1] == 0:
+                break
+        if _rank(best[0])[1] < 0:
+            best[4].append(f"{tried} grid positions tried; elements stay poor in the best")
+    smoother, layers, pillow, n_core, notes, warn = best
+    quads = layers.outer
+    if (smoother.kind != _HEX).any():
+        notes.append(f"{int((smoother.kind == _WEDGE).sum())} pentahedra and "
+                     f"{int((smoother.kind == _PYR).sum())} pyramids where the body is thin or "
+                     "sharp (outer nodes merged)")
+    q = smoother.points @ rot
+    mesh = SolidMesh(q, smoother.cells)
+    report = _report(mesh, smoother, pillow, quads, n_core, surface, size, notes, warn,
+                     time.perf_counter() - t0)
+    return GridMesh(mesh, report)
+
+
+def _rank(smoother: _Smoother):
+    """Which mesh is better: fewer elements not positive, then fewer poor (below
+    :data:`_RETRY_BELOW`), then the higher smallest scaled Jacobian."""
+    sj = smoother.cell_jacobians()
+    return (-int((sj <= 0).sum()), -int((sj < _RETRY_BELOW).sum()), float(sj.min()))
+
+
+def _attempt(lattice: _Lattice, p, triangles, inside, wedges, smooth, shape, max_seconds, t0):
+    """The body meshed on ``lattice``: ``(smoother, layers, pillow, core cells, notes,
+    warnings)``."""
+    size = lattice.h
     notes: list[str] = []
     warn: list[str] = []
     occ = lattice.cells(inside, notes, warn)
@@ -294,16 +343,7 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
     if shape:
         smoother.shape_surface(layers.outer, shape)
         smoother.run(max(smooth // 6, 2), max_seconds, t0, 0)
-    quads = layers.outer
-    if (smoother.kind != _HEX).any():
-        notes.append(f"{int((smoother.kind == _WEDGE).sum())} pentahedra and "
-                     f"{int((smoother.kind == _PYR).sum())} pyramids where the body is thin or "
-                     "sharp (outer nodes merged)")
-    q = smoother.points @ rot
-    mesh = SolidMesh(q, smoother.cells)
-    report = _report(mesh, smoother, pillow, quads, n_core, surface, size, notes, warn,
-                     time.perf_counter() - t0)
-    return GridMesh(mesh, report)
+    return smoother, layers, pillow, n_core, notes, warn
 
 
 def compute_fill(deck, hull_parts, size: float, *, include=None, **options) -> GridMesh:

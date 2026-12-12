@@ -1478,9 +1478,14 @@ volume; the report says so, and ``ok`` is false when the volume is off by more t
 of the faces are more than half an element from the surface (the size is too coarse for the
 body: use a smaller one); ``apply`` refuses such a mesh. Walls thinner than about 2
 elements get no core cell (a wall of three elements is meshed with one core layer and a pillow
-layer to each side). At a small size on a very irregular thin border a few elements can remain
-non-positive; the report counts them. The elements have nodes of their own: the shells of a
-hull stay and are not connected.
+layer to each side). Where elements fold at a sharp border or a notch of the surface depends
+on where the grid's nodes fall, not on how fine the grid is: when elements stay poor (scaled
+Jacobian below 0.2), the body is meshed again on the grid shifted by half a cell along x, then
+y, then z (``retry=True``, the default; not with ``origin`` given), and the best mesh is kept;
+the report says which. An organ surface that folded seven elements at 4 mm came out as
+hexahedra alone, the smallest scaled Jacobian 0.58, on the first shifted grid (twice the time).
+When no grid gives a sound mesh, the report counts the elements that are not positive. The
+elements have nodes of their own: the shells of a hull stay and are not connected.
 
 .. _tetmesh-package:
 
