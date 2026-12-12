@@ -218,9 +218,13 @@ of writing one: one tool call, no error-fix turns, output known in advance.
    * - ``end_time(end_time, all_cards=False)``
      - ``ENDTIM``; with several ``*CONTROL_TERMINATION`` cards it lists them
        and fails, so the model asks which
-   * - ``add_elastic_material``, ``mesh_extrusion``, ``fill_with_tets``
+   * - ``add_elastic_material``, ``mesh_extrusion``, ``fill_with_tets``, ``hex_fill``
      - a material; a beam, plate, tube or cylinder in hexahedra or tetrahedra;
-       tetrahedra in a closed shell surface, of a given size if wanted
+       tetrahedra in a closed shell surface, of a given size if wanted;
+       hexahedra in one, of a given size
+   * - ``remesh_part(part, size, elements="tetra", ...)``
+     - a solid part meshed anew in place, in tetrahedra or hexahedra; refuses,
+       or with ``neighbours="tie"`` ties, what shares its nodes
    * - ``extract_parts(parts)``
      - the parts as a self-contained model
    * - ``renumber(offset, kinds)``, ``fit_label_ranges(files)``,

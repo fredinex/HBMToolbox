@@ -82,6 +82,18 @@ Hexahedral meshes from dimensions
 .. automodule:: HBMToolbox.Tools.blockmesh
    :members:
 
+Hexahedral meshes of free-form bodies
+-------------------------------------
+
+.. automodule:: HBMToolbox.Tools.gridmesh
+   :members: compute_body, compute_fill, fill_hull, GridMesh, GridReport, GridMeshError
+
+A part meshed anew
+------------------
+
+.. automodule:: HBMToolbox.Tools.repart
+   :members: compute_remesh, remesh_part, PartRemesh, RemeshReport, RemeshError
+
 Tetrahedral mesher
 ------------------
 

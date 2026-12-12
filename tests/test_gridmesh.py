@@ -1,0 +1,361 @@
+"""Tools.gridmesh: free-form closed bodies in hexahedra, overlay grid and pillow layer."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from HBMToolbox.DynaParser import Deck, read_string
+from HBMToolbox.Tools import gridmesh as gm
+
+
+def sphere(r=10.0, n=20, axes=(1, 1, 1)):
+    theta = np.linspace(0, np.pi, n + 1)[1:-1]
+    phi = np.linspace(0, 2 * np.pi, 2 * n, endpoint=False)
+    m = len(phi)
+    pts = [[0, 0, 1]] + [[np.sin(t) * np.cos(f), np.sin(t) * np.sin(f), np.cos(t)]
+                         for t in theta for f in phi] + [[0, 0, -1]]
+    tri = [(0, 1 + j, 1 + (j + 1) % m) for j in range(m)]
+    for i in range(len(theta) - 1):
+        for j in range(m):
+            a, b = 1 + i * m + j, 1 + i * m + (j + 1) % m
+            tri += [(a, a + m, b), (b, a + m, b + m)]
+    last, end = 1 + (len(theta) - 1) * m, len(pts) - 1
+    tri += [(end, last + (j + 1) % m, last + j) for j in range(m)]
+    return np.array(pts) * np.array(axes) * r, np.array(tri)
+
+
+def torus(big=10.0, small=4.0, n=48, m=24):
+    u, v = np.meshgrid(np.linspace(0, 2 * np.pi, n, endpoint=False),
+                       np.linspace(0, 2 * np.pi, m, endpoint=False), indexing="ij")
+    pts = np.stack([(big + small * np.cos(v)) * np.cos(u), (big + small * np.cos(v)) * np.sin(u),
+                    small * np.sin(v)], -1).reshape(-1, 3)
+    tri = []
+    for i in range(n):
+        for j in range(m):
+            a, b = i * m + j, ((i + 1) % n) * m + j
+            c, d = ((i + 1) % n) * m + (j + 1) % m, i * m + (j + 1) % m
+            tri += [(a, b, c), (a, c, d)]
+    return pts, np.array(tri)
+
+
+def rounded_box(size, rad, k=24):
+    g = np.linspace(-1, 1, k + 1)
+    half = np.array(size) / 2
+    pts, tri, off = [], [], 0
+    for ax in range(3):
+        for s in (-1, 1):
+            u, v = np.meshgrid(g, g, indexing="ij")
+            q = np.zeros((k + 1, k + 1, 3))
+            i0, i1 = [i for i in range(3) if i != ax]
+            q[..., ax], q[..., i0], q[..., i1] = s, u, v
+            q = q.reshape(-1, 3) * half
+            inner = np.clip(q, -(half - rad), half - rad)
+            d = q - inner
+            nd = np.linalg.norm(d, axis=1, keepdims=True)
+            pts.append(inner + np.divide(d, nd, out=np.zeros_like(d), where=nd > 0) * rad)
+            flip = s * (1 if ax != 1 else -1) > 0
+            for i in range(k):
+                for j in range(k):
+                    a = off + i * (k + 1) + j
+                    b, c = a + 1, a + k + 1
+                    tri += [(a, b, c + 1), (a, c + 1, c)] if flip else \
+                        [(a, c + 1, b), (a, c, c + 1)]
+            off += (k + 1) ** 2
+    pts, tri = np.concatenate(pts), np.array(tri)
+    _, first, inv = np.unique(np.round(pts / 1e-6).astype(np.int64), axis=0,
+                              return_index=True, return_inverse=True)
+    tri = inv.ravel()[tri]
+    keep = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])
+    return pts[first], tri[keep]
+
+
+BODIES = {
+    "sphere": (lambda: sphere(), 1.0, 0.02),
+    "ellipsoid": (lambda: sphere(10, 20, (1, 0.7, 0.5)), 1.0, 0.03),
+    "torus": (lambda: torus(), 1.0, 0.03),
+    "rounded box": (lambda: rounded_box((24, 16, 12), 3.0), 1.0, 0.03),
+    "plate": (lambda: rounded_box((30, 20, 3.0), 0.8), 1.0, 0.06),
+}
+
+
+@pytest.fixture(scope="module", params=sorted(BODIES))
+def body(request):
+    make, size, volume = BODIES[request.param]
+    points, tri = make()
+    return request.param, points, tri, size, volume, gm.compute_body(points, tri, size)
+
+
+def test_every_body_is_a_sound_mesh_of_the_right_volume(body):
+    name, points, tri, size, tolerance, result = body
+    rep = result.report
+    assert result.ok and result.mesh.check().ok
+    assert rep.negative_cells == 0 and rep.min_jacobian > 0.3, rep.text()
+    assert abs(rep.volume_error) < tolerance, rep.text()
+    assert rep.max_deviation < 0.5 * size, rep.text()
+    assert rep.cells == rep.core_cells + rep.pillow_cells == len(result.mesh.cells)
+    assert result.mesh.cells.shape[1] == 8 and result.mesh.check().hexas == rep.cells
+    assert result.mesh.check().pieces == 1
+    assert "hexahedra" in result.text() and rep.hexahedra == rep.cells
+
+
+def test_the_nodes_of_the_skin_lie_on_the_surface(body):
+    from HBMToolbox.Tools.closest_point import SurfaceLocator
+
+    name, points, tri, size, _, result = body
+    skin = np.unique(result.mesh.skin())
+    d = SurfaceLocator(points, tri).nearest(result.mesh.points[skin])[2]
+    assert d.max() < 1e-6 * size * 10
+
+
+def test_the_same_input_gives_the_same_mesh():
+    points, tri = sphere(8, 16)
+    a = gm.compute_body(points, tri, 1.2)
+    b = gm.compute_body(points, tri, 1.2)
+    assert np.array_equal(a.mesh.cells, b.mesh.cells)
+    assert np.array_equal(a.mesh.points, b.mesh.points)
+
+
+def test_the_winding_does_not_matter_and_a_rotated_grid_works():
+    points, tri = sphere(8, 16)
+    flipped = gm.compute_body(points, tri[:, ::-1], 1.2)
+    assert flipped.report.min_jacobian > 0.3
+    turned = gm.compute_body(points, tri, 1.2, frame=[[1, 1, 0], [-1, 1, 0], [0, 0, 1]])
+    assert turned.ok and abs(turned.report.volume_error) < 0.03
+    assert gm.compute_body(points, tri, 1.2, frame="principal").ok
+    assert gm.compute_body(points, tri, 1.2, origin=[0.3, 0.2, 0.1]).ok
+
+
+def test_an_inside_callable_replaces_the_crossings():
+    points, tri = sphere(8, 16)
+    result = gm.compute_body(points, tri, 1.2, inside=lambda p: np.linalg.norm(p, axis=1) < 8)
+    assert result.ok and abs(result.report.volume_error) < 0.03
+
+
+def test_two_pieces_keep_the_larger_and_say_so():
+    a, ta = sphere(8, 16)
+    b, tb = sphere(4, 12)
+    points = np.concatenate([a, b + [30, 0, 0]])
+    result = gm.compute_body(points, np.concatenate([ta, tb + len(a)]), 1.2)
+    assert any("separate piece" in r for r in result.report.repairs)
+    assert result.report.core_cells > 100 and result.mesh.check().pieces == 1
+
+
+def test_a_repair_makes_two_blocks_meeting_at_an_edge_one_manifold_body():
+    occ = np.zeros((6, 6, 6), bool)
+    occ[1:3, 1:3, 1:4] = True
+    occ[3:5, 3:5, 1:4] = True                        # meets the first along an edge only
+    score = np.where(occ, 1.0, 1.0)
+    score = np.pad(score, 1, constant_values=-1.0)
+    occ = np.pad(occ, 1)
+    valid = gm._tables()[0]
+    assert (~valid[gm._patterns(occ)]).any()
+    gm._fix(occ, score, ~valid[gm._patterns(occ)], "add", 0.5)
+    assert valid[gm._patterns(occ)].all()
+
+
+def test_failures_are_in_words():
+    points, tri = sphere(8, 12)
+    with pytest.raises(gm.GridMeshError, match="not closed"):
+        gm.compute_body(points, tri[1:], 1.0)
+    with pytest.raises(gm.GridMeshError, match="no (cell|grid node)"):
+        gm.compute_body(points, tri, 5.5)
+    with pytest.raises(gm.GridMeshError, match="positive"):
+        gm.compute_body(points, tri, 0.0)
+
+
+def _shell_deck(points, tri) -> Deck:
+    deck = Deck()
+    mat = deck.add_material_elastic(1)
+    mat.ro, mat.e, mat.pr = 1e-9, 100.0, 0.3
+    deck.add_shell_section(2)
+    deck.add_part(4, "skin", secid=2, mid=1)
+    deck.add_nodes({101 + i: p for i, p in enumerate(points)})
+    deck.add_element_arrays("shell", np.arange(len(tri)) + 101, np.full(len(tri), 4),
+                            np.concatenate([tri, tri[:, 2:]], axis=1) + 101)
+    return deck
+
+
+def test_a_hull_of_a_deck_is_filled_and_written_with_ids_from_the_label_range():
+    points, tri = sphere(8, 12)
+    deck = _shell_deck(points, tri)
+    n_nodes = len(deck.get_nodes())
+    fill = gm.compute_fill(deck, [4], 1.2)
+    assert fill.hull_parts == (4,) and fill.ok
+    report = fill.apply(deck, material=1, title="core")
+    assert deck.part_element_family(report.part) == "solid"
+    assert len(deck.get_nodes()) == n_nodes + len(fill.mesh.points)
+    out = read_string(deck.write_string())
+    assert len(out.get_nodes()) == len(deck.get_nodes())
+    deck2 = _shell_deck(points, tri)
+    assert gm.fill_hull(deck2, [4], 1.2, material=1, title="core").part == report.part
+
+
+def test_a_hull_that_is_not_closed_is_named_and_the_deck_stays():
+    from HBMToolbox.Tools.tetmesh import FillError
+
+    points, tri = sphere(8, 12)
+    deck = _shell_deck(points, tri[:-3])
+    with pytest.raises(FillError):
+        gm.compute_fill(deck, [4], 1.2)
+
+
+def test_a_mesh_below_the_jacobian_target_needs_accept_quality():
+    points, tri = sphere(8, 16)
+    result = gm.compute_body(points, tri, 1.2)
+    result.report.min_jacobian = 0.2
+    deck = Deck()
+    deck.add_material_elastic(1)
+    with pytest.raises(gm.GridMeshError, match="accept_quality"):
+        result.apply(deck, material=1)
+    assert result.apply(deck, material=1, accept_quality=True).new_part
+
+
+def test_a_thin_plate_of_three_sizes_has_elements_through_the_thickness():
+    points, tri = BODIES["plate"][0]()
+    result = gm.compute_body(points, tri, 1.0)
+    z = result.mesh.points[:, 2]
+    assert len(np.unique(np.round(z, 6))) > 3 and result.report.cells > 1000
+
+
+# ---- thin and sharp bodies, pentahedra ----------------------------------------------------
+
+def revolved(profile, n=40):
+    """The closed surface of a profile ``(r, z)`` turned about z, from the pole on the axis
+    (r = 0) to the other."""
+    prof = np.array(profile, dtype=float)
+    phi = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    pts, rings = [], []
+    for r, z in prof:
+        if r < 1e-12:
+            pts.append([0.0, 0.0, z])
+            rings.append(np.full(n, len(pts) - 1))
+        else:
+            rings.append(len(pts) + np.arange(n))
+            pts += [[r * np.cos(f), r * np.sin(f), z] for f in phi]
+    tri = []
+    for a, b in zip(rings[:-1], rings[1:], strict=True):
+        for j in range(n):
+            k = (j + 1) % n
+            if a[j] != a[k]:
+                tri.append((a[j], b[j], a[k]))
+            if b[j] != b[k]:
+                tri.append((a[k], b[j], b[k]))
+    return np.array(pts), np.array(tri)
+
+
+def lens(radius=20.0, half=6.0, k=16):
+    """Biconvex lens with a sharp rim."""
+    s = np.linspace(0, 1, k + 1)[:-1]
+    return revolved([(radius * x, half * (1 - x * x)) for x in s] + [(radius, 0.0)]
+                    + [(radius * x, -half * (1 - x * x)) for x in s[::-1]])
+
+
+def knife_flange(root=1.2):
+    """A ball with a thin flange round it that ends in a knife edge."""
+    return revolved([(0, 8), (3, 7.4), (5.5, 5.8), (7.5, 3.2), (8, root), (14, 0.0), (8, -root),
+                     (7.5, -3.2), (5.5, -5.8), (3, -7.4), (0, -8)], 48)
+
+
+def thin_spindle(radius=5.0, half=22.0):
+    return revolved([(0, half), (radius * 0.5, half * 0.6), (radius, 0.0),
+                     (radius * 0.5, -half * 0.6), (0, -half)], 48)
+
+
+THIN = {"lens": (lens, 2.0), "knife flange": (knife_flange, 1.5),
+        "thin spindle": (thin_spindle, 2.0)}
+
+
+@pytest.mark.parametrize("name", sorted(THIN))
+def test_thin_and_sharp_bodies_give_sound_elements_and_an_honest_report(name):
+    make, size = THIN[name]
+    points, tri = make()
+    result = gm.compute_body(points, tri, size)
+    rep = result.report
+    assert rep.negative_cells == 0 and rep.min_jacobian > 0.3, rep.text()
+    assert rep.hexahedra + rep.pentahedra + rep.pyramids == rep.cells
+    assert result.mesh.check().pieces == 1
+    # what is not captured (the thin rim) is said: ok only when the volume and faces follow
+    follows = abs(rep.volume_error) <= gm.MAX_VOLUME_ERROR
+    assert result.ok == (follows and not any("too coarse" in w for w in rep.warnings))
+    if not result.ok:
+        assert any("too coarse" in w for w in rep.warnings)
+    off = gm.compute_body(points, tri, size, wedges=False)
+    assert off.report.pentahedra == off.report.pyramids == 0
+
+
+def test_a_mesh_that_does_not_follow_the_body_is_not_ok():
+    points, tri = rounded_box((40, 40, 40), 0.5, k=8)
+    turned = [[-0.82, 0.41, 0.41], [0.0, -0.71, 0.71], [0.58, 0.58, 0.58]]   # a grid askew
+    coarse = gm.compute_body(points, tri, 10.0, frame=turned)
+    assert coarse.report.volume_error < -0.05 and not coarse.ok
+    assert any("too coarse" in w for w in coarse.report.warnings)
+    with pytest.raises(gm.GridMeshError, match="does not pass"):
+        coarse.apply(Deck(), material=1)
+    assert gm.compute_body(points, tri, 10.0, frame="principal").ok       # the grid fits it
+    fine = gm.compute_body(points, tri, 4.0, frame=turned)
+    assert abs(fine.report.volume_error) < 0.1
+
+
+def test_the_principal_frame_of_a_body_without_axes_is_the_models():
+    points, tri = rounded_box((40, 40, 40), 0.5, k=8)
+    assert np.allclose(gm._frame(points, gm._oriented(points, tri), "principal"), np.eye(3))
+    ball, bt = sphere(8, 16)
+    assert np.allclose(gm._frame(ball, gm._oriented(ball, bt), "principal"), np.eye(3))
+    # two equal moments: the odd axis stays an axis of the frame
+    cyl, ct = revolved([(0, 12), (5, 12), (5, -12), (0, -12)], 32)
+    q = gm._frame(cyl, gm._oriented(cyl, ct), "principal")
+    assert np.isclose(np.abs(q[:, 2]).max(), 1.0) and np.isclose(np.linalg.det(q), 1.0)
+
+
+@pytest.fixture
+def forced(monkeypatch):
+    """Every pillow element counts as poor and short edges are merged readily, so that the
+    pentahedra and pyramids are made on a body that does not need them."""
+    monkeypatch.setattr(gm, "TARGET_JACOBIAN", 2.0)
+    monkeypatch.setattr(gm, "_SHORT_EDGE", 0.8)
+    points, tri = sphere(8, 16)
+    return gm.compute_body(points, tri, 1.0)
+
+
+def test_merged_outer_nodes_make_pentahedra_and_pyramids_that_conform(forced):
+    rep, mesh = forced.report, forced.mesh
+    assert rep.pentahedra > 50 and rep.pyramids > 50 and rep.hexahedra > 500
+    assert rep.hexahedra + rep.pentahedra + rep.pyramids == rep.cells == len(mesh.cells)
+    check = mesh.check()
+    assert check.ok and check.hexas == rep.hexahedra and check.pentas == rep.pentahedra
+    assert rep.negative_cells == 0 and rep.min_jacobian > 0.2, rep.text()
+    assert abs(rep.volume_error) < 0.05
+    assert f"{rep.pentahedra} pentahedra" in forced.text() and "pyramids" in forced.text()
+    # the layouts blockmesh writes: a pentahedron N1 N2 N3 N4 N5 N5 N6 N6, a pyramid N5 x4
+    c = mesh.cells
+    penta = gm._kinds(c) == 1
+    assert (c[penta][:, 4] == c[penta][:, 5]).all() and (c[penta][:, 6] == c[penta][:, 7]).all()
+    pyr = gm._kinds(c) == 2
+    assert (c[pyr][:, 4:] == c[pyr][:, [4]]).all()
+
+
+def test_the_quality_check_of_a_deck_agrees_with_the_report_on_pentahedra(forced):
+    from HBMToolbox.Tools.quality import MeshQuality
+
+    deck = Deck()
+    deck.add_material_elastic(1)
+    forced.apply(deck, material=1, accept_quality=True)
+    quality = MeshQuality(deck).run(min_volume=0.0, min_jacobian=0.0)
+    counts = quality.counts()
+    assert not {"volume", "jacobian", "negative_volume"} & set(counts), counts
+    assert forced.report.negative_cells == 0
+    from HBMToolbox.Tools.blockmesh import _scaled_jacobians
+
+    ours = gm._quality(forced.mesh.points[forced.mesh.cells], gm._kinds(forced.mesh.cells))
+    theirs = _scaled_jacobians(forced.mesh.points, forced.mesh.cells)
+    soft = gm._kinds(forced.mesh.cells) < 2                     # blockmesh measures no pyramid
+    assert np.allclose(ours[soft], theirs[soft])
+
+
+def test_without_wedges_every_element_is_a_hexahedron(monkeypatch):
+    monkeypatch.setattr(gm, "TARGET_JACOBIAN", 2.0)
+    monkeypatch.setattr(gm, "_SHORT_EDGE", 0.8)
+    points, tri = sphere(8, 16)
+    plain = gm.compute_body(points, tri, 1.0, wedges=False)
+    assert plain.report.pentahedra == plain.report.pyramids == 0
+    assert (gm._kinds(plain.mesh.cells) == 0).all()

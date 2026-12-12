@@ -1423,7 +1423,95 @@ node of the parts, or touches them where it has no common node, is refused. Shel
 that share nodes pass on forces but no moments: let the shells run along the solid for a few
 elements, as a tube does that is plugged into a bore.
 
+.. _gridmesh:
+
+Hexahedra in a free-form body: overlay grid and pillow layer
+------------------------------------------------------------
+
+:mod:`HBMToolbox.Tools.gridmesh` fills a closed triangle surface (or the closed shell parts of a
+deck) with hexahedra only. A regular grid of the element size is laid over the body; the cells
+well inside are kept and repaired until their boundary is a manifold quad surface; the boundary
+nodes are put on the surface and one hexahedron per boundary quad joins the two; then the
+nodes are smoothed, surface nodes sliding on the surface, a move taken only when it does not
+lower the smallest scaled Jacobian of the elements it touches:
+
+.. code-block:: python
+
+   from HBMToolbox.Tools import gridmesh
+
+   result = gridmesh.compute_body(points, triangles, size=2.0)   # arrays, changes nothing
+   print(result.text())     # cells, scaled Jacobian, volume against the surface, deviation
+   solid = result.mesh      # a blockmesh.SolidMesh
+   result = gridmesh.compute_fill(deck, [84600703], size=5)     # a deck's closed shell parts
+   report = result.apply(deck, material=1, title="core")        # blockmesh.add_mesh
+
+Smooth bodies (sphere, ellipsoid, torus, rounded box) come out with a smallest scaled Jacobian
+of 0.6, no negative element, a volume within 2 % of the surface's and boundary faces within
+a fifth of an element of it. ``frame=`` turns the grid (``"principal"``: the surface's axes; a
+body without preferred axes, a cube or a ball, keeps the model's), ``origin=`` places it,
+``margin=`` sets the least depth of the core cells (default 0.3 sizes, which is also the
+pillow layer's least thickness; a thin pillow follows thin and sharp parts better), and
+``inside=`` replaces the surface's inside test by a function.
+
+Pentahedra (``wedges=True``, the default). Where the body is thin or has a sharp border, the
+pillow elements can crowd together or fold: the outer nodes of several boundary quads land on
+the same sharp edge. After a first smoothing, outer nodes of poor elements that lie closer than
+0.4 sizes are merged (the opposite edge too, up to 0.65 sizes): such a hexahedron becomes a
+pentahedron in LS-DYNA's layout ``N1 N2 N3 N4 N5 N5 N6 N6``, and where a run of merged edges
+ends, the element with one merged edge is cut into two pyramids (``N5`` four times). The mesh
+stays conforming -- elements share nodes, nothing hangs on an edge. The report counts
+hexahedra, pentahedra and pyramids separately and gives the smallest scaled Jacobian of the
+hexahedra and of the pentahedra (the corner measure :class:`~HBMToolbox.Tools.quality.MeshQuality`
+and :mod:`~HBMToolbox.Tools.blockmesh` use; a pyramid is measured at its base). On an organ
+surface with a thin, sharp border and a thin lobe (about 7000 triangles, 5 mm elements) the
+margin of 0.3 alone turned the folded elements into sound hexahedra; where it does not, the
+merges take over.
+
+The limits: sharp convex edges and thin rims are not followed, the outer faces cut across them,
+so a body with a knife edge (a lens, a flange) comes out short by the rim, a few percent of its
+volume; the report says so, and ``ok`` is false when the volume is off by more than 5 % or 2 %
+of the faces are more than half an element from the surface (the size is too coarse for the
+body: use a smaller one); ``apply`` refuses such a mesh. Walls thinner than about 2
+elements get no core cell (a wall of three elements is meshed with one core layer and a pillow
+layer to each side). At a small size on a very irregular thin border a few elements can remain
+non-positive; the report counts them. The elements have nodes of their own: the shells of a
+hull stay and are not connected.
+
 .. _tetmesh-package:
+
+A solid part meshed anew
+------------------------
+
+:mod:`HBMToolbox.Tools.repart` meshes a solid part again, in place, with the part's free surface
+as the body: in tetrahedra, or in hexahedra (pentahedra where the body asks for them). The part
+keeps its id, material and title; its old elements, and the nodes only they used, go.
+
+.. code-block:: python
+
+    from HBMToolbox.Tools.repart import compute_remesh
+
+    plan = compute_remesh(deck, 1001, 5.0, elements="tetra")    # changes nothing
+    print(plan.text())
+    report = plan.apply(deck)                                    # or remesh_part(...)
+
+What touches the part decides what is possible:
+
+* Tetrahedra on the surface as it is (``surface="keep"``, the default for tets): only the
+  inside is new. Shells on the surface, neighbours sharing its nodes, node sets there keep
+  what they hold.
+* A new surface (``surface="remesh"``, and always for ``elements="hexa"``): every node of the
+  part is new. Shell parts lying wholly on the surface (a coat, a capsule) are made anew from
+  the new outer faces, wound as before. Other elements using the part's nodes -- a neighbour's
+  solids, a membrane only partly on the surface -- are reported and :meth:`~.PartRemesh.apply`
+  refuses; with ``neighbours="tie"`` they keep those nodes, and a
+  ``*CONTACT_TIED_NODES_TO_SURFACE_OFFSET`` (shells: ``*CONTACT_TIED_SHELL_EDGE_TO_SURFACE_OFFSET``)
+  ties them to a segment set of the new outer faces.
+* Sets and outputs that name nodes or elements which go are reported and block, unless
+  ``force=True``.
+
+A section whose element formulation does not fit the new shape is copied with one that does
+(13 for tets, 1 for hexahedra, or ``elform=``); the old section stays for whoever else uses it.
+A failure while writing puts the deck back as it was. The MCP recipe is ``remesh_part``.
 
 Tetrahedra in a closed shell surface
 ------------------------------------

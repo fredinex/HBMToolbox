@@ -333,9 +333,12 @@ def _closed(hull: Hull, blame: str) -> PreparedHull:
         raise FillError(f"{blame}: {exc}") from None
 
 
-def _fill(given: PreparedHull, size, max_volume, min_dihedral, growth, max_seconds) -> TetFill:
-    """The surface mesh, if a size is asked for, the tets, and their check."""
-    prepared, surface, tuning = given, None, None
+def _fill(given: PreparedHull, size, max_volume, min_dihedral, growth, max_seconds, *,
+          inner: float | None = None) -> TetFill:
+    """The surface mesh, if a size is asked for, the tets, and their check. ``inner``: a
+    size for the tets inside a surface that is kept as it is."""
+    prepared, surface = given, None
+    tuning = None if inner is None else Tuning(core=_CORE * float(inner))
     start = time.perf_counter()
     if size is not None:
         phase("Meshing the surface")

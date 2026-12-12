@@ -111,6 +111,11 @@ CASES = {
     # part 4, a closed box of shells, is added by _box_deck
     "fill_with_tets": ({"hull_parts": [4], "material": 1, "title": "core"}, "new part 5",
                        ["nodes", "elements", "section", "parts"], [5]),
+    "hex_fill": ({"hull_parts": [4], "size": 4, "material": 1, "title": "core"},
+                 "hexahedra", ["nodes", "elements", "section", "parts"], [5]),
+    # part 4, a cube of hexahedra, is added by _cube_deck
+    "remesh_part": ({"part": 4, "size": 10, "accept_quality": True}, "tetrahedra added",
+                    ["nodes", "elements", "section", "renumbered"], [4]),
     "end_time": ({"end_time": 0.15}, "endtim -> 0.15 on 1 card(s)", ["control"], []),
     "morph_to_target": ({"target": "{tmp}/target.k", "parts": [2]}, "morphed 4 node(s)",
                         ["geometry"], [3]),
@@ -155,11 +160,30 @@ def _box_deck() -> str:
     return deck.write_string()
 
 
+def _cube_deck() -> str:
+    """The deck with part 4, a 40 mm cube of 4 x 4 x 4 hexahedra."""
+    from HBMToolbox.DynaParser import read_string
+
+    deck = read_string(_DECK)
+    grid = np.stack(np.meshgrid(*[np.arange(5)] * 3, indexing="ij"), -1).reshape(-1, 3)
+    index = {tuple(g): k for k, g in enumerate(grid)}
+    cells = [[index[(i + a, j + b, k + c)] for c, b, a in
+              ((0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0), (1, 0, 0), (1, 0, 1), (1, 1, 1),
+               (1, 1, 0))] for i in range(4) for j in range(4) for k in range(4)]
+    deck.add_solid_section(3).elform = 1
+    deck.add_part(4, "cube", secid=3, mid=1)
+    deck.add_nodes({1001 + k: 10.0 * g + [0, 0, 100] for k, g in enumerate(grid)})
+    deck.add_element_arrays("solid", np.arange(64) + 1001, np.full(64, 4),
+                            np.asarray(cells) + 1001)
+    return deck.write_string()
+
+
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_recipe(name, ws, tmp_path):
-    if name == "fill_with_tets":
+    if name in ("fill_with_tets", "hex_fill", "remesh_part"):
         (tmp_path / "box").mkdir()
-        (tmp_path / "box" / "main.k").write_text(_box_deck())
+        (tmp_path / "box" / "main.k").write_text(
+            _cube_deck() if name == "remesh_part" else _box_deck())
         ws = Workspace(tmp_path / "box" / "main.k", tmp_path / "ws-box")
     params, expect, categories, parts = CASES[name]
     tmp = ws.root.parent
