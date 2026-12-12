@@ -1487,7 +1487,11 @@ edge or face). The pillow layer follows the finer cells, its normals evened out 
 A spindle-shaped muscle of 420 mm, 5 mm elements, kept 5 mm in the belly and had 1.7 mm
 elements along its tendons, at least two by two across, instead of ending 60 mm short; where
 the split cells give folded elements (a sharp rim), the cells are kept whole and the report
-says so. ``progress`` is told what is being done; what it raises ends the meshing (a way to
+says so -- after the first smoothing stage already when more than 0.5 % of the elements are
+still folded then (a flange with a knife edge: 54 s instead of 214 s).
+:func:`~HBMToolbox.Tools.gridmesh.suggest_size` proposes a size: about six elements across the
+body's typical :func:`~HBMToolbox.Tools.gridmesh.thickness` (four times its volume over its
+area: a cylinder's diameter), rounded (5 for that muscle, which is 29 thick). ``progress`` is told what is being done; what it raises ends the meshing (a way to
 cancel it). :meth:`~HBMToolbox.Tools.gridmesh.GridMesh.scaled_jacobians` gives each element's
 measure. Where elements fold at a sharp border or a notch of the surface depends
 on where the grid's nodes fall, not on how fine the grid is: when elements stay poor (scaled
@@ -1533,6 +1537,11 @@ What touches the part decides what is possible:
 A section whose element formulation does not fit the new shape is copied with one that does
 (13 for tets, 1 for hexahedra, or ``elform=``); the old section stays for whoever else uses it.
 A failure while writing puts the deck back as it was. The MCP recipe is ``remesh_part``.
+``progress`` hears what the mesher does (what it raises ends it);
+:attr:`~.PartRemesh.min_jacobian` and :meth:`~.PartRemesh.scaled_jacobians` give the quality of
+hexahedra (the :class:`~.gridmesh.GridMesh` is :attr:`~.PartRemesh.grid`);
+:meth:`~.PartRemesh.stale` says whether the part's solids changed since; :func:`~.part_surface`
+is the closed surface the part is meshed from (for :func:`.gridmesh.suggest_size`).
 
 New ids from a start. ``ids_from=12_000_000`` (or ``{"node": ..., "element": ...}``) on
 :meth:`~.PartRemesh.apply`, :func:`~.remesh_part`, :func:`.blockmesh.add_mesh`,

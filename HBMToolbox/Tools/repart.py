@@ -46,6 +46,7 @@ import numpy as np
 from .._arrays import in_sorted, sorted_unique
 from ._faces import _compact, _face_keys, _row_keys, _solid_faces, solid_corners
 from ._newmesh import InsertError, as_written, free_faces, id_starts, insert_solids
+from .tetmesh._clock import reporting
 
 #: Element formulations of ``*SECTION_SOLID`` for four-node (and ten-node) tetrahedra.
 TET_FORMS = frozenset({4, 10, 13, 16, 17, 41, 43})
@@ -89,6 +90,25 @@ class PartRemesh:
     quality: str                        #: the mesher's own report
     include: object = None
     notes: list[str] = field(default_factory=list)
+    #: The :class:`~.gridmesh.GridMesh` the hexahedra came from (``None`` for tets).
+    grid: object = None
+
+    @property
+    def min_jacobian(self) -> float | None:
+        """The smallest scaled Jacobian of the hexahedra and pentahedra (``None`` for tets)."""
+        return None if self.grid is None else float(self.grid.report.min_jacobian)
+
+    def scaled_jacobians(self) -> np.ndarray | None:
+        """Each new hexahedron's or pentahedron's scaled Jacobian, in the order of
+        :attr:`cells` (``None`` for tets)."""
+        return None if self.grid is None else self.grid.scaled_jacobians()
+
+    def stale(self, deck) -> bool:
+        """Whether the part's solids in ``deck`` are not the ones meshed anew any more."""
+        if deck.part(self.part) is None:
+            return True
+        now = _part_solids(deck, self.part)[1]
+        return not np.array_equal(np.sort(now), np.sort(self.old_elements))
 
     @property
     def counts(self) -> dict[str, int]:
@@ -155,8 +175,7 @@ class PartRemesh:
         if self.references and not force:
             raise RemeshError("places name nodes or elements that would go (force=True "
                               "leaves them dangling):\n" + self.text())
-        now = _part_solids(deck, self.part)[1]
-        if not np.array_equal(np.sort(now), np.sort(self.old_elements)):
+        if self.stale(deck):
             raise RemeshError(f"part {self.part} has changed since it was meshed; compute "
                               "it again")
         undo = _State(deck)
@@ -228,7 +247,8 @@ def compute_remesh(deck, part: int, size: float, *, elements: str = "tetra",
                    surface: str | None = None, shells: str = "rebuild",
                    neighbours: str = "refuse",
                    min_dihedral: float = 10.0, growth: float = 1.3,
-                   max_seconds: float | None = None, **options) -> PartRemesh:
+                   max_seconds: float | None = None, progress=None,
+                   **options) -> PartRemesh:
     """Mesh solid part ``part`` anew with elements of edge length about ``size``; change
     nothing (see the module docstring).
 
@@ -251,6 +271,9 @@ def compute_remesh(deck, part: int, size: float, *, elements: str = "tetra",
         Of the tet mesher (:mod:`.tetmesh`).
     max_seconds : float, optional
         Time for the meshing.
+    progress : callable, optional
+        ``progress(text)`` is told what the mesher is doing; what it raises ends the meshing
+        (and comes out of this function).
     options
         Passed on to the hexahedron mesher (:func:`.gridmesh.compute_body`, e.g. ``frame``).
     """
@@ -298,12 +321,14 @@ def compute_remesh(deck, part: int, size: float, *, elements: str = "tetra",
     references = _references(deck, going, eids, gone_shells)
     notes = []
 
-    if elements == "tetra":
-        points, cells, shared, sound, ok, quality = _tets(
-            prepared, size, keep, min_dihedral, growth, max_seconds)
-    else:
-        points, cells, shared, sound, ok, quality = _hexes(prepared, size, max_seconds,
-                                                          options)
+    grid = None
+    with reporting(progress):
+        if elements == "tetra":
+            points, cells, shared, sound, ok, quality = _tets(
+                prepared, size, keep, min_dihedral, growth, max_seconds)
+        else:
+            points, cells, shared, sound, ok, quality, grid = _hexes(prepared, size,
+                                                                     max_seconds, options)
     for coat in coats:
         coat.faces = _coat_faces(deck, coat, part, conn, points, cells)
     if len(references) and not keep and elements == "tetra":
@@ -312,7 +337,22 @@ def compute_remesh(deck, part: int, size: float, *, elements: str = "tetra",
                       points=points, cells=cells, shared=shared, old_elements=eids,
                       old_nodes=going, coats=coats, attached=attached, tied=tied,
                       references=references, sound=sound, ok=ok, quality=quality,
-                      include=getattr(deck.part(part), "source_include", None), notes=notes)
+                      include=getattr(deck.part(part), "source_include", None), notes=notes,
+                      grid=grid)
+
+
+def part_surface(deck, part: int) -> tuple[np.ndarray, np.ndarray]:
+    """The free surface of solid part ``part``, as :func:`compute_remesh` meshes it: points
+    ``(n, 3)`` and outward triangles ``(m, 3)`` (e.g. for :func:`.gridmesh.suggest_size`).
+    :class:`RemeshError` when the part has no solids or its surface is not closed."""
+    part = int(part)
+    if deck.part(part) is None:
+        raise RemeshError(f"the deck has no part {part}")
+    conn, eids = _part_solids(deck, part)
+    if not len(eids):
+        raise RemeshError(f"part {part} has no solid elements")
+    prepared = _surface(deck, part, conn)
+    return np.asarray(prepared.points, float), np.asarray(prepared.tri_index, np.int64)
 
 
 def remesh_part(deck, part: int, size: float, *, accept_quality: bool = False,
@@ -446,7 +486,7 @@ def _hexes(prepared, size, max_seconds, options):
     mesh = grid.mesh
     found = type(mesh)(as_written(mesh.points), mesh.cells).check()
     return (mesh.points, np.asarray(mesh.cells, dtype=np.int64), np.zeros(0, np.int64),
-            bool(found.ok), bool(grid.ok), grid.text())
+            bool(found.ok), bool(grid.ok), grid.text(), grid)
 
 
 def _outer_faces(cells) -> np.ndarray:

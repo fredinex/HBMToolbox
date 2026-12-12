@@ -73,7 +73,7 @@ from .closest_point import SurfaceLocator
 from .tetmesh._clock import over, phase, reporting
 
 __all__ = ["GridMesh", "GridMeshError", "GridReport", "compute_body", "compute_fill",
-           "fill_hull"]
+           "fill_hull", "suggest_size", "thickness"]
 
 #: Scaled Jacobian the smoothing works towards (and the report counts the cells below).
 TARGET_JACOBIAN = 0.3
@@ -111,6 +111,11 @@ _THIN_ROUND = 2
 _NORMAL_SMOOTH = 3
 #: Most nodes of the grid a third of the size (about 60 bytes each while it is looked at).
 _MAX_FINE_NODES = 3e7
+#: Split cells are given up after the first smoothing stage when more than this fraction of
+#: the elements is still not positive: they would not untangle, only take long.
+_GIVE_UP_FOLDED = 0.005
+#: Sizes :func:`suggest_size` rounds to (times a power of ten).
+_NICE = (1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0)
 
 _CORNERS = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
                      (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)])
@@ -277,12 +282,15 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
         than 1.5 sizes from the core cells, that cells of a third of the size reach), split
         the grid cells there into 27 of a third of the size, with transitions of hexahedra
         only to the cells round them: the size is kept where it fits and made smaller where
-        it does not. Default on.
+        it does not. Where the split cells give folded elements (still more than 0.5 % after
+        the first smoothing stage, or any at the end), the body is meshed in whole cells.
+        Default on.
     retry : bool
         When elements stay poor (scaled Jacobian below 0.2), mesh the body again with the
         grid shifted by half a cell along one axis, then the next, and keep the best mesh:
         where an element folds depends on where the grid's nodes fall at a sharp border or a
-        notch of the surface. Not with ``origin`` given. Default on.
+        notch of the surface. So too when the cells split for thin parts (``thin``) folded
+        and were given up: on another grid they may not. Not with ``origin`` given. Default on.
     max_seconds : float, optional
         Time for the smoothing; the mesh at that point is returned.
     progress : callable, optional
@@ -315,10 +323,8 @@ def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges
     lattice = _Lattice(p, triangles, size, margin, origin @ rot.T if origin is not None else None)
     args = (p, triangles, inside, thin, wedges, smooth, shape, max_seconds, t0)
     best = _attempt(lattice, *args)
-    if retry and origin is None and _rank(best[0])[1] < 0:
+    if retry and origin is None and not _done(best):
         tried = 1
-        if best[6] < 0:                                     # not tried again: it is slow
-            args = (p, triangles, inside, False, *args[4:])
         for shift in np.eye(3) * 0.5:
             if max_seconds is not None and time.perf_counter() - t0 > max_seconds:
                 best[4].append("no other grid position tried: the time is up")
@@ -327,14 +333,19 @@ def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges
             moved = _Lattice(p, triangles, size, margin, lattice.origin + shift * size)
             other = _attempt(moved, *args)
             tried += 1
-            if _rank(other[0]) > _rank(best[0]):
+            if _score(other) > _score(best):
+                why = ("elements were poor" if best[6] >= 0 else
+                       "the cells split for thin parts folded")
                 best = other
                 best[4].append(f"the grid shifted by half a cell ({'xyz'[int(shift.argmax())]}"
-                               " in the grid's axes): elements were poor where it was")
-            if _rank(best[0])[1] == 0:
+                               f" in the grid's axes): {why} where it was")
+            if _done(best):
                 break
         if _rank(best[0])[1] < 0:
             best[4].append(f"{tried} grid positions tried; elements stay poor in the best")
+        elif best[6] < 0:
+            best[4].append(f"{tried} grid positions tried; the cells split for thin parts "
+                           "folded in each")
     smoother, layers, pillow, n_core, notes, warn, refined = best
     quads = layers.outer
     if (smoother.kind != _HEX).any():
@@ -347,6 +358,18 @@ def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges
                      time.perf_counter() - t0)
     report.refined_cells = max(refined, 0)
     return GridMesh(mesh, report)
+
+
+def _score(attempt):
+    """Which of two :func:`_attempt` results is better: fewer elements not positive, then
+    cells split for thin parts that were kept, then :func:`_rank`."""
+    rank = _rank(attempt[0])
+    return (rank[0], attempt[6] >= 0, *rank[1:])
+
+
+def _done(attempt) -> bool:
+    """Nothing to retry for: no poor element, and no split cells given up."""
+    return _rank(attempt[0])[1] == 0 and attempt[6] >= 0
 
 
 def _rank(smoother: _Smoother):
@@ -373,16 +396,23 @@ def _attempt(lattice: _Lattice, p, triangles, inside, thin, wedges, smooth, shap
     if found is not None:
         layers = pillow.build_mesh(*found[:3])
         n_core = int(pillow.core_cells)
-        smoother, layers = _smoothed(layers, pillow.locator, wedges, smooth, shape, max_seconds,
-                                     t0)
-        if _rank(smoother)[0] == 0:
+        done = _smoothed(layers, pillow.locator, wedges, smooth, shape, max_seconds, t0,
+                         give_up=True)
+        smoother, layers = done if done is not None else (None, layers)
+        if smoother is None:
+            notes.append("cells split where the body is too thin stayed folded in the first "
+                         "smoothing stage: the cells kept whole")
+            refined = -1
+            t0 = time.perf_counter()
+        elif _rank(smoother)[0] == 0:
             notes.append(f"{found[3]} grid cell(s) split into 27 where the body is too thin for "
                          "the size, with transitions of hexahedra")
             return smoother, layers, pillow, n_core, notes, warn, found[3]
-        notes.append("cells split where the body is too thin gave folded elements: the cells "
-                     "kept whole")
-        refined = -1
-        t0 = time.perf_counter()                 # the time limit holds for this smoothing too
+        else:
+            notes.append("cells split where the body is too thin gave folded elements: the "
+                         "cells kept whole")
+            refined = -1
+            t0 = time.perf_counter()             # the time limit holds for this smoothing too
     else:
         refined = 0
     layers = pillow.build(core)
@@ -391,9 +421,12 @@ def _attempt(lattice: _Lattice, p, triangles, inside, thin, wedges, smooth, shap
     return smoother, layers, pillow, n_core, notes, warn, refined
 
 
-def _smoothed(layers: _Layers, locator, wedges, smooth, shape, max_seconds, t0):
+def _smoothed(layers: _Layers, locator, wedges, smooth, shape, max_seconds, t0, *,
+              give_up: bool = False):
     """Smooth the mesh of ``layers``, merging crowded outer nodes in between: the
-    :class:`_Smoother` at the end and the layers it was made of."""
+    :class:`_Smoother` at the end and the layers it was made of. ``give_up``: ``None`` when
+    more than :data:`_GIVE_UP_FOLDED` of the elements are not positive after the first
+    stage."""
     cells, owner = layers.assemble()
     smoother = _Smoother(layers.points, cells, layers.surface, layers.edges, locator,
                          layers.size)
@@ -403,6 +436,8 @@ def _smoothed(layers: _Layers, locator, wedges, smooth, shape, max_seconds, t0):
     for r in range(rounds):
         smoother.run(stage, max_seconds, t0, None if r == 0 else 2)
         left -= stage
+        if give_up and r == 0 and _folded(smoother) > _GIVE_UP_FOLDED:
+            return None
         merged = _collapse(smoother, layers, owner, locator)
         if merged is None:
             break
@@ -410,11 +445,48 @@ def _smoothed(layers: _Layers, locator, wedges, smooth, shape, max_seconds, t0):
         cells, owner = layers.assemble()
         smoother = _Smoother(layers.points, cells, layers.surface, layers.edges, locator,
                              layers.size)
+    if give_up and not rounds:
+        smoother.run(min(stage, 15), max_seconds, t0, None)
+        left -= min(stage, 15)
+        if _folded(smoother) > _GIVE_UP_FOLDED:
+            return None
     smoother.run(left, max_seconds, t0, 2 if rounds else None)
     if shape:
         smoother.shape_surface(layers.outer, shape)
         smoother.run(max(smooth // 6, 2), max_seconds, t0, 0)
     return smoother, layers
+
+
+def _folded(smoother: _Smoother) -> float:
+    """The fraction of the elements that is not positive."""
+    return float((smoother.cell_jacobians() <= 0).mean())
+
+
+def thickness(points, triangles) -> float:
+    """How thick the closed surface ``points``, ``triangles`` is, typically: four times its
+    volume over its area -- a cylinder's diameter (without its ends), two thirds of a
+    sphere's."""
+    p = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+    t = np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
+    if not len(t):
+        raise GridMeshError("the surface has no triangles")
+    area = float(np.linalg.norm(np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]),
+                                axis=1).sum()) / 2.0
+    if not area > 0:
+        raise GridMeshError("the surface has no area")
+    return 4.0 * abs(_signed_volume(p, t)) / area
+
+
+def suggest_size(points, triangles, across: float = 6.0) -> float:
+    """An element size for :func:`compute_body`: about ``across`` elements over the body's
+    typical :func:`thickness`, rounded to 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power
+    of ten. Where the body is thinner (a tendon), ``thin`` splits the cells."""
+    if not across > 0:
+        raise ValueError("across must be positive")
+    raw = thickness(points, triangles) / across
+    scale = 10.0 ** np.floor(np.log10(raw))
+    nice = np.array(_NICE) * scale
+    return float(nice[np.argmin(np.abs(np.log(nice / raw)))])
 
 
 def compute_fill(deck, hull_parts, size: float, *, include=None, progress=None,

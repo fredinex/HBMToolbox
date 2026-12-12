@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 from HBMToolbox.DynaParser import read_string
-from HBMToolbox.Tools.repart import RemeshError, compute_remesh, remesh_part
+from HBMToolbox.Tools.repart import RemeshError, compute_remesh, part_surface, remesh_part
 
 N, H = 4, 10.0                                   # a cube of N^3 hexahedra of edge H
 
@@ -210,3 +210,39 @@ def _ids(deck, pid) -> list:
 
     return [int(i) for kw in deck.keywords if isinstance(kw, _ElementKeyword) and len(kw.table)
             for i, p in zip(kw.ids, kw.table.column("pid"), strict=True) if p == pid]
+
+
+def test_hexahedra_carry_their_quality_say_what_is_done_and_know_a_changed_part():
+    deck = read_string(_text(neighbour=False))
+    heard = []
+    plan = compute_remesh(deck, 1, H / 2, elements="hexa", progress=heard.append)
+    assert heard and any("Smoothing" in h for h in heard)
+    sj = plan.scaled_jacobians()
+    assert sj.shape == (len(plan.cells),) and plan.min_jacobian == pytest.approx(sj.min())
+    assert not plan.stale(deck)
+    remesh_part(deck, 1, H, accept_quality=True)
+    assert plan.stale(deck)
+    tets = compute_remesh(read_string(_text(neighbour=False)), 1, H)
+    assert tets.scaled_jacobians() is None and tets.min_jacobian is None
+
+
+def test_progress_that_raises_ends_the_meshing():
+    class Stop(Exception):
+        pass
+
+    def stop(_text):
+        raise Stop
+
+    with pytest.raises(Stop):
+        compute_remesh(read_string(_text()), 1, H / 2, elements="hexa", progress=stop)
+
+
+def test_the_part_surface_is_the_closed_hull_of_its_solids():
+    deck = read_string(_text())
+    points, tri = part_surface(deck, 1)
+    assert len(tri) == 6 * N * N * 2
+    a, b, c = points[tri[:, 0]], points[tri[:, 1]], points[tri[:, 2]]
+    volume = np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6
+    assert volume == pytest.approx((N * H) ** 3)
+    with pytest.raises(RemeshError):
+        part_surface(deck, 2)                     # shells only

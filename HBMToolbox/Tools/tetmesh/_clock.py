@@ -16,9 +16,11 @@ _run = threading.local()                       # each thread meshes for a caller
 
 @contextmanager
 def reporting(progress):
-    """``progress(text)`` hears of everything meshed inside, in this thread."""
+    """``progress(text)`` hears of everything meshed inside, in this thread; ``None``: the
+    one of an outer :func:`reporting` goes on hearing it (a mesher called by another)."""
     before = getattr(_run, "progress", None), getattr(_run, "text", "")
-    _run.progress = progress
+    if progress is not None:
+        _run.progress = progress
     try:
         yield
     finally:

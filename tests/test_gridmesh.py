@@ -502,3 +502,32 @@ def test_progress_hears_the_stages_and_what_it_raises_ends_the_meshing():
     heard.clear()
     gm.compute_body(points, tri, 2.5)                     # the next run reports to no one
     assert not heard
+
+
+def test_thickness_and_a_suggested_size():
+    points, tri = rounded_box((40, 40, 40), 0.5, k=8)
+    t = gm.thickness(points, tri)
+    assert 25 < t < 28                        # 4 V / A of a cube of 40: 26.7, rounded: 26.9
+    assert gm.suggest_size(points, tri) == 5.0          # 26.9 / 6 = 4.49 -> 5 (nearer)
+    assert gm.suggest_size(points, tri, across=2) == 15.0
+    assert gm.suggest_size(*spindle_with_tendons()) == 3.0  # 17.5 / 6
+    with pytest.raises(ValueError):
+        gm.suggest_size(points, tri, across=0)
+
+
+def test_split_cells_that_stay_folded_are_given_up_after_the_first_stage(monkeypatch):
+    seen = []
+    real = gm._smoothed
+
+    def spy(*args, **kwargs):
+        out = real(*args, **kwargs)
+        seen.append((kwargs.get("give_up", False), out is None))
+        return out
+
+    monkeypatch.setattr(gm, "_folded", lambda smoother: 1.0)   # as if every element folded
+    monkeypatch.setattr(gm, "_smoothed", spy)
+    points, tri = spindle_with_tendons()
+    result = gm.compute_body(points, tri, 5.0, retry=False)
+    assert seen[0] == (True, True) and seen[1] == (False, False)
+    assert result.report.refined_cells == 0
+    assert any("first smoothing stage" in n for n in result.report.repairs + result.report.warnings)
