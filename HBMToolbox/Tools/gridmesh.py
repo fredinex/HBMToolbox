@@ -107,10 +107,10 @@ _THIN_GAP = 1.5
 _BLEND = 2.0
 #: ... and the cells this many cells round them are split too.
 _THIN_ROUND = 2
-#: Said when the cells split gave folded elements.
-_KEPT_WHOLE = "the cells kept whole"
 #: Sweeps evening out the pillow's normals where cells were split.
 _NORMAL_SMOOTH = 3
+#: Most nodes of the grid a third of the size (about 60 bytes each while it is looked at).
+_MAX_FINE_NODES = 3e7
 
 _CORNERS = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
                      (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)])
@@ -317,9 +317,12 @@ def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges
     best = _attempt(lattice, *args)
     if retry and origin is None and _rank(best[0])[1] < 0:
         tried = 1
-        if any(_KEPT_WHOLE in n for n in best[4]):            # not tried again: it is slow
+        if best[6] < 0:                                     # not tried again: it is slow
             args = (p, triangles, inside, False, *args[4:])
         for shift in np.eye(3) * 0.5:
+            if max_seconds is not None and time.perf_counter() - t0 > max_seconds:
+                best[4].append("no other grid position tried: the time is up")
+                break
             phase(f"Meshing again on a shifted grid ({tried + 1} of 4)")
             moved = _Lattice(p, triangles, size, margin, lattice.origin + shift * size)
             other = _attempt(moved, *args)
@@ -342,7 +345,7 @@ def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges
     mesh = SolidMesh(q, smoother.cells)
     report = _report(mesh, smoother, pillow, quads, n_core, surface, size, notes, warn,
                      time.perf_counter() - t0)
-    report.refined_cells = refined
+    report.refined_cells = max(refined, 0)
     return GridMesh(mesh, report)
 
 
@@ -356,14 +359,15 @@ def _rank(smoother: _Smoother):
 def _attempt(lattice: _Lattice, p, triangles, inside, thin, wedges, smooth, shape, max_seconds,
              t0):
     """The body meshed on ``lattice``: ``(smoother, layers, pillow, core cells, notes,
-    warnings, cells split)``."""
+    warnings, cells split)``; -1 cells split: they were, but folded elements, so the mesh
+    is of whole cells."""
     notes: list[str] = []
     warn: list[str] = []
     phase("Placing the grid in the body")
     occ = lattice.cells(inside, notes, warn)
     core = _core(lattice, occ, notes)
     pillow = _Pillow(lattice, p, triangles)
-    region = _thin_region(lattice, core, inside) if thin else None
+    region = _thin_region(lattice, core, inside, notes) if thin else None
     found = _refined_core(lattice, core, region, inside, notes) if region is not None else None
     phase("Smoothing the elements")
     if found is not None:
@@ -375,11 +379,16 @@ def _attempt(lattice: _Lattice, p, triangles, inside, thin, wedges, smooth, shap
             notes.append(f"{found[3]} grid cell(s) split into 27 where the body is too thin for "
                          "the size, with transitions of hexahedra")
             return smoother, layers, pillow, n_core, notes, warn, found[3]
-        notes.append(f"cells split where the body is too thin gave folded elements: {_KEPT_WHOLE}")
+        notes.append("cells split where the body is too thin gave folded elements: the cells "
+                     "kept whole")
+        refined = -1
+        t0 = time.perf_counter()                 # the time limit holds for this smoothing too
+    else:
+        refined = 0
     layers = pillow.build(core)
     n_core = int(pillow.core_cells)
     smoother, layers = _smoothed(layers, pillow.locator, wedges, smooth, shape, max_seconds, t0)
-    return smoother, layers, pillow, n_core, notes, warn, 0
+    return smoother, layers, pillow, n_core, notes, warn, refined
 
 
 def _smoothed(layers: _Layers, locator, wedges, smooth, shape, max_seconds, t0):
@@ -913,7 +922,8 @@ def _refined_core(lat: _Lattice, occ, region, inside, notes):
     lo = np.maximum(at.min(axis=0) - 1, 0)
     hi = np.minimum(at.max(axis=0) + 2, ncell)
     fine = lat.finer(lo, hi, 3)
-    if np.prod(fine.shape, dtype=float) > 1e8:
+    phase("Splitting the cells where the body is thin")
+    if np.prod(fine.shape, dtype=float) > _MAX_FINE_NODES:
         notes.append("the thin parts were not refined: the finer grid would be too large")
         return None
     try:
@@ -928,8 +938,9 @@ def _refined_core(lat: _Lattice, occ, region, inside, notes):
     for a in range(3):
         split = np.repeat(split, 3, axis=a)
     split = np.pad(split, 1)
-    # next to the cells that stay whole the fine cells are kept as deep as those (no step in
-    # the core's boundary for the pillow to bridge), shallower over two cells further in
+    # next to the cells that stay whole only fine cells deeper in the body are kept (half a
+    # size more), so the core's boundary does not step out where the pillow has to bridge to
+    # the whole cells; over two sizes further in the depth goes down to the margin
     from scipy import ndimage
 
     near = ndimage.distance_transform_edt(~(up & ~split)) / (3 * _BLEND)
@@ -985,7 +996,7 @@ def _refined_core(lat: _Lattice, occ, region, inside, notes):
     return points, hexes, total / count, int(whole.sum())
 
 
-def _thin_region(lat: _Lattice, core, inside):
+def _thin_region(lat: _Lattice, core, inside, notes):
     """Cells (bool, unpadded) where the body is too thin for the grid: cells of a third of
     the size would hold body more than :data:`_THIN_GAP` sizes from the core cells, there and
     two cells round. ``None`` where there is none (or the finer grid would be too large)."""
@@ -993,8 +1004,11 @@ def _thin_region(lat: _Lattice, core, inside):
 
     ncell = np.array(lat.shape) - 1
     fine = lat.finer(np.zeros(3, dtype=np.int64), ncell, 3)
-    if np.prod(fine.shape, dtype=float) > 1e8:
+    if np.prod(fine.shape, dtype=float) > _MAX_FINE_NODES:
+        notes.append("thin parts were not looked for: a grid of a third of the size would be "
+                     "too large (mesh the body in parts, or with a smaller size)")
         return None
+    phase("Looking for parts too thin for the size")
     try:
         held = fine.cells(inside, [], []) >= lat.margin
     except GridMeshError:

@@ -482,3 +482,23 @@ def test_where_the_body_is_too_thin_for_the_size_the_cells_are_split():
                    for a, b in ((0, 1), (1, 2), (0, 4))], axis=0)   # each element's longest
     middle = np.abs(cells[..., 2].mean(axis=1)) < 20
     assert np.median(edge[middle]) > 4.0 and edge.min() < 5.0 / 2   # the size kept in the belly
+
+
+def test_progress_hears_the_stages_and_what_it_raises_ends_the_meshing():
+    points, tri = sphere(10.0)
+    heard = []
+    gm.compute_body(points, tri, 2.5, progress=heard.append)
+    assert "Placing the grid in the body" in heard and "Smoothing the elements" in heard
+
+    class Stop(Exception):
+        pass
+
+    def stop(text):
+        if text == "Smoothing the elements":
+            raise Stop
+
+    with pytest.raises(Stop):
+        gm.compute_body(points, tri, 2.5, progress=stop)
+    heard.clear()
+    gm.compute_body(points, tri, 2.5)                     # the next run reports to no one
+    assert not heard

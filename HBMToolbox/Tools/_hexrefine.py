@@ -4,8 +4,8 @@ Grid nodes are marked; a cell with all eight corners marked is split into 27 (a 
 size), and a cell with some marked takes a transition template, so that the mesh stays
 conforming and has hexahedra only. A template exists for one marked corner (4 hexahedra), the
 two of an edge (11) and the four of a face (22), in every orientation; a cell with any other
-pattern gets the fewest marks more that make one (three corners of a face: the fourth; else
-all eight), until none is left (:func:`close_marks`).
+pattern gets the fewest marks more that make one valid (:func:`completions`; three corners
+of a face get the fourth), until none is left (:func:`close_marks`).
 
 An edge is cut a third of the way from each marked end; a face is split by the pattern of its
 corners alone (whole, one corner: 3 quads, an edge: 7, all: 9), so neighbouring cells agree on
