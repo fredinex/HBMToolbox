@@ -29,9 +29,10 @@ surface, as :mod:`.tetmesh` does.
 
 5. Where pillow elements fold or crowd together (a thin lobe, a sharp border), outer nodes that
    lie closer than ``0.4`` sizes are merged (``wedges``): the hexahedra there become pentahedra
-   (two opposite outer edges merged: LS-DYNA's ``N1 N2 N3 N4 N5 N5 N6 N6``), and where a run of
-   merged edges ends the element with one merged edge is cut into two pyramids (the last
-   resort; the faces they share with the neighbours stay four nodes, so no node hangs). The
+   (two opposite outer edges merged: LS-DYNA's ``N1 N2 N3 N4 N5 N5 N6 N6``). A merged edge
+   makes the next element along it a pentahedron too, so only runs of merged edges that close
+   on themselves are kept: where a run ends, an element with one merged edge would be left,
+   which only pyramids or tetrahedra fill. The mesh is hexahedra and pentahedra only. The
    merge is made between smoothing stages and only where an element is below the target.
 
 Limits. Sharp convex edges and thin rims are not followed: the outer faces cut across them, so
@@ -89,6 +90,10 @@ _JITTER = (1.3e-6, 2.9e-6)
 _RAY_REACH = 2.0
 #: A surface node slides at most this many sizes from where the smoothing found it.
 _SLIDE = 1.5
+#: Evening out the outer quads lets no cell fall below this scaled Jacobian.
+_KEEP_JACOBIAN = 0.4
+#: ... and no quad's centre gets farther off the surface than it was, or than this many sizes.
+_OFF = 0.05
 #: ... and a node whose closest point is on the wrong side may go this many sizes farther.
 _WRONG_REACH = 1.5
 
@@ -185,10 +190,11 @@ class GridMesh:
 
     def apply(self, deck, part: int | None = None, *, material: int | None = None,
               title: str | None = None, elform: int = 1, include=None,
-              accept_quality: bool = False) -> InsertReport:
-        """Write the solids into ``deck`` (:func:`.blockmesh.add_mesh`); the deck as it was
-        when that refuses. A mesh that fails its check is not taken even with
-        ``accept_quality``; that only waives the target of {0} for the smallest scaled Jacobian."""
+              accept_quality: bool = False, ids_from=None) -> InsertReport:
+        """Write the solids into ``deck`` (:func:`.blockmesh.add_mesh`; ``ids_from`` where the
+        new ids begin); the deck as it was when that refuses. A mesh that fails its check is not
+        taken even with ``accept_quality``; that only waives the target of {0} for the
+        smallest scaled Jacobian."""
         if not self.report.ok:
             raise GridMeshError("the mesh does not pass its check:\n" + self.report.text())
         if not accept_quality and self.report.min_jacobian < TARGET_JACOBIAN:
@@ -196,7 +202,8 @@ class GridMesh:
                                 f", below {TARGET_JACOBIAN}: accept_quality=True takes it\n"
                                 + self.report.text())
         return add_mesh(deck, self.mesh, part, material=material, title=title, elform=elform,
-                        include=include if include is not None else self.include)
+                        include=include if include is not None else self.include,
+                        ids_from=ids_from)
 
 
 GridMesh.apply.__doc__ = GridMesh.apply.__doc__.format(TARGET_JACOBIAN)
@@ -206,8 +213,8 @@ GridMesh.apply.__doc__ = GridMesh.apply.__doc__.format(TARGET_JACOBIAN)
 # entry points
 # ------------------------------------------------------------------------------------------
 
-def compute_body(points, triangles, size: float, *, inside=None, frame=None, origin=None,
-                 margin: float = 0.3, smooth: int = 60, wedges: bool = True,
+def compute_body(points, triangles, size: float, *, inside=None, frame="principal", origin=None,
+                 margin: float = 0.3, smooth: int = 60, wedges: bool = True, shape: int = 10,
                  max_seconds: float | None = None) -> GridMesh:
     """Mesh the closed triangle surface ``points`` ``(n, 3)``, ``triangles`` ``(m, 3)`` in
     hexahedra of edge length about ``size``; change nothing else.
@@ -218,9 +225,12 @@ def compute_body(points, triangles, size: float, *, inside=None, frame=None, ori
         ``inside(points)`` for ``(k, 3)`` points: bool (true inside) or a signed distance
         (negative inside), instead of counting the surface's crossings. The surface is still
         what the pillow layer is put on.
-    frame : (3, 3) array or "principal", optional
-        The grid's axes (rows, in model coordinates); default the model's. ``"principal"``
-        takes the surface's principal axes.
+    frame : "principal", (3,) array, (3, 3) array or None
+        The grid's axes. ``"principal"`` (default): the surface's principal axes, so a long
+        body (a muscle) is meshed along its length; a body without preferred axes keeps the
+        model's. A direction ``(3,)``: one grid axis along it (a fibre direction), the other
+        two the principal axes of the cross-section. Three rows: the axes themselves, in
+        model coordinates. None: the model's axes.
     origin : (3,) array, optional
         A grid node, in model coordinates. Default: the grid is centred on the body's box
         with the outermost nodes about ``margin + 0.5`` sizes inside it.
@@ -232,8 +242,12 @@ def compute_body(points, triangles, size: float, *, inside=None, frame=None, ori
         Sweeps of smoothing at most.
     wedges : bool
         Where pillow elements fold because the body is thin or has a sharp edge (the outer
-        nodes crowd together), merge those nodes: the hexahedra there become pentahedra (and
-        pyramids where a run of them ends), so the edge is followed. Default on.
+        nodes crowd together), merge those nodes where whole rings of them can be merged: the
+        hexahedra there become pentahedra (never pyramids). Default on.
+    shape : int
+        Sweeps at most that even out the outer quads on the surface (0: none), after the
+        smoothing of the cells; a cell may get worse by it, but not below a scaled Jacobian
+        of 0.4.
     max_seconds : float, optional
         Time for the smoothing; the mesh at that point is returned.
 
@@ -277,6 +291,9 @@ def compute_body(points, triangles, size: float, *, inside=None, frame=None, ori
         smoother = _Smoother(layers.points, cells, layers.surface, layers.edges, pillow.locator,
                              size)
     smoother.run(left, max_seconds, t0, 2 if rounds else None)
+    if shape:
+        smoother.shape_surface(layers.outer, shape)
+        smoother.run(max(smooth // 6, 2), max_seconds, t0, 0)
     quads = layers.outer
     if (smoother.kind != _HEX).any():
         notes.append(f"{int((smoother.kind == _WEDGE).sum())} pentahedra and "
@@ -313,11 +330,12 @@ def compute_fill(deck, hull_parts, size: float, *, include=None, **options) -> G
 
 def fill_hull(deck, hull_parts, size: float, part: int | None = None, *,
               material: int | None = None, title: str | None = None, elform: int = 1,
-              include=None, accept_quality: bool = False, **options) -> InsertReport:
+              include=None, accept_quality: bool = False, ids_from=None,
+              **options) -> InsertReport:
     """:func:`compute_fill` and :meth:`GridMesh.apply` in one; the hull's shells stay."""
     fill = compute_fill(deck, hull_parts, size, include=include, **options)
     return fill.apply(deck, part, material=material, title=title, elform=elform,
-                      accept_quality=accept_quality)
+                      accept_quality=accept_quality, ids_from=ids_from)
 
 
 # ------------------------------------------------------------------------------------------
@@ -359,9 +377,27 @@ def _oriented(points, triangles) -> np.ndarray:
 def _frame(points, triangles, frame) -> np.ndarray:
     if frame is None:
         return np.eye(3)
+    if not isinstance(frame, str) and np.asarray(frame).shape == (3,):
+        axis = np.asarray(frame, dtype=float)
+        if not np.linalg.norm(axis) > 0:
+            raise GridMeshError("the frame's direction is a vector of some length")
+        axis = axis / np.linalg.norm(axis)
+        a, b, c = (points[triangles[:, k]] for k in range(3))
+        area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
+        mid = (a + b + c) / 3
+        rel = mid - (mid * area[:, None]).sum(axis=0) / area.sum()
+        rel -= np.outer(rel @ axis, axis)                    # the cross-section's spread
+        val, vec = np.linalg.eigh((rel.T * area) @ rel)
+        first = vec[:, 2] - axis * (vec[:, 2] @ axis)
+        if val[2] - val[1] < 0.05 * val[2] or not np.linalg.norm(first) > 1e-9:
+            perp = np.eye(3) - np.outer(axis, axis)          # round: the model's nearest
+            first = perp[:, int(np.linalg.norm(perp, axis=0).argmax())]
+        first = first / np.linalg.norm(first)
+        q = np.stack([first, np.cross(axis, first), axis])
+        return q
     if isinstance(frame, str):
         if frame != "principal":
-            raise GridMeshError("frame is a 3 x 3 array or 'principal'")
+            raise GridMeshError("frame is 'principal', a direction, a 3 x 3 array or None")
         a, b, c = (points[triangles[:, k]] for k in range(3))
         area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
         mid = (a + b + c) / 3
@@ -382,7 +418,7 @@ def _frame(points, triangles, frame) -> np.ndarray:
     else:
         q = np.asarray(frame, dtype=float)
         if q.shape != (3, 3):
-            raise GridMeshError("frame is a 3 x 3 array or 'principal'")
+            raise GridMeshError("frame is 'principal', a direction, a 3 x 3 array or None")
         q = q / np.linalg.norm(q, axis=1, keepdims=True)
         u, _, vt = np.linalg.svd(q)
         q = u @ vt
@@ -1022,6 +1058,89 @@ class _Smoother:
                     best_low = np.where(better, low, best_low)
                 self.points[nodes] = best
 
+    # --- the outer quads' own shape -------------------------------------------------------
+    def shape_surface(self, quads, sweeps: int, keep: float = _KEEP_JACOBIAN) -> None:
+        """Even out the outer quads on the surface: each surface node goes towards the place
+        that makes its quads parallelograms (half of it the mean of its neighbours), back on
+        the surface; a move is taken when the worst corner of its quads gets better and no
+        cell of it falls below ``keep`` (or what it had, if less) and no centre of its quads
+        gets farther off the surface (so sharp edges are not cut). Closest-point feet bunch
+        where the core's staircase steps; the cells' own measure hardly sees that."""
+        quads = quads[(quads != np.roll(quads, -1, axis=1)).all(axis=1)]
+        if not len(quads) or sweeps <= 0:
+            return
+        node = quads.ravel()
+        quad = np.repeat(np.arange(len(quads)), 4)
+        corner = np.tile(np.arange(4), len(quads))
+        order = np.argsort(node, kind="stable")
+        node, quad, corner = node[order], quad[order], corner[order]
+        counts = np.bincount(node, minlength=self.n)
+        start = np.cumsum(counts) - counts
+        pos = np.arange(len(node)) - start[node]
+        width = int(counts.max())
+        inc_q = np.full((self.n, width), -1, dtype=np.int64)
+        inc_k = np.zeros((self.n, width), dtype=np.int64)
+        inc_q[node, pos] = quad
+        inc_k[node, pos] = corner
+        groups = [g[(counts[g] > 0) & self.is_surface[g]] for g in self.groups]
+        for _ in range(sweeps):
+            moved = 0
+            for g in groups:
+                if not len(g):
+                    continue
+                q, k = inc_q[g], inc_k[g]
+                valid = q >= 0
+                qq = quads[np.where(valid, q, 0)]                         # (B, W, 4)
+                ring = np.take_along_axis(qq, (k[..., None] + np.arange(1, 4)) % 4, axis=2)
+                a, b, c = (self.points[ring[..., j]] for j in range(3))
+                para = np.where(valid[..., None], a + c - b, 0.0).sum(1)
+                lap = np.where(valid[..., None], (a + c) / 2, 0.0).sum(1)
+                nv = valid.sum(axis=1)[:, None]
+                x = self.points[g]
+                target = 0.5 * (para + lap) / nv
+                base_q = self._quad_score(quads, q, valid)
+                base_low = self._scores(g)[0]
+                base_off = np.maximum(self._quad_off(quads, q, valid), _OFF * self.h)
+                best, best_q = x.copy(), base_q.copy()
+                for w in (1.0, 0.5, 0.25):
+                    cand = self.loc.nearest(x + w * (target - x))[0]
+                    old = self.points[g].copy()
+                    self.points[g] = cand
+                    cq = self._quad_score(quads, q, valid)
+                    off = self._quad_off(quads, q, valid)
+                    self.points[g] = old
+                    low = self._scores(g, cand)[0]
+                    ok = (cq > best_q + 1e-4) & (low >= np.minimum(base_low, keep)) \
+                        & (off <= base_off) \
+                        & (np.linalg.norm(cand - self.anchor[g], axis=1) <= _SLIDE * self.h)
+                    best[ok], best_q[ok] = cand[ok], cq[ok]
+                take = best_q > base_q
+                moved += int(take.sum())
+                self.points[g] = best
+            if not moved:
+                break
+
+    def _quad_off(self, quads, q, valid) -> np.ndarray:
+        """Per row of ``q``: how far the farthest centre of those quads is off the surface (a
+        node sliding off a sharp edge or corner cuts it)."""
+        c = self.points[quads[np.where(valid, q, 0)]].mean(axis=2)          # (B, W, 3)
+        d = self.loc.nearest(c.reshape(-1, 3))[2].reshape(c.shape[:2])
+        return np.where(valid, d, 0.0).max(axis=1)
+
+    def _quad_score(self, quads, q, valid) -> np.ndarray:
+        """Per row of ``q`` (quads round a node): worst corner sine of those quads, plus a
+        tenth of the mean, each corner measured against the quad's own normal."""
+        p = self.points[quads[np.where(valid, q, 0)]]                    # (B, W, 4, 3)
+        nxt, prv = np.roll(p, -1, axis=2), np.roll(p, 1, axis=2)
+        e1, e2 = nxt - p, prv - p
+        normal = np.cross(p[..., 2, :] - p[..., 0, :], p[..., 3, :] - p[..., 1, :])
+        normal /= np.linalg.norm(normal, axis=-1, keepdims=True) + 1e-300
+        cr = np.einsum("...kj,...j->...k", np.cross(e1, e2), normal)
+        sine = cr / (np.linalg.norm(e1, axis=-1) * np.linalg.norm(e2, axis=-1) + 1e-300)
+        worst = np.where(valid, sine.min(axis=-1), np.inf).min(axis=1)
+        mean = np.where(valid, sine.mean(axis=-1), 0.0).sum(axis=1) / valid.sum(axis=1)
+        return worst + 0.1 * mean
+
     def run(self, sweeps: int, max_seconds, t0, laplace: int | None = None) -> None:
         prev = -np.inf
         still = 0
@@ -1162,10 +1281,34 @@ class _Merger:
         return True
 
 
+def _pentahedra_only(n, outer, pairs):
+    """The merged nodes' roots, with every run of merged edges taken back that does not close
+    on itself: a pillow element with one merged outer edge would have seven nodes, which only
+    pyramids (or tetrahedra) fill. ``None`` when no merge is left."""
+    from scipy import sparse
+    from scipy.sparse.csgraph import connected_components
+
+    pairs = np.asarray(pairs, dtype=np.int64).reshape(-1, 2)
+    while len(pairs):
+        graph = sparse.coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])),
+                                  shape=(n, n))
+        root = connected_components(graph, directed=False)[1]
+        r = root[outer]
+        eq = r == np.roll(r, -1, axis=1)
+        k = eq.sum(axis=1)
+        good = (k == 0) | ((k == 2) & ((eq[:, 0] & eq[:, 2]) | (eq[:, 1] & eq[:, 3])))
+        if good.all():
+            return root
+        gone = np.unique(r[~good][eq[~good]])
+        pairs = pairs[~np.isin(root[pairs[:, 0]], gone)]
+    return None
+
+
 def _collapse(sm: _Smoother, layers: _Layers, qof, size: float, loc):
     """Merge the outer nodes of poor pillow elements that crowd together (the body is thin or
-    sharp there): hexahedra become pentahedra, and where a run of merged edges ends, two
-    pyramids. ``None`` when nothing is to be merged; else the new :class:`_Layers` (at the
+    sharp there): hexahedra become pentahedra. Only runs of merged edges that close on
+    themselves stay -- where a run would end, the element would need pyramids. ``None`` when
+    nothing is to be merged; else the new :class:`_Layers` (at the
     smoother's positions)."""
     layers.points = sm.points.copy()
     pts, outer = layers.points, layers.outer
@@ -1179,12 +1322,16 @@ def _collapse(sm: _Smoother, layers: _Layers, qof, size: float, loc):
         return None
     merger = _Merger(len(pts), outer)
 
+    pairs: list[tuple[int, int]] = []
+
     def run(rows, cols):
         a, b = outer[rows, cols], nxt[rows, cols]
         order = np.argsort(length[rows, cols])
         done = 0
         for u, v in zip(a[order], b[order], strict=True):
-            done += merger.merge(int(u), int(v))
+            if merger.merge(int(u), int(v)):
+                pairs.append((int(u), int(v)))
+                done += 1
         return done
 
     if not run(*np.nonzero(poor)):
@@ -1200,7 +1347,9 @@ def _collapse(sm: _Smoother, layers: _Layers, qof, size: float, loc):
         rows, cols = rows[keep], cols[keep]
         if not len(rows) or not run(rows, cols):
             break
-    root = merger.roots()
+    root = _pentahedra_only(len(pts), outer, pairs)
+    if root is None:
+        return None
     used = np.zeros(len(pts), dtype=bool)
     used[root[np.concatenate([layers.core.ravel(), outer.ravel(), layers.inner.ravel()])]] = True
     new = np.cumsum(used) - 1

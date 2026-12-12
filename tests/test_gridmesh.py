@@ -317,21 +317,22 @@ def forced(monkeypatch):
     return gm.compute_body(points, tri, 1.0)
 
 
-def test_merged_outer_nodes_make_pentahedra_and_pyramids_that_conform(forced):
+def test_merges_that_would_leave_pyramids_are_taken_back(forced):
     rep, mesh = forced.report, forced.mesh
-    assert rep.pentahedra > 50 and rep.pyramids > 50 and rep.hexahedra > 500
-    assert rep.hexahedra + rep.pentahedra + rep.pyramids == rep.cells == len(mesh.cells)
-    check = mesh.check()
-    assert check.ok and check.hexas == rep.hexahedra and check.pentas == rep.pentahedra
-    assert rep.negative_cells == 0 and rep.min_jacobian > 0.2, rep.text()
-    assert abs(rep.volume_error) < 0.05
-    assert f"{rep.pentahedra} pentahedra" in forced.text() and "pyramids" in forced.text()
-    # the layouts blockmesh writes: a pentahedron N1 N2 N3 N4 N5 N5 N6 N6, a pyramid N5 x4
-    c = mesh.cells
-    penta = gm._kinds(c) == 1
-    assert (c[penta][:, 4] == c[penta][:, 5]).all() and (c[penta][:, 6] == c[penta][:, 7]).all()
-    pyr = gm._kinds(c) == 2
-    assert (c[pyr][:, 4:] == c[pyr][:, [4]]).all()
+    assert rep.pyramids == 0 and (gm._kinds(mesh.cells) < 2).all()
+    assert rep.hexahedra + rep.pentahedra == rep.cells == len(mesh.cells)
+    assert mesh.check().ok and rep.negative_cells == 0, rep.text()
+
+
+def test_only_closed_runs_of_merged_edges_stay():
+    # a ring of four quads round a band (a closed run) and a strip of three (an open one)
+    ring = np.array([[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]])
+    pairs = [(0, 4), (1, 5), (2, 6), (3, 7)]                 # the rungs: every quad, two
+    root = gm._pentahedra_only(8, ring, pairs)
+    assert root is not None and len(np.unique(root)) == 4
+    strip = ring[:3]
+    assert gm._pentahedra_only(8, strip, pairs[:3]) is None  # its ends: one merged edge each
+    assert gm._pentahedra_only(8, ring, pairs[:3]) is None   # the ring left open
 
 
 def test_the_quality_check_of_a_deck_agrees_with_the_report_on_pentahedra(forced):
@@ -348,8 +349,7 @@ def test_the_quality_check_of_a_deck_agrees_with_the_report_on_pentahedra(forced
 
     ours = gm._quality(forced.mesh.points[forced.mesh.cells], gm._kinds(forced.mesh.cells))
     theirs = _scaled_jacobians(forced.mesh.points, forced.mesh.cells)
-    soft = gm._kinds(forced.mesh.cells) < 2                     # blockmesh measures no pyramid
-    assert np.allclose(ours[soft], theirs[soft])
+    assert np.allclose(ours, theirs)
 
 
 def test_without_wedges_every_element_is_a_hexahedron(monkeypatch):
@@ -359,3 +359,30 @@ def test_without_wedges_every_element_is_a_hexahedron(monkeypatch):
     plain = gm.compute_body(points, tri, 1.0, wedges=False)
     assert plain.report.pentahedra == plain.report.pyramids == 0
     assert (gm._kinds(plain.mesh.cells) == 0).all()
+
+
+def _along(mesh, axis) -> float:
+    """The share of the core hexahedra's edges that run along ``axis``."""
+    c = mesh.cells
+    e = mesh.points[c[:, [1, 3, 4]]] - mesh.points[c[:, [0, 0, 0]]]
+    e /= np.linalg.norm(e, axis=-1, keepdims=True)
+    return float((np.abs(e @ axis) > 0.97).any(axis=1).mean())
+
+
+def test_a_long_body_is_meshed_along_its_length_or_a_direction_given():
+    turn = np.array([[0.8, 0.0, 0.6], [0.0, 1.0, 0.0], [-0.6, 0.0, 0.8]])
+    points, tri = rounded_box((60, 14, 10), 3, k=8)
+    points = points @ turn.T                                # long along turn's first column
+    length = turn[:, 0]
+    q = gm._frame(points, gm._oriented(points, tri), "principal")
+    assert np.isclose(np.abs(q @ length).max(), 1.0, atol=1e-3)
+    mesh = gm.compute_body(points, tri, 2.0).mesh            # principal by default
+    assert _along(mesh, length) > 0.8
+    assert _along(gm.compute_body(points, tri, 2.0, frame=None).mesh, length) < 0.3
+    fibre = np.array([0.6, 0.0, -0.8]) @ turn.T              # any direction given
+    fibre = fibre / np.linalg.norm(fibre)
+    q = gm._frame(points, gm._oriented(points, tri), fibre)
+    assert np.allclose(q @ q.T, np.eye(3), atol=1e-9) and np.allclose(q[2], fibre)
+    assert np.linalg.det(q) > 0
+    with pytest.raises(gm.GridMeshError, match="direction"):
+        gm._frame(points, tri, [0, 0, 0])

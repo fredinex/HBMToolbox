@@ -28,11 +28,12 @@ class IdsMixin:
         set_label_range(self, _resolve_include(self, include), low, high,
                         nodes_elements=nodes_elements)
 
-    def id_allocator(self, kind: str, include=None):
+    def id_allocator(self, kind: str, include=None, *, start: int | None = None):
         """An :class:`~.labels.IdAllocator`: new ``kind`` ids for ``include``, one
-        after another -- the way to number many new items at once."""
+        after another -- the way to number many new items at once; with ``start``
+        the lowest free ids from there on."""
         from ..labels import IdAllocator
-        return IdAllocator(self, kind, include)
+        return IdAllocator(self, kind, include, start=start)
 
     def ids_outside_label_ranges(self):
         """Every file's ids outside the label range it numbers in, per file and
@@ -46,16 +47,19 @@ class IdsMixin:
         from ..labels import renumber_into_range
         return renumber_into_range(self, keywords, include, only=only)
 
-    def get_new_ids(self, kind: str, count: int, include=None) -> list[int]:
+    def get_new_ids(self, kind: str, count: int, include=None, *,
+                    start: int | None = None) -> list[int]:
         """``count`` ids of ``kind`` (an :mod:`.ids` kind: ``"node"``,
         ``"element"``, ``"part"``, ``"node_set"`` ...) that nothing in the model
-        uses, inside ``include``'s label range when it has one."""
-        return self.id_allocator(kind, include).take(count)
+        uses, inside ``include``'s label range when it has one. ``start``: the
+        lowest free ids from there on (e.g. ``12_000_000``), ids in use stepped
+        over."""
+        return self.id_allocator(kind, include, start=start).take(count)
 
-    def get_new_id(self, kind: str, include=None) -> int:
+    def get_new_id(self, kind: str, include=None, *, start: int | None = None) -> int:
         """One id of ``kind`` nothing uses, in ``include``'s label range (see
         :meth:`get_new_ids`)."""
-        return self.id_allocator(kind, include).next()
+        return self.id_allocator(kind, include, start=start).next()
 
     def get_new_node_id(self, include=None) -> int:
         return self.get_new_id("node", include)

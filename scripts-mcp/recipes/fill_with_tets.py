@@ -26,6 +26,9 @@ max_seconds : float
 accept_quality : bool
     Take a mesh that misses max_volume or min_dihedral -- only when the user says so.
     A mesh with gaps, overlaps or inverted elements is never taken.
+ids_from : int or None
+    Where the new node and element ids begin, e.g. 12000000: the lowest free ids from there
+    on (ids in use are stepped over). Null: the usual new ids.
 
 Fails, and makes no version, when the parts do not close one body: the message names
 the shells at fault (open edges, crossings ...), which are to be repaired first.
@@ -33,7 +36,8 @@ the shells at fault (open edges, crossings ...), which are to be repaired first.
 
 
 def run(deck, *, hull_parts, part=None, material=None, title=None, size=None,
-        max_volume=None, min_dihedral=10.0, max_seconds=120.0, accept_quality=False):
+        max_volume=None, min_dihedral=10.0, max_seconds=120.0, accept_quality=False,
+        ids_from=None):
     from HBMToolbox.Tools.tetmesh import compute_fill
     from HBMToolbox.Tools.tetmesh.fill import check_target
 
@@ -43,7 +47,7 @@ def run(deck, *, hull_parts, part=None, material=None, title=None, size=None,
                             size=None if size is None else float(size),
                             min_dihedral=float(min_dihedral), max_seconds=float(max_seconds))
         report = fill.apply(deck, part, material=material, title=title,
-                            accept_quality=bool(accept_quality))
+                            accept_quality=bool(accept_quality), ids_from=ids_from)
     except (ValueError, IndexError) as exc:
         raise SystemExit(f"{exc}\n-- the run fails and makes no version") from None
     print(fill.text())

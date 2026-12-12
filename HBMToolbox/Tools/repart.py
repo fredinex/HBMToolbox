@@ -45,7 +45,7 @@ import numpy as np
 
 from .._arrays import in_sorted, sorted_unique
 from ._faces import _compact, _face_keys, _row_keys, _solid_faces, solid_corners
-from ._newmesh import InsertError, as_written, free_faces, insert_solids
+from ._newmesh import InsertError, as_written, free_faces, id_starts, insert_solids
 
 #: Element formulations of ``*SECTION_SOLID`` for four-node (and ten-node) tetrahedra.
 TET_FORMS = frozenset({4, 10, 13, 16, 17, 41, 43})
@@ -136,13 +136,15 @@ class PartRemesh:
         return "\n".join(lines)
 
     def apply(self, deck, *, accept_quality: bool = False, force: bool = False,
-              elform: int | None = None) -> RemeshReport:
+              elform: int | None = None, ids_from=None) -> RemeshReport:
         """Replace the part's elements in ``deck`` by the new mesh; return what was done.
 
         ``accept_quality`` takes a sound mesh that misses the quality asked for; ``force``
         leaves places that name removed nodes or elements dangling (never elements that
         would lose their nodes: :attr:`attached`). ``elform`` the formulation of a new
-        section, where one is needed. :class:`RemeshError` with the deck as it was when
+        section, where one is needed. ``ids_from`` where the new node and element ids begin
+        (one number for both, or ``{"node": ..., "element": ...}``): the lowest free ones from
+        there on, the new coat shells' too. :class:`RemeshError` with the deck as it was when
         anything does not fit.
         """
         if not self.sound or not (self.ok or accept_quality):
@@ -159,12 +161,12 @@ class PartRemesh:
                               "it again")
         undo = _State(deck)
         try:
-            return self._write(deck, elform)
+            return self._write(deck, elform, ids_from)
         except BaseException:
             undo.restore()
             raise
 
-    def _write(self, deck, elform) -> RemeshReport:
+    def _write(self, deck, elform, ids_from) -> RemeshReport:
         report = RemeshReport(part=self.part, removed_elements=len(self.old_elements),
                               counts=self.counts, notes=list(self.notes))
         report.section = _fit_section(deck, self.part, self.elements, elform, report)
@@ -172,13 +174,14 @@ class PartRemesh:
                               "shell": np.concatenate([c.old_ids for c in self.coats]
                                                       or [np.zeros(0, np.int64)])})
         done = insert_solids(deck, self.points, self.cells, self.part, shared=self.shared,
-                             include=self.include)
+                             include=self.include, ids_from=ids_from)
         report.added_elements = len(done.element_ids)
         report.added_nodes = len(done.node_ids)
         node_of = np.concatenate([self.shared, done.node_ids])
         for coat in self.coats:
             include = getattr(deck.part(coat.part), "source_include", None)
-            eids = np.asarray(deck.get_new_ids("element", len(coat.faces), include),
+            eids = np.asarray(deck.get_new_ids("element", len(coat.faces), include,
+                                               start=id_starts(ids_from)["element"]),
                               dtype=np.int64)
             deck.add_element_arrays("shell", eids, np.full(len(eids), coat.part),
                                     node_of[coat.faces], include=include)
@@ -313,10 +316,11 @@ def compute_remesh(deck, part: int, size: float, *, elements: str = "tetra",
 
 
 def remesh_part(deck, part: int, size: float, *, accept_quality: bool = False,
-                force: bool = False, elform: int | None = None, **options) -> RemeshReport:
+                force: bool = False, elform: int | None = None, ids_from=None,
+                **options) -> RemeshReport:
     """:func:`compute_remesh` (which takes ``options``) and :meth:`PartRemesh.apply`."""
     return compute_remesh(deck, part, size, **options).apply(
-        deck, accept_quality=accept_quality, force=force, elform=elform)
+        deck, accept_quality=accept_quality, force=force, elform=elform, ids_from=ids_from)
 
 
 # ------------------------------------------------------------------------------------------

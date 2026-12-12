@@ -477,11 +477,15 @@ class IdAllocator:
     ``unseen`` names the blocks the reader kept verbatim that may define ids of
     this kind: their ids cannot be seen, and a warning says so once.
 
+    ``start``: the ids begin there -- the lowest free ids from ``start`` on, ids in use
+    stepped over (inside the label range, ``start`` has to lie in it; without one, ranges
+    other files reserved are stepped over as well).
+
     Raises ``ValueError`` when the range has no free id left.
     """
 
     def __init__(self, deck, kind: str, include=None, *, taken: set | None = None,
-                 warn: bool = True) -> None:
+                 warn: bool = True, start: int | None = None) -> None:
         if kind not in idk.ALL_KINDS:
             raise ValueError(f"unknown id kind {kind!r}")
         self.kind = kind
@@ -505,6 +509,18 @@ class IdAllocator:
                           f"{', '.join(self.unseen)} (kept verbatim)", stacklevel=3)
         self._next = (self.range.low if self.range is not None
                       and self.range.low is not None else None)
+        if start is not None:
+            start = int(start)
+            if start < 1:
+                raise ValueError(f"new {kind} ids start at 1 or above, not {start}")
+            if self.range is not None:
+                if start not in self.range:
+                    where = getattr(self.include, "filename", "the file")
+                    raise ValueError(f"{kind} ids from {start} on: outside the label range "
+                                     f"{self.range} of {where}")
+                self._next = max(start, self._next or 1)
+            else:
+                self._highest = start - 1
 
     def take(self, count: int = 1) -> list[int]:
         """``count`` new ids, ascending."""

@@ -1447,8 +1447,10 @@ lower the smallest scaled Jacobian of the elements it touches:
 
 Smooth bodies (sphere, ellipsoid, torus, rounded box) come out with a smallest scaled Jacobian
 of 0.6, no negative element, a volume within 2 % of the surface's and boundary faces within
-a fifth of an element of it. ``frame=`` turns the grid (``"principal"``: the surface's axes; a
-body without preferred axes, a cube or a ball, keeps the model's), ``origin=`` places it,
+a fifth of an element of it. ``frame=`` turns the grid: by default (``"principal"``) along the surface's principal axes, so
+a long body such as a muscle is meshed along its length (a body without preferred axes, a cube
+or a ball, keeps the model's); a direction, e.g. a fibre direction, puts one grid axis along it
+and the others along the cross-section's axes; None keeps the model's axes. ``origin=`` places it,
 ``margin=`` sets the least depth of the core cells (default 0.3 sizes, which is also the
 pillow layer's least thickness; a thin pillow follows thin and sharp parts better), and
 ``inside=`` replaces the surface's inside test by a function.
@@ -1457,12 +1459,15 @@ Pentahedra (``wedges=True``, the default). Where the body is thin or has a sharp
 pillow elements can crowd together or fold: the outer nodes of several boundary quads land on
 the same sharp edge. After a first smoothing, outer nodes of poor elements that lie closer than
 0.4 sizes are merged (the opposite edge too, up to 0.65 sizes): such a hexahedron becomes a
-pentahedron in LS-DYNA's layout ``N1 N2 N3 N4 N5 N5 N6 N6``, and where a run of merged edges
-ends, the element with one merged edge is cut into two pyramids (``N5`` four times). The mesh
-stays conforming -- elements share nodes, nothing hangs on an edge. The report counts
-hexahedra, pentahedra and pyramids separately and gives the smallest scaled Jacobian of the
-hexahedra and of the pentahedra (the corner measure :class:`~HBMToolbox.Tools.quality.MeshQuality`
-and :mod:`~HBMToolbox.Tools.blockmesh` use; a pyramid is measured at its base). On an organ
+pentahedron in LS-DYNA's layout ``N1 N2 N3 N4 N5 N5 N6 N6``. A merged edge is shared by the
+next element along it, which then becomes a pentahedron as well; a run of merged edges that
+ends somewhere leaves an element with one merged edge (seven nodes), which only pyramids or
+tetrahedra fill. Such runs are taken back: only rings that close on themselves stay, so the
+mesh is hexahedra and pentahedra only, conforming. In practice that is rare -- a sharp rim
+running right round the body -- and most bodies come out as hexahedra alone. The report
+counts hexahedra and pentahedra and gives the smallest scaled Jacobian of each (the corner
+measure :class:`~HBMToolbox.Tools.quality.MeshQuality` and :mod:`~HBMToolbox.Tools.blockmesh`
+use). On an organ
 surface with a thin, sharp border and a thin lobe (about 7000 triangles, 5 mm elements) the
 margin of 0.3 alone turned the folded elements into sound hexahedra; where it does not, the
 merges take over.
@@ -1512,6 +1517,12 @@ What touches the part decides what is possible:
 A section whose element formulation does not fit the new shape is copied with one that does
 (13 for tets, 1 for hexahedra, or ``elform=``); the old section stays for whoever else uses it.
 A failure while writing puts the deck back as it was. The MCP recipe is ``remesh_part``.
+
+New ids from a start. ``ids_from=12_000_000`` (or ``{"node": ..., "element": ...}``) on
+:meth:`~.PartRemesh.apply`, :func:`~.remesh_part`, :func:`.blockmesh.add_mesh`,
+:func:`.blockmesh.add_shells`, the fills of :mod:`.tetmesh` and :mod:`.gridmesh` and their
+recipes takes the lowest free node and element ids from there on, stepping over ids in use;
+``deck.get_new_ids(kind, count, start=...)`` does the same for any kind of id.
 
 Tetrahedra in a closed shell surface
 ------------------------------------

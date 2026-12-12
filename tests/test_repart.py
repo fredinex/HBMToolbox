@@ -191,3 +191,22 @@ def test_only_solid_parts():
         compute_remesh(deck, 2, H)
     with pytest.raises(RemeshError, match="no part 9"):
         compute_remesh(deck, 9, H)
+
+
+def test_new_ids_from_a_start_for_the_part_and_its_coat():
+    deck = read_string(_text(neighbour=False))
+    report = remesh_part(deck, 1, H, surface="remesh", accept_quality=True,
+                         ids_from={"node": 12_000_000, "element": 13_000_000})
+    solids, coat = _rows(deck, 1), _rows(deck, 2)
+    assert report.added_nodes and (np.unique(solids) >= 12_000_000).all()
+    assert (np.unique(coat[:, :4]) >= 12_000_000).all()
+    eids = _ids(deck, 1) + _ids(deck, 2)
+    assert min(eids) >= 13_000_000 and len(set(eids)) == len(eids)
+    assert _clean(deck)
+
+
+def _ids(deck, pid) -> list:
+    from HBMToolbox.DynaParser.keywords.element import _ElementKeyword
+
+    return [int(i) for kw in deck.keywords if isinstance(kw, _ElementKeyword) and len(kw.table)
+            for i, p in zip(kw.ids, kw.table.column("pid"), strict=True) if p == pid]

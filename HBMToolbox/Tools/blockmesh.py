@@ -519,7 +519,7 @@ def join(*meshes):
 
 def add_mesh(deck, mesh: SolidMesh, part: int | None = None, *, material: int | None = None,
              title: str | None = None, elform: int = 1, include=None,
-             onto=None) -> InsertReport:
+             onto=None, ids_from=None) -> InsertReport:
     """Write ``mesh`` into ``deck`` as new nodes and solids; return what was added.
 
     ``part``: an existing solid part, or None for a new one with ``material``, ``title`` and a
@@ -528,6 +528,7 @@ def add_mesh(deck, mesh: SolidMesh, part: int | None = None, *, material: int | 
     as it was, when it fails (:meth:`SolidMesh.check`) or the target does not fit. The new
     nodes are the mesh's own -- unless ``onto`` names parts of the deck (an id or several): where
     the mesh stands on their nodes it uses those, and is refused where it only touches them.
+    ``ids_from``: where the new node and element ids begin (:func:`._newmesh.insert_solids`).
     """
     mesh = SolidMesh(as_written(mesh.points), mesh.cells)
     found = mesh.check()
@@ -536,7 +537,7 @@ def add_mesh(deck, mesh: SolidMesh, part: int | None = None, *, material: int | 
     points, cells, shared = (mesh.points, mesh.cells, None) if onto is None else \
         meet(deck, mesh.points, mesh.cells, mesh.skin(), onto)
     report = insert_solids(deck, points, cells, part, shared=shared, material=material,
-                           title=title, elform=elform, include=include)
+                           title=title, elform=elform, include=include, ids_from=ids_from)
     if found.pentas:
         report.notes.append(f"{found.pentas} pentahedra: ESORT = 1 on *CONTROL_SOLID gives "
                             "them their own element formulation")
@@ -547,7 +548,7 @@ def add_mesh(deck, mesh: SolidMesh, part: int | None = None, *, material: int | 
 
 def add_shells(deck, mesh: ShellMesh, part: int | None = None, *, material: int | None = None,
                thickness: float | None = None, title: str | None = None, elform: int = 16,
-               include=None, onto=None) -> InsertReport:
+               include=None, onto=None, ids_from=None) -> InsertReport:
     """Write ``mesh`` into ``deck`` as new nodes and shells; return what was added.
 
     As :func:`add_mesh`, ``onto`` included: a tube given the part it is plugged into shares that
@@ -565,7 +566,7 @@ def add_shells(deck, mesh: ShellMesh, part: int | None = None, *, material: int 
         meet(deck, mesh.points, mesh.faces, mesh.faces, onto)
     return insert_solids(deck, points, faces, part, shared=shared, material=material,
                          title=title, elform=elform, include=include, family="shell",
-                         thickness=thickness)
+                         thickness=thickness, ids_from=ids_from)
 
 
 # ------------------------------------------------------------------------------------------

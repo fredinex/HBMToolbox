@@ -24,6 +24,9 @@ accept_quality : bool
 force : bool
     Leave sets or outputs that name removed nodes or elements dangling -- only when the user
     says so; check then names them.
+ids_from : int or None
+    Where the new node and element ids begin, e.g. 12000000: the lowest free ids from there
+    on (ids in use are stepped over), the remade coat shells' too. Null: the usual new ids.
 dry_run : bool
     Only mesh and report what would happen; no version.
 
@@ -35,7 +38,7 @@ its checks; the message says which.
 
 
 def run(deck, *, part, size, elements="tetra", surface=None, neighbours="refuse",
-        shells="rebuild", accept_quality=False, force=False, dry_run=False):
+        shells="rebuild", accept_quality=False, force=False, ids_from=None, dry_run=False):
     from HBMToolbox.Tools.repart import compute_remesh
 
     try:
@@ -45,7 +48,8 @@ def run(deck, *, part, size, elements="tetra", surface=None, neighbours="refuse"
         if dry_run:
             print("dry run: nothing changed")
             return
-        report = plan.apply(deck, accept_quality=bool(accept_quality), force=bool(force))
+        report = plan.apply(deck, accept_quality=bool(accept_quality), force=bool(force),
+                            ids_from=ids_from)
     except ValueError as exc:
         raise SystemExit(f"{exc}\n-- the run fails and makes no version") from None
     print(report.text())

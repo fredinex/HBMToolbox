@@ -165,7 +165,7 @@ class TetFill:
 
     def apply(self, deck, part: int | None = None, *, material: int | None = None,
               title: str | None = None, accept_quality: bool = False,
-              elform: int = ELFORM) -> InsertReport:
+              elform: int = ELFORM, ids_from=None) -> InsertReport:
         """Write the tets into ``deck``; return what was added.
 
         Parameters
@@ -183,6 +183,9 @@ class TetFill:
         accept_quality : bool
             Take a mesh that misses the size or angle asked for. One that is not
             :attr:`sound` is never taken.
+        ids_from : int or dict, optional
+            Where the new node and element ids begin (one number for both, or
+            ``{"node": ..., "element": ...}``): the lowest free ones from there on.
 
         Raises
         ------
@@ -196,7 +199,7 @@ class TetFill:
             self._same_hull(deck)
         report = insert_solids(deck, self.points, self.tets, part, material=material,
                                title=title, elform=elform, include=self.include,
-                               shared=self._shared,
+                               shared=self._shared, ids_from=ids_from,
                                beside=self.hull_parts[0] if self.hull_parts else None)
         if self.surface is not None and self.hull_parts:
             report.notes.append(
@@ -384,7 +387,7 @@ def _used(points: np.ndarray, tets: np.ndarray, hull: int):
 
 
 def fill_hull(deck, hull_parts, part: int | None = None, *, material: int | None = None,
-              title: str | None = None, accept_quality: bool = False,
+              title: str | None = None, accept_quality: bool = False, ids_from=None,
               **options) -> InsertReport:
     """Fill a closed shell hull with tets in one step: :func:`compute_fill` (which takes
     ``options``) and :meth:`TetFill.apply`. The target is checked before the meshing."""
@@ -392,4 +395,5 @@ def fill_hull(deck, hull_parts, part: int | None = None, *, material: int | None
     check_target(deck, part, material=material, title=title, include=options.get("include"),
                  beside=hull_parts[0])
     return compute_fill(deck, hull_parts, **options).apply(
-        deck, part, material=material, title=title, accept_quality=accept_quality)
+        deck, part, material=material, title=title, accept_quality=accept_quality,
+        ids_from=ids_from)

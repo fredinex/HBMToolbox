@@ -33,6 +33,9 @@ origin : list of float
     Where the section's origin goes; the body runs from there along the axis.
 elform : int or None
     Element formulation of the new part's section; null: 1 for hexahedra, 13 for tets.
+ids_from : int or None
+    Where the new node and element ids begin, e.g. 12000000: the lowest free ids from there
+    on (ids in use are stepped over). Null: the usual new ids.
 
 The new nodes are the body's own, not joined to anything the deck has. For other shapes (a
 revolved body, several blocks, shell walls) or to share nodes with parts that are there
@@ -42,7 +45,7 @@ revolved body, several blocks, shell walls) or to share nodes with parts that ar
 
 def run(deck, *, section, length, size, material=None, part=None, title=None, holes=(),
         layers=None, elements="hexa", max_seconds=300.0, axis="z", origin=(0.0, 0.0, 0.0),
-        elform=None):
+        elform=None, ids_from=None):
     from HBMToolbox.Tools import blockmesh, tetmesh
     from HBMToolbox.Tools.tetmesh.fill import check_target
 
@@ -58,11 +61,13 @@ def run(deck, *, section, length, size, material=None, part=None, title=None, ho
                                         max_seconds=float(max_seconds))
             made = fill.text()
             report = fill.apply(deck, part, material=material, title=title,
-                                elform=13 if elform is None else int(elform))
+                                elform=13 if elform is None else int(elform),
+                                ids_from=ids_from)
         else:
             made = mesh.check().text()
             report = blockmesh.add_mesh(deck, mesh, part, material=material, title=title,
-                                        elform=1 if elform is None else int(elform))
+                                        elform=1 if elform is None else int(elform),
+                                        ids_from=ids_from)
     except ValueError as exc:
         raise SystemExit(f"{exc}\n-- the run fails and makes no version") from None
     print(made)

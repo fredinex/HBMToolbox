@@ -135,6 +135,20 @@ def test_add_mesh_writes_a_part_the_library_reads_the_same_way():
     assert not again.new_part and not set(again.element_ids) & set(report.element_ids)
 
 
+def test_add_mesh_takes_its_ids_from_a_start():
+    deck = _deck()
+    solid = bm.extrude(bm.fill_outline(bm.circle(20, size=8), 8), 16, 2)
+    first = bm.add_mesh(deck, solid, material=1, ids_from=12_000_000)
+    assert first.node_ids.min() == 12_000_000 and first.element_ids.min() == 12_000_000
+    second = bm.add_mesh(deck, solid.moved([50, 0, 0]), first.part,
+                         ids_from={"element": 12_000_000})
+    assert second.element_ids.min() == first.element_ids.max() + 1     # stepped over
+    assert second.node_ids.min() == first.node_ids.max() + 1   # nodes as usual: above all
+    assert read_string(deck.write_string()).validate().ok
+    with pytest.raises(ValueError, match="node and element"):
+        bm.add_mesh(deck, solid, first.part, ids_from={"nodes": 5})
+
+
 def test_add_mesh_refuses_and_leaves_the_deck_alone(monkeypatch):
     deck = _deck()
     deck.add_shell_section(5)

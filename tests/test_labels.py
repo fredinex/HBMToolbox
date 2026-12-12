@@ -407,3 +407,28 @@ def test_a_contact_moved_into_a_ranged_file_is_renumbered_with_its_users(tmp_pat
     assert deck.filter("*SENSOR_DEFINE_FORCE")[0]["typeid"] == 700
     assert deck.filter("*DEFINE_FRICTION_SCALING")[0].cid == 700
     assert deck.validate().ok and not deck.ids_outside_label_ranges()
+
+
+def test_new_ids_from_a_start_are_the_lowest_free_ones_there() -> None:
+    nodes = "".join(_NODE.format(n) for n in (7, 12_000_000, 12_000_002))
+    deck = DynaParser.read_string("*KEYWORD\n*NODE\n" + nodes + "*END\n")
+    assert deck.get_new_ids("node", 3, start=12_000_000) == [12_000_001, 12_000_003,
+                                                              12_000_004]
+    assert deck.get_new_ids("node", 2, start=100) == [100, 101]      # below the highest too
+    assert deck.get_new_id("element", start=12_000_000) == 12_000_000
+    with pytest.raises(ValueError, match="at 1 or above"):
+        deck.get_new_id("node", start=0)
+
+
+def test_a_start_inside_a_file_s_range_is_kept_and_one_outside_refused(tmp_path) -> None:
+    body = "*NODE\n" + _NODE.format(5003)
+    deck = DynaParser.read(_model(tmp_path, "$PR_N_EL_MIN_LABEL: 5000\n"
+                                            "$PR_N_EL_MAX_LABEL: 5009\n", body))
+    assert deck.get_new_ids("node", 2, "child.k", start=5002) == [5002, 5004]
+    with pytest.raises(ValueError, match="outside the label range"):
+        deck.get_new_ids("node", 1, "child.k", start=12_000_000)
+
+
+def test_an_unranged_file_s_start_steps_over_reserved_ranges(tmp_path) -> None:
+    deck = DynaParser.read(_model(tmp_path, "$PR_MIN_LABEL: 2\n$PR_MAX_LABEL: 10\n"))
+    assert deck.get_new_ids("node", 2, start=5) == [11, 12]

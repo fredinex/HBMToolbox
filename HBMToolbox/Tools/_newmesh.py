@@ -89,7 +89,7 @@ def resolve_include(deck, include):
 def insert_solids(deck, points, cells, part: int | None = None, *, shared=None,
                   material: int | None = None, title: str | None = None, elform: int = 1,
                   include=None, beside: int | None = None, family: str = "solid",
-                  thickness: float | None = None) -> InsertReport:
+                  thickness: float | None = None, ids_from=None) -> InsertReport:
     """Write ``cells`` (``(m, 4)`` tets or ``(m, 8)``, indices) over ``points`` -- or, with
     ``family`` ``"shell"``, ``(m, 4)`` shells, a new section with ``thickness``.
 
@@ -98,12 +98,16 @@ def insert_solids(deck, points, cells, part: int | None = None, *, shared=None,
     with ``material``, ``title`` and a section of ``elform``. ``include``: the file it all
     goes to; by default the file of ``part``, else of the part ``beside``. Everything is
     checked before the first change; a failure while writing puts the deck back.
+    ``ids_from``: where the new ids begin -- one number for nodes and elements
+    alike (``12_000_000``) or ``{"node": ..., "element": ...}``; the lowest free ids from
+    there on are taken, ids in use stepped over.
     """
     shared = np.zeros(0, dtype=np.int64) if shared is None else np.asarray(shared, np.int64)
     part = None if part is None else int(part)
     include = check_target(deck, part, material=material, title=title, include=include,
                            beside=beside, family=family)
 
+    starts = id_starts(ids_from)
     undo = _Snapshot(deck)
     try:
         section, new = None, part is None
@@ -111,10 +115,12 @@ def insert_solids(deck, points, cells, part: int | None = None, *, shared=None,
             part, section = _new_part(deck, include, int(material), title, elform, family,
                                       thickness)
         fresh = np.asarray(points, dtype=np.float64)[len(shared):]
-        nids = np.asarray(deck.get_new_ids("node", len(fresh), include), dtype=np.int64)
+        nids = np.asarray(deck.get_new_ids("node", len(fresh), include, start=starts["node"]),
+                          dtype=np.int64)
         if len(fresh):
             deck._append_node_columns(nids, *fresh.T, include=include)
-        eids = np.asarray(deck.get_new_ids("element", len(cells), include), dtype=np.int64)
+        eids = np.asarray(deck.get_new_ids("element", len(cells), include,
+                                           start=starts["element"]), dtype=np.int64)
         deck.add_element_arrays(family, eids, np.full(len(eids), part),
                                 np.concatenate([shared, nids])[cells], include=include)
     except BaseException:
@@ -122,6 +128,20 @@ def insert_solids(deck, points, cells, part: int | None = None, *, shared=None,
         raise
     return InsertReport(part, section, new, nids, eids, getattr(include, "filename", None),
                         family=family, shared_ids=shared)
+
+
+def id_starts(ids_from) -> dict:
+    """``{"node": start or None, "element": start or None}`` from an ``ids_from`` (None, one
+    number for both, or such a dict)."""
+    if ids_from is None:
+        return {"node": None, "element": None}
+    if isinstance(ids_from, dict):
+        wrong = set(ids_from) - {"node", "element"}
+        if wrong:
+            raise InsertError(f"ids_from names node and element starts, not {sorted(wrong)}")
+        return {k: None if ids_from.get(k) is None else int(ids_from[k])
+                for k in ("node", "element")}
+    return {"node": int(ids_from), "element": int(ids_from)}
 
 
 def check_target(deck, part: int | None, *, material=None, title=None, include=None,
