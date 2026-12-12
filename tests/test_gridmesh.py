@@ -286,7 +286,7 @@ def test_thin_and_sharp_bodies_give_sound_elements_and_an_honest_report(name):
 def test_a_mesh_that_does_not_follow_the_body_is_not_ok():
     points, tri = rounded_box((40, 40, 40), 0.5, k=8)
     turned = [[-0.82, 0.41, 0.41], [0.0, -0.71, 0.71], [0.58, 0.58, 0.58]]   # a grid askew
-    coarse = gm.compute_body(points, tri, 10.0, frame=turned)
+    coarse = gm.compute_body(points, tri, 10.0, frame=turned, thin=False)
     assert coarse.report.volume_error < -0.05 and not coarse.ok
     assert any("too coarse" in w for w in coarse.report.warnings)
     with pytest.raises(gm.GridMeshError, match="does not pass"):
@@ -408,3 +408,77 @@ def test_poor_elements_mesh_the_body_again_on_a_grid_shifted_by_half_a_cell(monk
         origins.clear()
         gm.compute_body(points, tri, 2.5, **options)
         assert len(origins) == 1
+
+
+# ---- refinement: cells split into 27 with transitions of hexahedra -------------------------
+
+def test_refinement_templates_fill_the_cells_with_conforming_positive_hexahedra():
+    from HBMToolbox.Tools import _hexrefine as hr
+    from HBMToolbox.Tools.blockmesh import _volumes
+
+    assert hr.tables()[0].sum() == 1 + 8 + 12 + 6 + 1       # none, corner, edge, face, all
+    rng = np.random.default_rng(7)
+    n = 4
+    cells = np.argwhere(np.ones((n,) * 3, dtype=bool))
+    for _ in range(60):
+        marked = rng.random((n + 1,) * 3) < rng.uniform(0.05, 0.4)
+        hr.close_marks(marked, cells)
+        pats = hr.patterns(marked, cells)
+        assert hr.tables()[0][pats].all()
+        whole = pats == hr.WHOLE
+        third = np.argwhere(np.ones((3, 3, 3), dtype=bool))
+        fine = (cells[whole][:, None] * 3 + third[None]).reshape(-1, 3)
+        keys = np.concatenate([hr.template_hexes(cells[~whole], pats[~whole]),
+                               (fine[:, None] + hr._HEX[None]) * 2]).reshape(-1, 3)
+        uniq, inv = np.unique(keys, axis=0, return_inverse=True)
+        points, hexes = uniq / 6.0, inv.reshape(-1, 8)
+        vol = _volumes(points, hexes)
+        hexes[vol < 0] = hexes[vol < 0][:, [0, 3, 2, 1, 4, 7, 6, 5]]
+        assert abs(np.abs(vol).sum() - n ** 3) < 1e-9                  # no gap, no overlap
+        assert gm._scaled_jacobians(points[hexes]).min() > 0.3
+        faces = np.sort(hexes[:, gm._FACES].reshape(-1, 4), axis=1)
+        outer = points[faces[gm._once(faces)]]                       # (F, 4, 3)
+        on_box = np.zeros(len(outer), dtype=bool)
+        for a in range(3):
+            on_box |= (outer[..., a] == 0).all(axis=1) | (outer[..., a] == n).all(axis=1)
+        assert on_box.all()                                    # every inner face is shared
+
+
+def test_the_marks_close_round_a_region_without_spreading():
+    from HBMToolbox.Tools import _hexrefine as hr
+
+    n = 12
+    cells = np.argwhere(np.ones((n,) * 3, dtype=bool))
+    box = np.zeros((n + 1,) * 3, dtype=bool)
+    box[4:8, 4:8, 4:6] = True
+    assert hr.close_marks(box.copy(), cells).sum() == box.sum()          # a box is settled
+    ell = np.zeros_like(box)
+    ell[4:8, 4:6, 4:6] = ell[4:6, 4:8, 4:6] = True
+    closed = hr.close_marks(ell.copy(), cells)
+    assert (closed == box).all()                     # the L's notch is filled, nothing more
+
+
+def spindle_with_tendons(length=160.0, belly=12.0, tendon=3.5):
+    """A muscle-like body: a belly that ends in thin tendons at both ends."""
+    z = np.linspace(-length / 2, length / 2, 41)
+    r = tendon + (belly - tendon) * np.cos(np.pi * z / length) ** 2
+    return revolved([(0, z[0] - 1)] + list(zip(r, z, strict=True)) + [(0, z[-1] + 1)], 32)
+
+
+def test_where_the_body_is_too_thin_for_the_size_the_cells_are_split():
+    points, tri = spindle_with_tendons()
+    plain = gm.compute_body(points, tri, 5.0, thin=False)
+    assert plain.report.refined_cells == 0 and not plain.ok       # the tendons are lost
+    split = gm.compute_body(points, tri, 5.0)
+    rep = split.report
+    assert rep.refined_cells > 0 and any("split into 27" in r for r in rep.repairs)
+    assert rep.pyramids == 0 and rep.negative_cells == 0 and rep.min_jacobian > 0.3, rep.text()
+    assert split.ok and split.mesh.check().pieces == 1
+    assert abs(rep.volume_error) < abs(plain.report.volume_error) / 2
+    z = split.mesh.points[:, 2]
+    assert z.min() < -75 and z.max() > 75                            # down the tendons
+    cells = split.mesh.points[split.mesh.cells]
+    edge = np.max([np.linalg.norm(cells[:, b] - cells[:, a], axis=-1)
+                   for a, b in ((0, 1), (1, 2), (0, 4))], axis=0)   # each element's longest
+    middle = np.abs(cells[..., 2].mean(axis=1)) < 20
+    assert np.median(edge[middle]) > 4.0 and edge.min() < 5.0 / 2   # the size kept in the belly

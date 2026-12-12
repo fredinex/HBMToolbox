@@ -1478,7 +1478,18 @@ volume; the report says so, and ``ok`` is false when the volume is off by more t
 of the faces are more than half an element from the surface (the size is too coarse for the
 body: use a smaller one); ``apply`` refuses such a mesh. Walls thinner than about 2
 elements get no core cell (a wall of three elements is meshed with one core layer and a pillow
-layer to each side). Where elements fold at a sharp border or a notch of the surface depends
+layer to each side). Where the body is too thin for the size -- the tendons at the ends of a
+long muscle, a thin end -- the size is made smaller there (``thin=True``, the default): body
+that a grid of a third of the size would reach, more than 1.5 sizes from the core cells, has
+its grid cells (and two round them) split into 27 cells of a third of the size, with
+transitions of hexahedra only to the whole cells round them (templates for a marked corner,
+edge or face). The pillow layer follows the finer cells, its normals evened out at the steps.
+A spindle-shaped muscle of 420 mm, 5 mm elements, kept 5 mm in the belly and had 1.7 mm
+elements along its tendons, at least two by two across, instead of ending 60 mm short; where
+the split cells give folded elements (a sharp rim), the cells are kept whole and the report
+says so. ``progress`` is told what is being done; what it raises ends the meshing (a way to
+cancel it). :meth:`~HBMToolbox.Tools.gridmesh.GridMesh.scaled_jacobians` gives each element's
+measure. Where elements fold at a sharp border or a notch of the surface depends
 on where the grid's nodes fall, not on how fine the grid is: when elements stay poor (scaled
 Jacobian below 0.2), the body is meshed again on the grid shifted by half a cell along x, then
 y, then z (``retry=True``, the default; not with ``origin`` given), and the best mesh is kept;
