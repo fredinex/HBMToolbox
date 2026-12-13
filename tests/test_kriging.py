@@ -2525,10 +2525,13 @@ def test_enforce_contacts_keeps_a_side_per_sheet_across_a_junction() -> None:
     # The plate comes down 3 while sliding 1.5 along x: nodes that start over
     # sheet A end over sheet B, whose normal points the other way. They are on
     # top of both; reading B with A's side held them the gap *below* it. With
-    # no gap a node slides from A onto B in their plane, and must stay on top.
-    for offset in (0.3, 0.0):
+    # no gap a node slides from A onto B in their plane, and must stay on top --
+    # also when rounding (other CPUs: noise in the drivers here) hands it to the
+    # web C for a pass on the way, where it has no side.
+    noise = np.random.default_rng(0).normal(scale=1e-13, size=(2, *np.shape(_DRIVERS_INIT)))
+    for offset, eps in ((0.3, 0.0), (0.0, 0.0), (0.0, noise[0]), (0.0, noise[1])):
         krig = (KrigingInterpolator(read_string(_junction_model())).add_part(5)
-                .addControlPoints(_DRIVERS_INIT, _DRIVERS_INIT + [1.5, 0.0, -3.0])
+                .addControlPoints(_DRIVERS_INIT, _DRIVERS_INIT + [1.5, 0.0, -3.0] + eps)
                 .enforceContacts(substeps=12, offset=offset))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

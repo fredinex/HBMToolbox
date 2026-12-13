@@ -4211,7 +4211,11 @@ class KrigingInterpolator:
                     radial = beside & (dist > tol)
                     sn[radial] = away[radial] / dist[radial, None]
                     closest.append((cps, sn, facet))
-                    sheet_of[ks][3] = sn
+                    # a node of no side here (in the plane of a web it reached at a
+                    # junction) keeps the direction it was held off along before: the
+                    # next sheet takes its side from that
+                    keep = (side == 0.0) & ~radial
+                    sheet_of[ks][3] = np.where(keep[:, None], sheet_of[ks][3], sn)
                     # initially-touching node on a shell: its side is the one it
                     # first clears the master to
                     fix = (side == 0.0) & (np.abs(sd) > tol) & ~beside
