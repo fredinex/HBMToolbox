@@ -330,7 +330,7 @@ def morph_to_target(deck, target, groups, *, use_tied: bool = False,
         if enforce_contacts:
             krig.enforceContacts(substeps=substeps, tol=contact_tol, offset=contact_offset,
                                  thickness=contact_thickness,
-                                 reference=reference)
+                                 reference=reference, check=False)
         krig.morph(deck, node_ids=nodes)
         step.nodes = len(nodes)
         if enforce_contacts:
@@ -359,7 +359,8 @@ def morph_to_target(deck, target, groups, *, use_tied: bool = False,
         _say(verbose, "checking the contacts round the kriged parts ...")
         end = deck.geometry.coordinates_of(kriged_ids)
         after = _touching(deck, kriged_ids, np.vstack([start, end]))
-        report.contacts = _contact_change(before, after)
+        report.contacts = _contact_change(before, after, graph=deck.graph,
+                                          tol=contact_tol if enforce_contacts else 0.0)
     return report
 
 
@@ -393,9 +394,17 @@ def _touching(deck, nodes: np.ndarray, focus: np.ndarray) -> tuple[dict, dict]:
     return pens, crossed
 
 
-def _contact_change(before, after) -> ContactChange:
+def _contact_change(before, after, *, tol: float = 0.0, graph=None) -> ContactChange:
+    """What ``after`` holds that ``before`` did not (both from :func:`_touching`).
+    With ``tol`` (and the ``graph`` the findings were made in) a penetration no
+    deeper than ``tol``, and an edge crossing a facet with an end no farther than
+    ``tol`` from its plane, are a touch within the enforcement's own tolerance,
+    not a new finding."""
     pens0, crossed0 = before
     pens1, crossed1 = after
+    if tol > 0.0:
+        pens1 = {k: p for k, p in pens1.items() if p.depth > tol}
+        crossed1 = {k: x for k, x in crossed1.items() if _clear_by(x, graph, tol)}
     change = ContactChange(before=(len(pens0), len(crossed0)),
                            after=(len(pens1), len(crossed1)))
     for key, pen in pens1.items():
@@ -410,6 +419,18 @@ def _contact_change(before, after) -> ContactChange:
     for found in (change.new, change.deeper):
         found.sort(key=lambda p: -p.depth)
     return change
+
+
+def _clear_by(crossing, graph, tol: float) -> bool:
+    """Whether both ends of the crossing's edge lie farther than ``tol`` from the
+    plane of the facet it crosses."""
+    a, b, c = graph.node_coordinates_of(list(crossing.facet))
+    normal = np.cross(b - a, c - a)
+    length = np.linalg.norm(normal)
+    if length == 0.0:
+        return True
+    ends = graph.node_coordinates_of(list(crossing.edge))
+    return bool((np.abs((ends - a) @ (normal / length)) > tol).all())
 
 
 def _groups(groups) -> list[list[int]]:

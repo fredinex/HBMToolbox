@@ -50,35 +50,24 @@ The first item is a check that can report success wrongly, and can be worked
 on from the model alone. The other waits on an input the repository does not
 have, and says which.
 
-- [ ] **`enforceContacts`: its own verdict is not the checker's.** After the
-      fixes of 2026-11-14 (another sheet of the surface or a way round a rim
-      read as a crossing; a kriged node measured against the facets it is a
-      corner of) a 3 mm move of an organ on THUMS AM50 v4.1 leaves 1–15
-      penetrations where an unenforced morph leaves 132–1 210 — but three things
-      are still wrong. `contacts_penetrating` counted 19 where
-      `PenetrationChecker` found 10 (`TargetMorph.ok` and the `morph_to_target`
-      recipe decided on it until 2026-11-15). Most runs had substeps that did not
-      converge within `max_iter`. And it tests nodes, not edges: 10–20 crossed
-      edges remained in a third of the cases. *Done 2026-11-15 for
-      `morph_to_target`:* its verdict is now `PenetrationChecker`'s, measured
-      round the kriged nodes before and after (`TargetMorph.contacts`: new,
-      deeper, newly crossed), and the recipe fails on it. *Done 2026-11-15, the
-      side of a node per sheet of the master:* where three facets meet at an
-      edge the sheets are wound each its own way, and a held node sliding
-      across had its holding plane turned over. In the same twelve cases no
-      crossed edge is left, the penetrations are 1–11 and no node moves beyond
-      3.32 mm (was 4.44). *Still wanted:* the same verdict for a bare
-      `KrigingInterpolator.enforceContacts` (its `contacts_penetrating` is
-      unchanged), and the last unconverged substeps. Most are gone since a
-      node in a fold of the master is held on both facets (2026-11-15: 51 of
-      72 substeps -> 8); in those left a node keeps its facet and is moved in
-      turn by its master and by the partner nodes its own facets give way to
-      -- the two sets of bounds are solved one after the other, not together.
-      An edge test in the enforcement itself has no case left that asks for
-      it; crossed edges are reported, not prevented. A fourth point is by design and warned
-      (`contacts_unanchored`): nodes a kriged part shares with parts that do
-      not move deform those parts. Numbers and method:
-      `changelog.d/Library/20261114-*`, `20261115-*`.
+- [ ] **`enforceContacts`: facets that move only in part.** A facet of a
+      neighbouring part with some corners on the kriged parts (shared nodes)
+      is neither a fixed master nor a kriged facet, so the enforcement holds
+      nothing off it. On THUMS AM50 v4.1 (two organ groups, 3 mm in six
+      directions, 2026-12-13) every penetration the checker found new came from
+      such facets: 3 of 12 cases, 0.33 / 0.12 / 0.02 deep, where the
+      enforcement's own count said 0 / 0 / 4. The checker's verdict reports them
+      (`contacts_change`, since 2026-12-13, also for a direct call). The way out
+      is to treat such a facet as kriged with its other corners fixed, or to
+      anchor the shared nodes (`KrigingControlPoints.addMeshedPoints`), which
+      `contacts_unanchored` warns of.
+      *Not worth it, measured on the same cases:* an edge test in the
+      enforcement (0 crossed edges on THUMS; only a coarse synthetic plate over
+      a sharp ridge has them, and the checker reports those), and solving both
+      sets of bounds together for the last unsettled substeps (at most 1 of 6
+      per case, and the deepest finding came from a converged run).
+      Numbers and method: `changelog.d/Library/20261114-*`, `20261115-*`,
+      `20261213-1600-*`.
 - [ ] **Multi-dimensional tables: the fields that do not state their levels
       yet.** `Tools.units` converts `_3D` / `_{X}D`, `_COMPACT` and `_MATRIX`
       nests level by level from `CurveUse.nested`, which today covers GISSMO

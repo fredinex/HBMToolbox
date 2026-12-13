@@ -1050,24 +1050,34 @@ counted in ``contacts_penetrating``). A node that starts inside a solid partner
 may leave and is only held from going deeper (``contacts_initially_inside``).
 
 If the active set is still changing after ``max_iter`` passes, the last corrections
-are solved for anyway and the morph goes on, but it is *not* silent: a
-:class:`UserWarning` is issued and ``krig.contacts_unconverged`` (substeps that ended
-so) and ``krig.contacts_penetrating`` (nodes still inside their required gap at the
-end) say how the enforcement itself fared. They are its working figures, not a
-verdict: ``contacts_penetrating`` is counted with the enforcement's own sides and
-gaps (it has read 19 where :class:`~HBMToolbox.Tools.PenetrationChecker` found 10),
-and the enforcement tests nodes, not edges.
+are solved for anyway and the morph goes on. ``krig.contacts_unconverged``
+(substeps that ended so) and ``krig.contacts_penetrating`` (nodes still inside
+their required gap at the end) say how the enforcement itself fared. They are its
+working figures, not a verdict: ``contacts_penetrating`` is counted with the
+enforcement's own sides and gaps -- a node short of ``offset`` counts as much as one
+inside the partner -- and the enforcement tests nodes, not edges. Pressed over a
+sharp ridge, a plate's nodes stay outside while an edge between two of them cuts
+through it.
 
-In :func:`~HBMToolbox.Tools.morph_to_target` the verdict is therefore the
-checker's. With contact enforcement (or ``check_contacts=True`` without it) the
-contacts round the kriged nodes are measured before anything moves and again at
-the end -- two focused checks, 3 to 4 s each for a spleen in THUMS AM50 v4.1 --
-and ``report.contacts`` (a :class:`~HBMToolbox.Tools.morph.ContactChange`) lists what
-the kriged parts take part in that they did not before: ``new`` penetrations,
-ones gone ``deeper``, newly ``crossed`` edges. ``report.ok`` is False when any of
-the three is not empty. The enforcement's figures stay in the report
-(``steps[i].contacts_unconverged`` / ``contacts_penetrating``) and decide only
-where the contacts were not checked (``check_contacts=False``).
+The verdict is therefore :class:`~HBMToolbox.Tools.PenetrationChecker`'s. The
+contacts round the kriged nodes are measured before the morph and again after it
+-- two focused checks, 3 to 4 s each for a spleen in THUMS AM50 v4.1 -- and
+``krig.contacts_change`` (a :class:`~HBMToolbox.Tools.morph.ContactChange`) lists
+what the kriged parts take part in that they did not before: ``new`` penetrations,
+ones gone ``deeper``, newly ``crossed`` edges, less what lies within ``tol`` of the
+surface (a node the enforcement rests on a facet is that close, and the checker
+looks closer). ``contacts_change.ok`` is False when any of the three is not empty,
+and a :class:`UserWarning` says so. :meth:`run` measures in the input deck, with
+the morphed coordinates put in for the check and taken out again.
+``enforceContacts(check=False)`` leaves the check out; then the warning comes
+from the enforcement's own figures, as before.
+
+:func:`~HBMToolbox.Tools.morph_to_target` does the same once for all its groups.
+With contact enforcement (or ``check_contacts=True`` without it) ``report.contacts``
+holds the change and ``report.ok`` is False when it is not ok. The enforcement's
+figures stay in the report (``steps[i].contacts_unconverged`` /
+``contacts_penetrating``) and decide only where the contacts were not checked
+(``check_contacts=False``).
 
 Two things to know, because they decide whether enforcement does anything at all:
 

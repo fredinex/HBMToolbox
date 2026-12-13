@@ -2582,6 +2582,13 @@ class KrigingInterpolator:
         #: Nodes of the last contact-enforced morph that the kriged parts share
         #: with other parts and that no control point holds (a warning says so).
         self.contacts_unanchored: int = 0
+        #: :class:`~HBMToolbox.Tools.morph.ContactChange` of the last contact-enforced
+        #: morph: what :class:`~HBMToolbox.Tools.PenetrationChecker` finds round the
+        #: kriged nodes that it did not before (new or deeper penetrations, newly
+        #: crossed edges), less what lies within the enforcement's ``tol``. ``None``
+        #: without the check (``enforceContacts(check=False)``).
+        self.contacts_change = None
+        self._contact_check = True
         self._contact_only: list | None = None
         # optional mesh-quality self-check after morphing (opt in via checkQuality)
         self._check_quality = False
@@ -2906,7 +2913,7 @@ class KrigingInterpolator:
                         max_iter: int = 10, offset: float = 0.0,
                         thickness: bool = True,
                         contacts: Sequence | None = None,
-                        reference=None) -> KrigingInterpolator:
+                        reference=None, check: bool = True) -> KrigingInterpolator:
         """Enable contact-aware morphing (opt in): prevent the kriged parts from
         penetrating their non-tied contact partners.
 
@@ -2964,6 +2971,16 @@ class KrigingInterpolator:
             does that) -- a master that overtook a slave then makes the slave look
             like it started on the other side. Either a ``nid -> (3,)`` function or
             an ``(ids, xyz)`` table; nodes it does not name are read from the model.
+        check : bool
+            Measure the contacts round the kriged nodes before and after the morph
+            with :class:`~HBMToolbox.Tools.PenetrationChecker` and keep what is new in
+            :attr:`contacts_change` (default on; two focused checks, seconds on a body
+            model). That is the verdict: the enforcement's own count
+            (:attr:`contacts_penetrating`) tests nodes against the gap it was asked to
+            keep, so it neither sees an edge that crosses a facet between two nodes
+            outside it nor tells a node short of ``offset`` from one inside a partner.
+            :func:`~HBMToolbox.Tools.morph_to_target` turns it off and checks all its
+            groups at once.
 
         Notes
         -----
@@ -3001,7 +3018,10 @@ class KrigingInterpolator:
         corrections are solved for anyway and the morph goes on; afterwards
         :attr:`contacts_unconverged` (substeps that ended so) and
         :attr:`contacts_penetrating` (nodes still inside their required gap) say how
-        far to trust it, and a :class:`UserWarning` is issued if either is non-zero.
+        far to trust it. A :class:`UserWarning` is issued when the check
+        (:attr:`contacts_change`) finds something new, or, without the check, when
+        either count is non-zero; unconverged substeps alone are not warned of when
+        the check finds nothing.
 
         Slave nodes that are *themselves* control points are left alone: their
         position is prescribed outright (they are what keeps the kriged part attached
@@ -3017,6 +3037,7 @@ class KrigingInterpolator:
                               "thickness": bool(thickness)}
         self._contact_only = None if contacts is None else list(contacts)
         self._contact_reference = reference
+        self._contact_check = bool(check)
         return self
 
     def checkQuality(self, enabled: bool = True) -> KrigingInterpolator:
@@ -3628,7 +3649,9 @@ class KrigingInterpolator:
         incremental active-set morph instead of the one-shot field.
         """
         if self._enforce_contacts:
+            watch = self._contact_watch(deck, node_ids)
             self._morph_with_contacts(deck, node_ids)
+            self._contact_verdict(deck, watch)
         else:
             if self._field is None:
                 self._solve()
@@ -3678,7 +3701,9 @@ class KrigingInterpolator:
         out = self.deck.reduce(parts=self._parts)
         self._log(f"extracted {len(self._parts)} part(s): {self._parts}")
         if self._enforce_contacts:
+            watch = self._contact_watch(self.deck, None)
             moved = self._morph_with_contacts(out)
+            self._contact_verdict(self.deck, watch, moved_in=out)
         else:
             self._solve()
             moved = self._apply_field(out)
@@ -3726,6 +3751,47 @@ class KrigingInterpolator:
                 return xyz[i]
             return graph.node_coordinates(int(nid))
         return resolve
+
+    def _contact_watch(self, deck: Deck, node_ids):
+        """``(ids, coordinates, findings)`` round the nodes about to be morphed, before
+        the morph (for :meth:`_contact_verdict`); ``None`` without the check."""
+        self.contacts_change = None
+        if not self._contact_check:
+            return None
+        from .morph import _touching
+        nids = self.graph.part_mesh(self._parts)[1] if node_ids is None else node_ids
+        ids = sorted_unique(np.fromiter((int(n) for n in nids), dtype=np.int64))
+        start = deck.geometry.coordinates_of(ids)
+        return ids, start, _touching(deck, ids, start)
+
+    def _contact_verdict(self, deck: Deck, watch, moved_in: Deck | None = None) -> None:
+        """What the morph added in ``deck``'s contacts round the morphed nodes
+        (:attr:`contacts_change`), and a warning when there is any. ``moved_in``: the
+        deck that holds the morphed coordinates when it is not ``deck`` (:meth:`run`
+        morphs a reduced copy); they are put into ``deck`` for the check and taken
+        out again, leaving it as it was."""
+        if watch is None:
+            return
+        from .morph import _contact_change, _touching
+        ids, start, before = watch
+        tol = float(self._contact_opts["tol"])
+        if moved_in is None:
+            end = deck.geometry.coordinates_of(ids)
+            after = _touching(deck, ids, np.vstack([start, end]))
+            change = _contact_change(before, after, tol=tol, graph=deck.graph)
+        else:
+            end = moved_in.geometry.coordinates_of(ids)
+            with _coordinates_put(deck, ids, end):
+                after = _touching(deck, ids, np.vstack([start, end]))
+                change = _contact_change(before, after, tol=tol, graph=deck.graph)
+        self.contacts_change = change
+        if change.ok:
+            return
+        unsettled = (f"; {self.contacts_unconverged} substep(s) ended with the active "
+                     "set still changing (raise max_iter or substeps)"
+                     if self.contacts_unconverged else "")
+        self._log(f"  {change.summary()}")
+        warnings.warn(f"contact enforcement: {change.summary()}{unsettled}", stacklevel=3)
 
     def _morph_with_contacts(self, deck: Deck, node_ids=None) -> int:
         """Incremental active-set morph that keeps kriged parts out of their contacts.
@@ -4430,7 +4496,8 @@ class KrigingInterpolator:
                            & (np.where(beside, np.abs(sd), side * sd)
                               < required - tol)).sum())
         self.contacts_penetrating = len(inside) + behind
-        if self.contacts_unconverged or self.contacts_penetrating:
+        if not self._contact_check and (self.contacts_unconverged
+                                        or self.contacts_penetrating):
             self._log(f"  contact enforcement: {self.contacts_unconverged} substep(s) "
                       f"unconverged, {self.contacts_penetrating} node(s) still penetrating")
             warnings.warn(
@@ -4454,6 +4521,36 @@ class KrigingInterpolator:
             self._log(f"  {len(active)} node(s) projected onto contact surface(s), "
                       f"{len(held)} facet(s) held off partner nodes")
         return len(morph_nids)
+
+
+class _coordinates_put:
+    """Put ``xyz`` at the nodes ``ids`` (sorted) of ``deck`` for the duration of a
+    ``with`` block, and the old coordinates back after it -- bit for bit, and
+    keeping an ``*INCLUDE_TRANSFORM`` snapshot (``original_coords``) that
+    :meth:`~HBMToolbox.DynaParser.keywords.node.NodeKeyword.set_coordinates`
+    would drop."""
+
+    def __init__(self, deck: Deck, ids: np.ndarray, xyz: np.ndarray) -> None:
+        self.deck, self.ids, self.xyz = deck, ids, xyz
+        self.kept: list = []
+
+    def __enter__(self):
+        for kw in self.deck.keywords:
+            if not (isinstance(kw, NodeKeyword) and len(kw.table)):
+                continue
+            mask = in_sorted(kw.ids, self.ids)
+            if not mask.any():
+                continue
+            old = kw.coordinates
+            new = old.copy()
+            new[mask] = self.xyz[np.searchsorted(self.ids, kw.ids[mask])]
+            self.kept.append((kw, old))
+            kw._set_coordinates(new)
+        return self
+
+    def __exit__(self, *exc) -> None:
+        for kw, old in self.kept:
+            kw._set_coordinates(old)
 
 
 @dataclass

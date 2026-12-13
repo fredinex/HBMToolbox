@@ -1883,15 +1883,24 @@ def test_enforce_contacts_does_not_tunnel_a_thin_solid() -> None:
 def test_enforce_contacts_non_convergence_is_resolved_and_reported() -> None:
     from HBMToolbox.DynaParser import read_string
 
+    # Without the checker's verdict the unsettled substep is warned of; with it
+    # (the default) it is counted, and the warning is left to what the checker
+    # finds -- nothing here.
     krig = (KrigingInterpolator(read_string(_contact_model())).add_part(5)
             .addControlPoints(_DRIVERS_INIT, _DRIVERS_CUR)
-            .enforceContacts(substeps=1, max_iter=1))
+            .enforceContacts(substeps=1, max_iter=1, check=False))
     with pytest.warns(UserWarning, match="contact"):
         out = krig.run()
     # the last correction is applied, not dropped
     assert -1e-2 < _slave_zmin(out) < 0.05
     assert krig.contacts_unconverged == 1
     assert krig.contacts_penetrating == 0
+    assert krig.contacts_change is None
+    krig.enforceContacts(substeps=1, max_iter=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        krig.run()
+    assert krig.contacts_unconverged == 1 and krig.contacts_change.ok
 
 
 def test_enforce_contacts_converged_run_is_silent() -> None:
@@ -2809,9 +2818,10 @@ def test_a_block_that_goes_through_the_punch_in_one_substep_is_reported() -> Non
     top = xyz[xyz[:, 2] > 9.9]
     krig = (KrigingInterpolator(deck).add_part(2)
             .addControlPoints(top, top + [0.0, 0.0, -20.0]).enforceContacts(substeps=1))
-    with pytest.warns(UserWarning, match="did not converge"):
+    with pytest.warns(UserWarning, match="CONTACTS VIOLATED.*substep"):
         krig.morph(deck)
     assert krig.contacts_penetrating > 0
+    assert krig.contacts_change.new and krig.contacts_change.crossed
 
 
 def test_enforce_contacts_works_far_from_the_origin() -> None:
@@ -2949,3 +2959,89 @@ def test_enforce_contacts_warns_of_loose_interface_nodes() -> None:
     krig, caught = morph(anchor=True)
     assert krig.contacts_unanchored == 0
     assert not any("not held by a control point" in m for m in caught)
+
+
+def _ridge_plate(seed: int = 1):
+    """A coarse plate pressed down 2.5 onto a master with a sharp ridge and slid
+    sideways: edges of the plate come to span the ridge, both their ends outside it.
+    Returns ``(deck text, drivers before, drivers after)``."""
+    rng = np.random.default_rng(seed)
+    lines = ["*KEYWORD", "*NODE"]
+    xs = np.linspace(0, 4, 9)
+    for j, y in enumerate(xs):
+        for i, x in enumerate(xs):
+            lines.append(_f8i(1 + j * 9 + i) + _f16f(x) + _f16f(y) + _f16f(1.2))
+    xm = np.linspace(-1.5, 5.5, 15)
+    ridge = 1.5
+    for j, y in enumerate(xm):
+        for i, x in enumerate(xm):
+            z = 0.28 * max(0.0, 1 - abs(x - ridge)) + 0.1 * np.sin(1.1 * x) * np.sin(0.9 * y)
+            lines.append(_f8i(10001 + j * 15 + i) + _f16f(x) + _f16f(y) + _f16f(round(z, 6)))
+    lines.append("*ELEMENT_SHELL")
+    for j in range(8):
+        for i in range(8):
+            n = 1 + j * 9 + i
+            lines.append("".join(_f8i(v) for v in (1 + j * 8 + i, 5, n, n + 1, n + 10, n + 9)))
+    for j in range(14):
+        for i in range(14):
+            n = 10001 + j * 15 + i
+            lines.append("".join(_f8i(v) for v in (50001 + j * 14 + i, 4, n, n + 1, n + 16,
+                                                   n + 15)))
+    lines += ["*SECTION_SHELL", _f10i(1) + _f10i(2),
+              "*PART", "slave", _f10i(5) + _f10i(1),
+              "*PART", "master", _f10i(4) + _f10i(1),
+              "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE",
+              _f10i(5) + _f10i(4) + _f10i(3) + _f10i(3), "", "*END", ""]
+    drivers = np.array([[-2, -2, 1.2], [6, -2, 1.2], [6, 6, 1.2], [-2, 6, 1.2],
+                        [2, -2, 1.2], [2, 6, 1.2]], float)
+    move = np.zeros_like(drivers)
+    move[:, 2] = -rng.uniform(1.5, 3.0, len(drivers))
+    move[:, 0] = 0.6
+    return "\n".join(lines), drivers, drivers + move
+
+
+def test_the_checker_says_what_the_enforcement_does_not_see() -> None:
+    """Over a sharp ridge the plate's nodes are held outside, but an edge between
+    two of them cuts through the ridge: the enforcement's own count, which tests
+    nodes, misses it; the checker's verdict (``contacts_change``) has it, and so
+    does the warning. The input deck of :meth:`run` is left as it was."""
+    from HBMToolbox.DynaParser import read_string
+
+    text, d0, d1 = _ridge_plate()
+    deck = read_string(text)
+    before = deck.geometry.node_coordinate_table()[1].copy()
+    krig = (KrigingInterpolator(deck).add_part(5).addControlPoints(d0, d1)
+            .enforceContacts(substeps=10, offset=0.05))
+    with pytest.warns(UserWarning, match="new crossed edge"):
+        krig.run()
+    change = krig.contacts_change
+    assert change.crossed and not change.ok
+    assert all(max(x.edge) < 10000 or max(x.facet) < 10000 for x in change.crossed)
+    assert np.array_equal(deck.geometry.node_coordinate_table()[1], before)
+
+
+def test_the_check_can_be_left_out() -> None:
+    from HBMToolbox.DynaParser import read_string
+
+    text, d0, d1 = _ridge_plate()
+    krig = (KrigingInterpolator(read_string(text)).add_part(5).addControlPoints(d0, d1)
+            .enforceContacts(substeps=10, offset=0.05, check=False))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        krig.run()
+    assert krig.contacts_change is None
+
+
+def test_the_check_runs_on_the_deck_morphed_in_place() -> None:
+    """:meth:`morph` measures in the deck it moves; a touch within ``tol`` of the
+    surface (the plate resting on the master) is not a finding."""
+    from HBMToolbox.DynaParser import read_string
+
+    deck = read_string(_contact_model())
+    krig = (KrigingInterpolator(deck).add_part(5)
+            .addControlPoints(_DRIVERS_INIT, _DRIVERS_CUR).enforceContacts(substeps=12))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        krig.morph(deck)
+    assert krig.contacts_change is not None and krig.contacts_change.ok
+    assert krig.contacts_change.after == (0, 0)
