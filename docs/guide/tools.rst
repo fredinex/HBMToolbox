@@ -1481,6 +1481,30 @@ hull preparation belong to that end. Check the reported smallest scaled Jacobian
 volume error and surface deviation before accepting the mesh. The overlay grid
 remains available for closed bodies such as a sphere or torus without suitable end caps.
 
+A body that is branched at its ends, a long bone for instance, is meshed **by regions**.
+``cuts=`` lists planes as ``(point, normal)``; each cuts the hull at its section round the
+point, and the regions they leave are meshed one by one: a region between two cuts is
+swept, a region with one cut (a branched end) is meshed on the overlay grid. The nodes on a
+cut are laid out once, as a core of about the element size with one ring round it, and both
+regions use them, so the result is one mesh without tied contacts. On the overlay grid side
+the grid is turned to the cut, its core keeps to the cut's core for a few layers and then
+widens by a cell per layer; several grid positions are tried until no element is below the
+target. :func:`~HBMToolbox.Tools.gridmesh.cut_across` gives a cut across the body at a
+picked surface point (the plane of the smallest section there).
+
+.. code-block:: python
+
+   points, triangles = gridmesh.hull_surface(deck, hull_parts)
+   cuts = [gridmesh.cut_across(points, triangles, deck_point) for deck_point in picked]
+   result = gridmesh.compute_fill(deck, hull_parts, size=3.0, cuts=cuts)
+   print(result.text())        # one line per region, the nodes shared on the cuts
+
+``methods={region: "sweep" | "overlay"}`` (regions numbered from 1 as the cuts leave
+them) chooses otherwise. For now a region on the overlay grid has one cut, a swept region
+two, and two swept regions do not meet. A femur of a body model cut below the trochanters
+and above the condyles, at 3 mm: 31 680 hexahedra, smallest scaled Jacobian 0.46, the shaft
+swept and both ends on the overlay grid, 224 nodes shared on the two cuts, in 17 s.
+
 Smooth bodies (sphere, ellipsoid, torus, rounded box) come out with a smallest scaled Jacobian
 of 0.6, no negative element, a volume within 2 % of the surface's and boundary faces within
 a fifth of an element of it. ``frame=`` turns the grid: by default (``"principal"``) along the surface's principal axes, so

@@ -174,10 +174,13 @@ class GridReport:
     #: Grid cells split into 27 where the body is too thin (``thin``).
     refined_cells: int = 0
     repairs: list[str] = field(default_factory=list)
+    #: what each region of a mesh by regions became
+    parts: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     seconds: float = 0.0
     ok: bool = True
     sweep_layers: int = 0
+    regions: int = 0
 
     @property
     def volume_error(self) -> float:
@@ -185,7 +188,8 @@ class GridReport:
         return self.volume / self.surface_volume - 1.0 if self.surface_volume else 0.0
 
     def text(self) -> str:
-        layout = (f"{self.sweep_layers} sweep layers" if self.sweep_layers
+        layout = (f"{self.regions} regions" if self.regions else
+                  f"{self.sweep_layers} sweep layers" if self.sweep_layers
                   else f"{self.core_cells} core, {self.pillow_cells} pillow quads")
         lines = [
             f"{self.cells} elements: {self.hexahedra} hexahedra, {self.pentahedra} pentahedra"
@@ -200,6 +204,7 @@ class GridReport:
             f"({self.volume_error * 100:+.2f} %)",
             f"surface: faces' centres off by {self.mean_deviation:.3g} on average, "
             f"{self.max_deviation:.3g} at most ({self.max_deviation / self.size:.2f} sizes)"]
+        lines += self.parts
         lines += [f"repaired: {r}" for r in self.repairs]
         lines += [f"warning: {w}" for w in self.warnings]
         return "\n".join(lines)
@@ -255,7 +260,8 @@ GridMesh.apply.__doc__ = GridMesh.apply.__doc__.format(TARGET_JACOBIAN)
 
 def compute_body(points, triangles, size: float, *, inside=None, frame="principal", origin=None,
                  margin: float = 0.3, smooth: int = 60, wedges: bool = True, shape: int = 10,
-                 thin: bool = True, retry: bool = True, sweep_ends=None,
+                 thin: bool = True, retry: bool = True, sweep_ends=None, cuts=None,
+                 methods=None,
                  max_seconds: float | None = None, progress=None,
                  backend: str | None = None) -> GridMesh:
     """Mesh the closed triangle surface ``points`` ``(n, 3)``, ``triangles`` ``(m, 3)`` in
@@ -263,6 +269,14 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
 
     Parameters
     ----------
+    cuts : sequence of (point, normal), optional
+        Mesh the body by regions: the planes cut it at the section loop round ``point``
+        (each into two closed regions). A region between two cuts is swept, one at the end
+        of the body is meshed on the overlay grid; the nodes on a cut are shared. See
+        :func:`._regions.mesh_regions`.
+    methods : dict, optional
+        With ``cuts``: ``{region: "sweep" | "overlay"}`` to choose for regions (numbered
+        from 1 in the order the cuts leave them).
     sweep_ends : pair of sequences of int, optional
         Zero-based triangle rows of the two complete planar end caps of a closed,
         unbranched body. Sweep a quadrilateral O-grid along the body between them.
@@ -332,6 +346,13 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
     """
     engine = _Engine(backend) if sweep_ends is None else None
     with reporting(progress):
+        if cuts is not None:
+            from ._regions import mesh_regions
+
+            if sweep_ends is not None:
+                raise GridMeshError("give either sweep_ends or cuts")
+            return mesh_regions(points, triangles, size, cuts, methods, smooth=smooth,
+                                shape=shape, max_seconds=max_seconds, engine=engine)
         return _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges,
                      shape, thin, retry, max_seconds, engine, sweep_ends)
 
@@ -418,7 +439,7 @@ def _end_pair(ends):
     return caps
 
 
-def _sweep(points, triangles, size, ends, t0):
+def _sweep(points, triangles, size, ends, t0, interface=False):
     from ._sweep_ogrid import loft
     from ._sweep_sections import sections
 
@@ -431,11 +452,12 @@ def _sweep(points, triangles, size, ends, t0):
     local = points - offset
     contours = sections(local, triangles, start, end, size)
     phase("Building the swept hexahedra")
-    mesh = loft(contours, size)
+    mesh = loft(contours, size, interface=interface)
     phase("Checking the swept mesh")
     locator = SurfaceLocator(local, triangles)
     deviation = _distances(locator, mesh.points[mesh.skin()].mean(axis=1))
     mesh.points += offset
+    mesh.sweep.frames = [(c + offset, n, a) for c, n, a in mesh.sweep.frames]
     cells = mesh.cells
     kind = np.full(len(cells), _HEX)
     sj = _quality(mesh.points[cells], kind)
@@ -519,16 +541,161 @@ def _attempt(lattice: _Lattice, p, triangles, inside, thin, wedges, smooth, shap
     return smoother, layers, pillow, n_core, notes, warn, refined
 
 
+#: Overlay region at a cut: the core column's bottom over the cut's plane, in sizes, and the
+#: grid size against the cut's core cells, tried in turn until no element is poor.
+#: Also: the layers the core keeps to the cut's column, and the layers over which it may
+#: then widen by a cell each.
+_CUT_TRIES = ((0.3, 0.95, 4, 6), (0.3, 0.95, 5, 8), (0.4, 0.95, 4, 6), (0.2, 0.95, 4, 6),
+              (0.4, 0.95, 5, 8), (0.5, 0.9, 4, 6), (0.3, 0.95, 2, 6), (0.3, 0.95, 1, 6))
+#: How far a surface node of a region at a cut may slide, in sizes: further than elsewhere,
+#: as the body may widen fast over the cut while the core keeps to its column.
+_CUT_SLIDE = 3.0
+
+
+def _region_overlay(points, triangles, size, cut, normal_in, smooth, shape, max_seconds, t0,
+                    engine=None):
+    """The closed hull ``points``, ``triangles`` (wound outward, with the cut's cap) meshed
+    on the overlay grid so that its nodes on the cut's plane are ``cut.points`` (a section
+    laid out by :func:`._sweep_ogrid.interface`), bit for bit: ``(SolidMesh, kinds, notes)``.
+
+    The grid's axes are the cut's core directions and ``normal_in`` (into the region); the
+    core cells over the cut are its ``nx`` by ``ny`` core, kept a column for a few layers
+    and widening by a cell per layer after that. The pillow nodes
+    of the column's bottom face and of its first side layer fall on the cut's core and ring:
+    they are put there and stay. Grid positions from :data:`_CUT_TRIES` are tried until no
+    element is below :data:`TARGET_JACOBIAN`; the best is kept."""
+    best = None
+    notes: list[str] = []
+    for n_try, (gap, fit, column, grow) in enumerate(_CUT_TRIES):
+        if max_seconds is not None and time.perf_counter() - t0 > max_seconds and best:
+            break
+        if n_try:
+            phase(f"Meshing the region again on a shifted grid ({n_try + 1} of "
+                  f"{len(_CUT_TRIES)})")
+        try:
+            got = _cut_attempt(points, triangles, size, cut, normal_in, gap, fit, column, grow,
+                               smooth, shape, max_seconds, t0, engine)
+        except _EmptyGrid:
+            continue
+        if got is None:
+            continue
+        mesh, kind, sj = got
+        rank = (-int((sj <= 0).sum()), -int((sj < TARGET_JACOBIAN).sum()), float(sj.min()))
+        if best is None or rank > best[0]:
+            best = (rank, mesh, kind, n_try)
+        if rank[1] == 0:
+            break
+    if best is None:
+        raise GridMeshError("the region at a cut could not be meshed on the overlay grid: "
+                            "the body is too thin there for the size")
+    if best[3]:
+        notes.append(f"{best[3] + 1} grid positions tried at a cut")
+    return best[1], best[2], notes
+
+
+def _cut_attempt(points, triangles, size, cut, normal_in, gap, fit, column, grow, smooth,
+                 shape, max_seconds, t0, engine):
+    from scipy import ndimage
+
+    from ._sweep_ogrid import _topology
+
+    nx, ny, r = cut.nx, cut.ny, cut.radial
+    axis = cut.axis / np.linalg.norm(cut.axis)
+    e3 = normal_in / np.linalg.norm(normal_in)
+    rot = np.stack([axis, np.cross(e3, axis), e3])
+    flip = float(np.dot(normal_in, cut.normal)) < 0          # the cut's j runs along -y
+    p = points @ rot.T
+    x = cut.points @ rot.T
+    core = x[:(nx + 1) * (ny + 1)].reshape(nx + 1, ny + 1, 3)
+    wx = float(np.mean(core[-1, :, 0] - core[0, :, 0]))
+    wy = float(np.mean(np.abs(core[:, -1, 1] - core[:, 0, 1])))
+    h = min(size, fit * min(wx / nx, wy / ny))
+    plane = float(x[:, 2].mean())
+    origin = np.array([core[..., 0].mean() - nx * h / 2, core[..., 1].mean() - ny * h / 2,
+                       plane + gap * h])
+    lat = _Lattice(p, triangles, h, 0.3, origin, rot)
+    at = -lat.shift                                         # grid node at ``origin``
+    phase("Placing the grid in the region")
+    score = lat.cells(None, [], [])
+    occ = score >= lat.margin
+    i_cells = slice(at[0] + 1, at[0] + 1 + nx)              # padded cell indices
+    j_cells = slice(at[1] + 1, at[1] + 1 + ny)
+    k0 = at[2] + 1
+    height = max(r, column)
+    if k0 + height + 1 >= occ.shape[2]:
+        return None
+    frozen = np.zeros_like(occ)
+    frozen[:, :, :k0 + height] = True
+    occ[:, :, :k0 + height] = False
+    occ[i_cells, j_cells, k0:k0 + height] = True
+    if (score[i_cells, j_cells, k0:k0 + height] < 0).any():
+        return None                                         # the column leaves the body
+    foot = np.zeros(occ.shape[:2], dtype=bool)
+    foot[i_cells, j_cells] = True
+    for m in range(1, grow + 1):
+        k = k0 + height - 1 + m
+        if k >= occ.shape[2]:
+            break
+        allowed = ndimage.binary_dilation(foot, iterations=m)
+        occ[:, :, k] &= allowed
+        score[:, :, k] = np.where(allowed, score[:, :, k], -1.0)
+    occ = _repair_fine(occ, score, frozen, lat.margin)
+    if occ is None:
+        return None
+    pillow = _Pillow(lat, p, triangles)
+    layers = pillow.build(occ)
+    # grid node -> core node, as _Pillow.build numbers them
+    sx, sy, sz = lat.shape
+    cell = np.argwhere(occ) - 1
+    lin = (cell[:, None, :] + _CORNERS[None]) @ np.array([sy * sz, sz, 1])
+    used = np.zeros(sx * sy * sz, dtype=bool)
+    used[lin.ravel()] = True
+    newid = np.cumsum(used) - 1
+    pil = np.full(len(layers.points), -1, dtype=np.int64)
+    pil[layers.inner.ravel()] = layers.outer.ravel()
+
+    def onto(ig, jg, k):
+        jl = ny - jg if flip else jg
+        lin_node = ((at[0] + ig) * sy + at[1] + jl) * sz + at[2] + k
+        return pil[newid[lin_node]] if used[lin_node] else -1
+
+    ids = np.arange((nx + 1) * (ny + 1)).reshape(nx + 1, ny + 1)
+    rim, _ = _topology(nx, ny, r)
+    target, source = [], []
+    for ig in range(nx + 1):
+        for jg in range(ny + 1):
+            target.append(onto(ig, jg, 0))
+            source.append(ids[ig, jg])
+    for t in range(1, r + 1):
+        for m, node in enumerate(rim):
+            ig, jg = divmod(int(node), ny + 1)
+            target.append(onto(ig, jg, t))
+            source.append((nx + 1) * (ny + 1) + (t - 1) * len(rim) + m)
+    target, source = np.asarray(target), np.asarray(source)
+    if (target < 0).any() or len(np.unique(target)) != len(target):
+        return None
+    layers.points[target] = x[source]
+    fixed = np.zeros(len(layers.points), dtype=bool)
+    fixed[target] = True
+    phase("Smoothing the elements of the region")
+    smoother, layers = _smoothed(layers, pillow.locator, False, smooth, shape, max_seconds,
+                                 t0, engine=engine, fixed=fixed, slide=_CUT_SLIDE)
+    q = smoother.points @ rot
+    q[target] = cut.points[source]                          # bit for bit the cut's nodes
+    sj = _quality(q[smoother.cells], smoother.kind)
+    return SolidMesh(q, smoother.cells), smoother.kind, sj
+
+
 def _smoothed(layers: _Layers, locator, wedges, smooth, shape, max_seconds, t0, *,
-              give_up: bool = False, engine=None):
+              give_up: bool = False, engine=None, fixed=None, slide: float = _SLIDE):
     """Smooth the mesh of ``layers``, merging crowded outer nodes in between: the
     :class:`_Smoother` at the end and the layers it was made of. ``give_up``: ``None`` when
     more than :data:`_GIVE_UP_FOLDED` of the elements are not positive after the first
     stage."""
     cells, owner = layers.assemble()
     smoother = _Smoother(layers.points, cells, layers.surface, layers.edges, locator,
-                         layers.size, engine)
-    rounds = 3 if wedges and smooth >= 10 else 0
+                         layers.size, engine, fixed, slide)
+    rounds = 3 if wedges and smooth >= 10 and fixed is None else 0
     stage = max(smooth // (rounds + 1), 1) if rounds else smooth
     left = smooth
     for r in range(rounds):
@@ -594,18 +761,8 @@ def compute_fill(deck, hull_parts, size: float, *, include=None, progress=None, 
     prepared as :mod:`.tetmesh` does: ``FillError`` naming the shells at fault when the parts
     do not close one body. For a guided sweep, ``sweep_ends=(start, end)`` lists
     the shell element IDs of the two complete end caps, including quads."""
-    from .tetmesh.fill import FillError, _closed
-
     parts = tuple(dict.fromkeys(int(p) for p in np.atleast_1d(hull_parts)))
-    from .tetmesh.hull import read_hull
-
-    try:
-        hull = read_hull(deck, parts)
-    except ValueError as exc:
-        raise FillError(str(exc)) from None
-    prepared = _closed(hull, f"part(s) {', '.join(map(str, parts))} do not make one closed hull")
-    if len(prepared.volumes) != 1:
-        raise GridMeshError(f"the parts make {len(prepared.volumes)} closed shells, not one body")
+    prepared = _prepared(deck, parts)
     if sweep_ends is not None:
         rows = []
         for ids in _end_pair(sweep_ends):
@@ -618,6 +775,37 @@ def compute_fill(deck, hull_parts, size: float, *, include=None, progress=None, 
                           **options)
     result.hull_parts, result.include = parts, include
     return result
+
+
+def _prepared(deck, parts):
+    from .tetmesh.fill import FillError, _closed
+    from .tetmesh.hull import read_hull
+
+    try:
+        hull = read_hull(deck, parts)
+    except ValueError as exc:
+        raise FillError(str(exc)) from None
+    prepared = _closed(hull, f"part(s) {', '.join(map(str, parts))} do not make one closed hull")
+    if len(prepared.volumes) != 1:
+        raise GridMeshError(f"the parts make {len(prepared.volumes)} closed shells, not one body")
+    return prepared
+
+
+def hull_surface(deck, hull_parts) -> tuple[np.ndarray, np.ndarray]:
+    """The closed triangle surface ``(points, triangles)`` the shell parts ``hull_parts``
+    of ``deck`` make, as :func:`compute_fill` meshes it (quads split in two)."""
+    parts = tuple(dict.fromkeys(int(p) for p in np.atleast_1d(hull_parts)))
+    prepared = _prepared(deck, parts)
+    return np.asarray(prepared.points, float), np.asarray(prepared.tri_index, np.int64)
+
+
+def cut_across(points, triangles, point) -> tuple[np.ndarray, np.ndarray]:
+    """A cut for :func:`compute_body`'s ``cuts`` across the body at ``point`` (a picked
+    surface node, say): ``(centre, normal)`` of the smallest section there, within 60
+    degrees of the body's long axis."""
+    from ._regions import across
+
+    return across(points, triangles, point)
 
 
 def fill_hull(deck, hull_parts, size: float, part: int | None = None, *,
@@ -1501,8 +1689,10 @@ def _surface_of(engine: _Engine, locator):
 
 
 class _Smoother:
-    def __init__(self, points, cells, surface, boundary_edges, locator, h, engine=None) -> None:
-        """``h``: the element size, one or one per node (where the grid is refined)."""
+    def __init__(self, points, cells, surface, boundary_edges, locator, h, engine=None,
+                 fixed=None, slide: float = _SLIDE) -> None:
+        """``h``: the element size, one or one per node (where the grid is refined);
+        ``fixed``: bool per node, nodes that do not move."""
         from scipy import sparse
 
         self.points, self.cells, self.loc = points.copy(), cells, locator
@@ -1513,7 +1703,7 @@ class _Smoother:
         self.h = np.broadcast_to(np.asarray(h, dtype=float), (n,)).copy()
         self.cell_h = self.h[cells].min(axis=1)
         #: How far a surface node may slide: by the grid's size, also where cells are split.
-        self.reach = _SLIDE * float(self.h.max())
+        self.reach = slide * float(self.h.max())
         self.is_surface = np.zeros(n, dtype=bool)
         self.is_surface[surface] = True
         self.anchor = self.points.copy()
@@ -1551,6 +1741,8 @@ class _Smoother:
         cn = sparse.coo_matrix((np.ones(len(node)), (node, cell)), shape=(n, len(cells))).tocsr()
         near = (cn @ cn.T).tocsr()
         self.groups = self._colours(near)
+        if fixed is not None:
+            self.groups = [g[~fixed[g]] for g in self.groups]
         self._adj, self._sadj, self.sedge = adj, sadj, sedge
         self._lap = None
         self.min_jacobian = float("nan")
@@ -2062,7 +2254,7 @@ def _report(mesh: SolidMesh, smoother: _Smoother, pillow: _Pillow, quads, n_core
 
 
 def _mesh_report(mesh, sj, kind, volumes, deviation, local, n_core, n_pillow, surface, size,
-                 notes, warn, seconds, sweep_layers=0) -> GridReport:
+                 notes, warn, seconds, sweep_layers=0, regions=0) -> GridReport:
     check = mesh.check()
     volume = float(volumes.sum())
     hexa = kind == _HEX
@@ -2082,7 +2274,7 @@ def _mesh_report(mesh, sj, kind, volumes, deviation, local, n_core, n_pillow, su
                     "for the body, use a smaller one")
     return GridReport(
         size=size, cells=len(mesh.cells), core_cells=n_core, pillow_cells=n_pillow,
-        sweep_layers=sweep_layers,
+        sweep_layers=sweep_layers, regions=regions,
         nodes=len(mesh.points), min_jacobian=float(sj.min()),
         median_jacobian=float(np.median(sj)), cells_below_target=below,
         negative_cells=int(((sj <= 0) | (volumes <= 0)).sum()),

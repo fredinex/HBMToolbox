@@ -13,6 +13,8 @@ from .tetmesh._clock import over
 # The output connectivity alone takes 320 MB at five million hexahedra.
 _MAX_CELLS = 5_000_000
 _CORE_SCALE = 0.6
+#: The core of a section shared with an overlay grid region, against its corner rays.
+_INTERFACE_CORE = 0.9
 _DIAGONALS = np.array([[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]])
 
 
@@ -118,6 +120,26 @@ def _section(loop, previous):
             (normal, basis[0]))
 
 
+@dataclass
+class Sweep:
+    """The layout of a swept mesh: a core of ``nx`` by ``ny`` quads and ``radial`` rings,
+    ``n`` nodes per section (the core's ``(nx + 1) * (ny + 1)`` row by row along ``nx``,
+    then the rings from the inside out, each starting at the core's corner 0); per section
+    its ``(centre, normal, axis)``: the normal along the sweep and the core's ``nx``
+    direction."""
+
+    nx: int
+    ny: int
+    radial: int
+    n: int
+    frames: list
+
+    def section(self, points, k) -> np.ndarray:
+        """The nodes ``(n, 3)`` of section ``k`` (negative from the end) of ``points``."""
+        k = k % len(self.frames)
+        return points[k * self.n:(k + 1) * self.n]
+
+
 def _topology(nx, ny, radial):
     ids = np.arange((nx + 1) * (ny + 1)).reshape(nx + 1, ny + 1)
     core = np.stack([ids[:-1, :-1], ids[1:, :-1], ids[1:, 1:], ids[:-1, 1:]], -1)
@@ -154,30 +176,36 @@ def _counts(sections, size):
     return nx, ny, radial
 
 
-def _smoothed(points, faces, n_boundary):
+def _smoothed(points, faces, n_boundary, order=None):
     """Each section's inner nodes as the average of their neighbours, the outline fixed.
 
     The exact solution of the graph Laplacian (Tutte's embedding) cannot fold a
     convex section and spreads the core and ring evenly; it is linear in the
     outline, so neighbouring sections, whose outlines differ little, stay alike.
     Where a section is not convex and the solution would fold an element, the
-    straight placement is kept for that section.
+    straight placement is kept for that section. ``order``: the nodes that take part, the
+    free ones first and the ``n_boundary`` fixed ones last (default: all, in their order).
     """
     from scipy.sparse import coo_matrix
     from scipy.sparse.linalg import splu
 
-    n = points.shape[1]
+    idx = np.arange(points.shape[1]) if order is None else np.asarray(order)
+    n = len(idx)
     inner = n - n_boundary
-    edges = np.concatenate([faces[:, [k, (k + 1) % 4]] for k in range(4)])
+    local = np.full(points.shape[1], -1, dtype=np.int64)
+    local[idx] = np.arange(n)
+    edges = np.concatenate([local[faces][:, [k, (k + 1) % 4]] for k in range(4)])
     edges = np.unique(np.sort(edges, axis=1), axis=0)
     a, b = edges.T
     adj = coo_matrix((np.ones(2 * len(edges)), (np.r_[a, b], np.r_[b, a])), shape=(n, n)).tocsr()
     degree = np.asarray(adj.sum(axis=1)).ravel()
     lap = (coo_matrix((degree, (np.arange(n), np.arange(n))), shape=(n, n)) - adj).tocsc()
-    solve = splu(lap[:inner, :inner].tocsc())
-    rhs = -(lap[:inner, inner:] @ points[:, inner:].transpose(1, 0, 2).reshape(n_boundary, -1))
     smooth = points.copy()
-    smooth[:, :inner] = solve.solve(rhs).reshape(inner, len(points), 3).transpose(1, 0, 2)
+    if inner > 0:
+        solve = splu(lap[:inner, :inner].tocsc())
+        fixed = points[:, idx[inner:]].transpose(1, 0, 2).reshape(n_boundary, -1)
+        rhs = -(lap[:inner, inner:] @ fixed)
+        smooth[:, idx[:inner]] = solve.solve(rhs).reshape(inner, len(points), 3).transpose(1, 0, 2)
     for k in range(len(points)):
         over(None)
         if not _area_signs(smooth[k], faces) and _area_signs(points[k], faces):
@@ -194,46 +222,95 @@ def _area_signs(points, faces):
     return bool(((corner @ total) < 0).all())
 
 
-def loft(contours, size) -> SolidMesh:
-    """Connect ordered contour polygons with a square core and surrounding rings.
+def _interface_counts(sections, size):
+    """The layout of a sweep whose ends are shared with regions meshed on the overlay grid:
+    one ring round a wide core whose cells are about ``size``, as that grid's core and
+    pillow layer meet the plane of a cut (:func:`.gridmesh._region_overlay`)."""
+    if not size > 0 or not np.isfinite(size):
+        raise GridMeshError("the sweep size must be positive and finite")
+    widest = sections[int(np.argmax([s.arc[-1] for s in sections]))]
+    # the core spans the corner rays at the section's diagonals, a quarter outline ~ 0.785 D
+    width = _INTERFACE_CORE * np.sqrt(0.5) / 0.785 * 0.5 * (widest.sides[:2] + widest.sides[2:])
+    nx, ny = (max(2, round(float(w) / size)) for w in width)
+    return nx, ny, 1
 
-    Each loop winds along the sweep. The first section sets the frame, carried forward
-    by parallel transport. Arclength sampling starts at four transported corner rays,
-    so a change of first vertex or surface triangulation does not rotate later layers.
-    """
-    if len(contours) < 2:
-        raise GridMeshError("a sweep needs at least two sections")
-    frame = None
-    sections = []
-    for loop in contours:
-        over(None)
-        section, frame = _section(loop, frame)
-        sections.append(section)
 
-    nx, ny, radial = _counts(sections, size)
-    count = (len(sections) - 1) * (nx * ny + radial * 2 * (nx + ny))
-    if count > _MAX_CELLS:
-        raise GridMeshError(f"the sweep needs {count} elements; use a larger element size")
-
+def _place(sections, nx, ny, radial, interface):
+    """The nodes ``(sections, n, 3)`` of every section and the quads ``faces`` of one."""
     rim, faces = _topology(nx, ny, radial)
     corners = np.array([0, nx, nx + ny, 2 * nx + ny])
     u = np.linspace(0, 1, nx + 1)[:, None, None]
     v = np.linspace(0, 1, ny + 1)[None, :, None]
     t = np.linspace(0, 1, radial + 1)[1:, None, None]
     n = (nx + 1) * (ny + 1) + len(rim) * radial
+    scale = _INTERFACE_CORE if interface else _CORE_SCALE
     points = np.empty((len(sections), n, 3))
     for k, s in enumerate(sections):
         over(None)
         boundary = s.boundary([nx, ny, nx, ny])
-        a, b, c, d = (boundary[corners] - s.centre) * _CORE_SCALE
+        a, b, c, d = (boundary[corners] - s.centre) * scale
         core = ((1 - u) * ((1 - v) * a + v * d) + u * ((1 - v) * b + v * c))
         core = core.reshape(-1, 3) + s.centre
         points[k, :len(core)] = core
         rings = core[rim] + t * (boundary - core[rim])
         rings[-1] = boundary
         points[k, len(core):] = rings.reshape(-1, 3)
+    if interface:
+        # the core's rim stays where the corner rays put it (an overlay grid's core column
+        # meets it); its inside evened out
+        points = _smoothed(points, faces[:nx * ny], (nx + 1) * (ny + 1) - (nx - 1) * (ny - 1),
+                           order=_rim_last(nx, ny))
+    else:
+        points = _smoothed(points, faces, len(rim))
+    return points, faces, n
 
-    points = _smoothed(points, faces, len(boundary)).reshape(-1, 3)
+
+def _rim_last(nx, ny):
+    """The core's nodes, its inner ones first and its rim last."""
+    ids = np.arange((nx + 1) * (ny + 1)).reshape(nx + 1, ny + 1)
+    inner = ids[1:-1, 1:-1].ravel()
+    return np.concatenate([inner, np.setdiff1d(ids.ravel(), inner)])
+
+
+def _frames(contours):
+    frame = None
+    sections, frames = [], []
+    for loop in contours:
+        over(None)
+        section, frame = _section(loop, frame)
+        sections.append(section)
+        frames.append(frame)
+    return sections, frames
+
+
+def interface(loop, size):
+    """The nodes ``(n, 3)`` and :class:`Sweep` layout of the plane section ``loop`` alone,
+    laid out as a sweep's end shared with an overlay grid region is."""
+    sections, frames = _frames([loop])
+    nx, ny, radial = _interface_counts(sections, size)
+    points, _, n = _place(sections, nx, ny, radial, True)
+    s = sections[0]
+    return points[0], Sweep(nx, ny, radial, n, [(s.centre, frames[0][0], frames[0][1])])
+
+
+def loft(contours, size, *, interface=False) -> SolidMesh:
+    """Connect ordered contour polygons with a square core and surrounding rings.
+
+    Each loop winds along the sweep. The first section sets the frame, carried forward
+    by parallel transport. Arclength sampling starts at four transported corner rays,
+    so a change of first vertex or surface triangulation does not rotate later layers.
+    ``interface``: the ends are shared with overlay grid regions (one ring, a wide core of
+    cells about ``size``, see :func:`_interface_counts`).
+    """
+    if len(contours) < 2:
+        raise GridMeshError("a sweep needs at least two sections")
+    sections, frames = _frames(contours)
+    nx, ny, radial = (_interface_counts if interface else _counts)(sections, size)
+    count = (len(sections) - 1) * (nx * ny + radial * 2 * (nx + ny))
+    if count > _MAX_CELLS:
+        raise GridMeshError(f"the sweep needs {count} elements; use a larger element size")
+    points, faces, n = _place(sections, nx, ny, radial, interface)
+    points = points.reshape(-1, 3)
     cells = np.empty((count, 8), dtype=np.int64)
     for k in range(len(sections) - 1):
         layer = cells[k * len(faces):(k + 1) * len(faces)]
@@ -246,4 +323,8 @@ def loft(contours, size) -> SolidMesh:
                     and (_volumes(points, batch) > 0).all()):
                 raise GridMeshError(f"the sweep folds between sections {k + 1} and {k + 2}; "
                                     "check the ends and reduce the element size")
-    return SolidMesh(points, cells)
+    mesh = SolidMesh(points, cells)
+    #: what a region meshed next to an end takes over (see :class:`Sweep`)
+    mesh.sweep = Sweep(nx, ny, radial, n, [(s.centre, f[0], f[1]) for s, f in
+                                           zip(sections, frames, strict=True)])
+    return mesh

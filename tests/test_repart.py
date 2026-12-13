@@ -301,3 +301,13 @@ def test_invalid_solid_sweep_faces_leave_the_part_intact():
         with pytest.raises(RemeshError):
             compute_remesh(deck, 1, H, elements="hexa", sweep_faces=ends)
     assert deck.write_string() == before
+
+
+def test_a_solid_part_meshed_anew_by_regions():
+    deck = read_string(_text(neighbour=False))
+    cuts = [((20.0, 20.0, 20.0), (0.0, 0.0, 1.0))]                 # the cube's middle
+    plan = compute_remesh(deck, 1, H / 2, elements="hexa", cuts=cuts)
+    assert plan.ok, plan.text()
+    assert plan.grid.report.regions == 2
+    plan.apply(deck, accept_quality=True)
+    assert len(_rows(deck, 1)) == len(plan.cells) and _clean(deck)
