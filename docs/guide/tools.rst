@@ -1500,8 +1500,10 @@ picked surface point (the plane of the smallest section there).
    print(result.text())        # one line per region, the nodes shared on the cuts
 
 ``methods={region: "sweep" | "overlay"}`` (regions numbered from 1 as the cuts leave
-them) chooses otherwise. For now a region on the overlay grid has one cut, a swept region
-two, and two swept regions do not meet. A femur of a body model cut below the trochanters
+them) chooses otherwise. Swept regions that meet are swept one after the other, each
+taking the nodes of the cut it shares with the one before (the same core and ring), so a
+long body can be cut where its cross-section changes. For now a region on the overlay grid
+has one cut and a swept region two. A femur of a body model cut below the trochanters
 and above the condyles, at 3 mm: 31 680 hexahedra, smallest scaled Jacobian 0.46, the shaft
 swept and both ends on the overlay grid, 224 nodes shared on the two cuts, in 17 s.
 

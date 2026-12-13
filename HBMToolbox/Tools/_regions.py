@@ -298,8 +298,10 @@ def mesh_regions(points, triangles, size, cuts, methods=None, *, smooth=60, shap
     its own (:func:`._sweep_ogrid.interface`). Each overlay region then takes its cut's
     nodes as they are, so the regions share them: one mesh, no ties.
 
-    Restrictions: an overlay region has one cut, a swept region two; two swept regions do
-    not meet (one sweep across both does the same).
+    Swept regions that meet are swept one after the other along their chain, each taking
+    the nodes of the cut it shares with the one before.
+
+    Restrictions: an overlay region has one cut, a swept region two.
     """
     from . import gridmesh as gm
     from ._sweep_ogrid import interface
@@ -330,18 +332,17 @@ def mesh_regions(points, triangles, size, cuts, methods=None, *, smooth=60, shap
     if methods:
         raise GridMeshError(f"there is no region {min(methods)}: the cuts make "
                             f"{len(regions)}")
-    for k in range(1, len(done) + 1):
-        if sum(kinds[i] == "sweep" for i, r in enumerate(regions) if k in r.cuts) == 2:
-            raise GridMeshError(f"cut {k} lies between two swept regions: leave it out, one "
-                                "sweep across both does the same")
     shared, parts, notes = {}, [], []
-    for i, (region, kind) in enumerate(zip(regions, kinds, strict=True)):
-        if kind != "sweep":
-            continue
+    for i in _chained([i for i, kind in enumerate(kinds) if kind == "sweep"], regions):
+        region = regions[i]
         phase(f"Sweeping region {i + 1} of {len(regions)}")
         first, last = region.cuts
+        # a cut shared with a sweep done already: its nodes, as they are
+        fixed = {end: (shared[k].points, (shared[k].nx, shared[k].ny, shared[k].radial))
+                 for k, end in ((first, 0), (last, -1)) if k in shared}
         got = gm._sweep(region.points, region.triangles, size,
-                        (region.cap(first), region.cap(last)), t0, interface=True)
+                        (region.cap(first), region.cap(last)), t0, interface=True,
+                        fixed=fixed)
         mesh = got.mesh
         layout = mesh.sweep
         for k, end in ((first, 0), (last, -1)):
@@ -389,6 +390,23 @@ def mesh_regions(points, triangles, size, cuts, methods=None, *, smooth=60, shap
     report.parts += shared_line
     report.repairs = []
     return gm.GridMesh(whole, report)
+
+
+def _chained(sweeps, regions):
+    """The swept regions ``sweeps`` in an order in which each shares at most one cut with
+    those before it: along each chain of sweeps that meet, from one end."""
+    left, order = list(sweeps), []
+    while left:
+        # a chain's end: a sweep that meets at most one other still left
+        def meets(i):
+            return [j for j in left if j != i and set(regions[i].cuts) & set(regions[j].cuts)]
+        at = next((i for i in left if len(meets(i)) <= 1), left[0])
+        while at is not None:
+            left.remove(at)
+            order.append(at)
+            ahead = meets(at)
+            at = ahead[0] if ahead else None
+    return order
 
 
 def across(points, triangles, point, *, cone: float = 60.0) -> tuple[np.ndarray, np.ndarray]:

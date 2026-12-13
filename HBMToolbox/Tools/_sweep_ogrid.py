@@ -293,23 +293,76 @@ def interface(loop, size):
     return points[0], Sweep(nx, ny, radial, n, [(s.centre, frames[0][0], frames[0][1])])
 
 
-def loft(contours, size, *, interface=False) -> SolidMesh:
+def _params(nx, ny, radial):
+    """Each node of a section's layout as a point of a plane in which the layout's
+    symmetries are the square's: the core ``(i - nx/2, j - ny/2)``, ring ``r`` its rim
+    scaled by ``r + 1``."""
+    i, j = np.meshgrid(np.arange(nx + 1), np.arange(ny + 1), indexing="ij")
+    core = np.stack([i.ravel() - nx / 2, j.ravel() - ny / 2], axis=1)
+    rim, _ = _topology(nx, ny, radial)
+    rings = [core[rim] * (r + 1) for r in range(1, radial + 1)]
+    return np.vstack([core, *rings])
+
+
+def _adopt(placed, layout, given, given_layout):
+    """How the nodes ``given`` of a section laid out as ``given_layout`` (nx, ny, radial)
+    are the nodes ``placed`` of ``layout``: ``(order, error)`` with ``given[order]`` the
+    nodes in ``placed``'s order, by the symmetry of the two layouts that moves them least;
+    None when the layouts differ."""
+    (nx, ny, radial), (gx, gy, gr) = layout, given_layout
+    if radial != gr or sorted((nx, ny)) != sorted((gx, gy)):
+        return None
+    mine, theirs = _params(nx, ny, radial), _params(gx, gy, gr)
+    key = {tuple(np.round(p * 2).astype(int)): k for k, p in enumerate(theirs)}
+    best = None
+    for swap in ((False, True) if nx == ny else ((nx != gx),)):
+        q = mine[:, ::-1] if swap else mine
+        for flip in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+            order = np.array([key[tuple(np.round(p * flip * 2).astype(int))] for p in q])
+            error = float(np.linalg.norm(placed - given[order], axis=1).max())
+            if best is None or error < best[1]:
+                best = (order, error)
+    return best
+
+
+def loft(contours, size, *, interface=False, ends=None) -> SolidMesh:
     """Connect ordered contour polygons with a square core and surrounding rings.
 
     Each loop winds along the sweep. The first section sets the frame, carried forward
     by parallel transport. Arclength sampling starts at four transported corner rays,
     so a change of first vertex or surface triangulation does not rotate later layers.
     ``interface``: the ends are shared with overlay grid regions (one ring, a wide core of
-    cells about ``size``, see :func:`_interface_counts`).
+    cells about ``size``, see :func:`_interface_counts`). ``ends``: ``{0 or -1: (nodes,
+    (nx, ny, radial))}``, an end section laid out already (another sweep's, on the same
+    loop): the sweep takes that layout and those nodes there.
     """
     if len(contours) < 2:
         raise GridMeshError("a sweep needs at least two sections")
     sections, frames = _frames(contours)
-    nx, ny, radial = (_interface_counts if interface else _counts)(sections, size)
-    count = (len(sections) - 1) * (nx * ny + radial * 2 * (nx + ny))
-    if count > _MAX_CELLS:
-        raise GridMeshError(f"the sweep needs {count} elements; use a larger element size")
-    points, faces, n = _place(sections, nx, ny, radial, interface)
+    ends = dict(ends or {})
+    if ends:
+        layouts = {layout for _, layout in ends.values()}
+        nx, ny, radial = next(iter(layouts))
+        tries = [(nx, ny, radial)] + ([(ny, nx, radial)] if nx != ny else [])
+    else:
+        tries = [(_interface_counts if interface else _counts)(sections, size)]
+    best = None
+    for nx, ny, radial in tries:
+        count = (len(sections) - 1) * (nx * ny + radial * 2 * (nx + ny))
+        if count > _MAX_CELLS:
+            raise GridMeshError(f"the sweep needs {count} elements; use a larger element size")
+        points, faces, n = _place(sections, nx, ny, radial, interface)
+        orders, error = {}, 0.0
+        for end, (nodes, layout) in ends.items():
+            got = _adopt(points[end], (nx, ny, radial), np.asarray(nodes, float), layout)
+            if got is None:
+                raise GridMeshError("the two ends of the sweep are laid out differently")
+            orders[end], error = got[0], max(error, got[1])
+        if best is None or error < best[0]:
+            best = (error, nx, ny, radial, count, points, faces, n, orders)
+    _, nx, ny, radial, count, points, faces, n, orders = best
+    for end, order in orders.items():
+        points[end] = np.asarray(ends[end][0], float)[order]
     points = points.reshape(-1, 3)
     cells = np.empty((count, 8), dtype=np.int64)
     for k in range(len(sections) - 1):

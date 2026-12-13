@@ -74,8 +74,6 @@ def test_region_methods_and_their_limits():
     assert result.ok, result.text()
     assert result.mesh.check().pieces == 1
     cuts = [((0, 0, 15.0), (0, 0, 1)), ((0, 0, 30.0), (0, 0, 1)), ((0, 0, 45.0), (0, 0, 1))]
-    with pytest.raises(gm.GridMeshError, match="between two swept regions"):
-        gm.compute_body(points, triangles, 1.5, cuts=cuts)
     with pytest.raises(gm.GridMeshError, match="one so far"):
         gm.compute_body(points, triangles, 1.5, cuts=cuts[:2], methods={2: "overlay"})
     with pytest.raises(gm.GridMeshError, match="lies between two"):
@@ -105,3 +103,16 @@ def test_a_box_of_quads_split_in_two_is_cut_along_any_section():
         for z in (5.0, 13.0):
             regions, _ = rg.split(block.points, tri, [((4, 4, z), (0, 0, 1))])
             assert len(regions) == 2
+
+
+def test_swept_regions_that_meet_share_the_nodes_of_their_cut():
+    points, triangles, _ = bulb_ends()
+    cuts = [((0, 0, 15.0), (0, 0, 1)), ((0, 0, 30.0), (0, 0, 1)), ((0, 0, 45.0), (0, 0, 1))]
+    result = gm.compute_body(points, triangles, 1.5, cuts=cuts)
+    report = result.report
+    assert result.ok, report.text()
+    assert report.regions == 4 and report.negative_cells == 0
+    assert result.mesh.check().pieces == 1
+    text = report.text()
+    assert "region 2: swept" in text and "region 3: swept" in text
+    assert "nodes shared on 3 cut(s)" in text

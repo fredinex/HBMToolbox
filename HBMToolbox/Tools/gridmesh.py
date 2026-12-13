@@ -439,7 +439,7 @@ def _end_pair(ends):
     return caps
 
 
-def _sweep(points, triangles, size, ends, t0, interface=False):
+def _sweep(points, triangles, size, ends, t0, interface=False, fixed=None):
     from ._sweep_ogrid import loft
     from ._sweep_sections import sections
 
@@ -452,12 +452,20 @@ def _sweep(points, triangles, size, ends, t0, interface=False):
     local = points - offset
     contours = sections(local, triangles, start, end, size)
     phase("Building the swept hexahedra")
-    mesh = loft(contours, size, interface=interface)
+    fixed_in = {k: (np.asarray(nodes, float), layout) for k, (nodes, layout)
+                in (fixed or {}).items()}
+    fixed = {k: (nodes - offset, layout) for k, (nodes, layout) in fixed_in.items()}
+    mesh = loft(contours, size, interface=interface, ends=fixed)
     phase("Checking the swept mesh")
     locator = SurfaceLocator(local, triangles)
     deviation = _distances(locator, mesh.points[mesh.skin()].mean(axis=1))
     mesh.points += offset
     mesh.sweep.frames = [(c + offset, n, a) for c, n, a in mesh.sweep.frames]
+    for k, (nodes, _layout) in fixed.items():
+        # the nodes taken over, bit for bit (not moved there and back by the offset)
+        section = mesh.sweep.section(mesh.points, k)
+        nearest = np.linalg.norm(section[:, None] - nodes[None] - offset, axis=2).argmin(axis=1)
+        section[:] = fixed_in[k][0][nearest]
     cells = mesh.cells
     kind = np.full(len(cells), _HEX)
     sj = _quality(mesh.points[cells], kind)
