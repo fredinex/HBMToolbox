@@ -45,8 +45,10 @@ _SIDE_TRIES = ((1, 0), (2, 0), (1, 2), (2, 3), (4, 6))
 #: The first cut's settings tried: the first two of :data:`.gridmesh._CUT_TRIES` and its
 #: short columns (the last two), for a body that narrows over the cut.
 _MAIN_TRIES = (0, 1, -2, -1)
-#: Turns beyond this angle from the first cut's frame are not tried.
+#: Turns beyond this angle from the first cut's frame are not tried, nor more than
+#: :data:`_TURNS_PER_CUT` per cut (the nearest).
 _TURN_LIMIT = 80.0
+_TURNS_PER_CUT = 3
 
 
 def _frame(shared, inward):
@@ -222,7 +224,8 @@ def _turns(body, layout, h, gap, columns):
     for F in layout.frames[1:]:
         near = sorted(((np.degrees(Rotation.from_matrix(q @ F @ F0.T).magnitude()), i)
                        for i, q in enumerate(_CUBE)), key=lambda a: a[0])
-        options.append([_CUBE[i] for angle, i in near if angle < _TURN_LIMIT])
+        options.append([_CUBE[i] for angle, i in near if angle < _TURN_LIMIT]
+                       [:_TURNS_PER_CUT] or [_CUBE[near[0][1]]])
     zones = layout.zones(h, gap, columns)
     best = None
     for combo in itertools.product(*options):
@@ -249,7 +252,11 @@ def region_overlay(points, triangles, size, cuts, smooth, shape, max_seconds, t0
 
     layout = _Layout(cuts)
     phase("Filling the region with tetrahedra for its warp")
-    body = _Body(points, triangles, size)
+    try:
+        body = _Body(points, triangles, size)
+    except ValueError as exc:                      # the tetrahedra could not be made
+        raise GridMeshError(f"a region with several cuts could not be warped: {exc}") \
+            from None
     best, tried = None, 0
     turns = None
     for gap, fit, column, grow in (gm._CUT_TRIES[i] for i in _MAIN_TRIES):
