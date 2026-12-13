@@ -809,8 +809,9 @@ def hull_surface(deck, hull_parts) -> tuple[np.ndarray, np.ndarray]:
 
 def cut_across(points, triangles, point) -> tuple[np.ndarray, np.ndarray]:
     """A cut for :func:`compute_body`'s ``cuts`` across the body at ``point`` (a picked
-    surface node, say): ``(centre, normal)`` of the smallest section there, within 60
-    degrees of the body's long axis."""
+    surface node, say): ``(centre, normal)`` of the smallest section round the middle of
+    the body there (half way along a ray from the point into the body), in any direction --
+    across a branch as well as across the body's length."""
     from ._regions import across
 
     return across(points, triangles, point)

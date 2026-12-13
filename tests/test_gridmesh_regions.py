@@ -73,9 +73,6 @@ def test_region_methods_and_their_limits():
     result = gm.compute_body(points, triangles, 1.5, cuts=one)
     assert result.ok, result.text()
     assert result.mesh.check().pieces == 1
-    cuts = [((0, 0, 15.0), (0, 0, 1)), ((0, 0, 30.0), (0, 0, 1)), ((0, 0, 45.0), (0, 0, 1))]
-    with pytest.raises(gm.GridMeshError, match="one so far"):
-        gm.compute_body(points, triangles, 1.5, cuts=cuts[:2], methods={2: "overlay"})
     with pytest.raises(gm.GridMeshError, match="lies between two"):
         gm.compute_body(points, triangles, 1.5, cuts=one, methods={1: "sweep"})
     with pytest.raises(gm.GridMeshError, match="no region 5"):
@@ -87,9 +84,17 @@ def test_a_cut_across_the_body_at_a_surface_point():
     triangles = gm._oriented(points, triangles)
     surface_point = points[np.argmin(np.abs(points[:, 2] - 20) + np.abs(points[:, 1]))]
     centre, normal = gm.cut_across(points, triangles, surface_point)
-    assert abs(normal[2]) == pytest.approx(1.0, abs=1e-6)       # across the tube
-    assert np.linalg.norm(centre[:2]) < 0.05                    # at its axis
-    assert centre[2] == pytest.approx(surface_point[2], abs=1e-6)
+    assert abs(normal[2]) > np.cos(np.radians(1.5))             # across the tube
+    assert np.linalg.norm(centre[:2]) < 0.1                     # at its axis
+    assert centre[2] == pytest.approx(surface_point[2], abs=0.5)
+
+
+def test_a_cut_across_a_bend_at_a_surface_point():
+    points, triangles, frame, _length = bent_tube()
+    at, side, along = frame(12.0 + 30.0 * np.radians(45))
+    centre, normal = gm.cut_across(points, triangles, at + 5.0 * side)
+    assert abs(normal @ along) > np.cos(np.radians(5))         # across the bend there
+    assert np.linalg.norm(centre - at) < 0.5
 
 
 def test_a_box_of_quads_split_in_two_is_cut_along_any_section():
@@ -116,3 +121,55 @@ def test_swept_regions_that_meet_share_the_nodes_of_their_cut():
     text = report.text()
     assert "region 2: swept" in text and "region 3: swept" in text
     assert "nodes shared on 3 cut(s)" in text
+
+
+def bent_tube(bend=90.0, radius=5.0, arc=30.0, straight=12.0, n=40, stations=49):
+    """A tube of ``radius`` along a centreline: straight up ``z`` for ``straight``, a bend
+    of ``bend`` degrees about ``y`` on a circle of radius ``arc``, straight again; flat
+    caps."""
+    turn = np.radians(bend)
+    length = 2 * straight + arc * turn
+    phi = np.arange(n) * (2 * np.pi / n)
+
+    def frame(s):
+        if s <= straight:
+            return np.array([0.0, 0, s]), np.array([1.0, 0, 0]), np.array([0, 0, 1.0])
+        a = min(s - straight, arc * turn) / arc
+        c = np.array([arc - arc * np.cos(a), 0, straight + arc * np.sin(a)])
+        t = np.array([np.sin(a), 0, np.cos(a)])
+        u = np.array([np.cos(a), 0, -np.sin(a)])
+        return (c + max(0.0, s - straight - arc * turn) * t), u, t
+
+    points, faces = [], []
+    for row, s in enumerate(np.linspace(0, length, stations)):
+        c, u, _t = frame(s)
+        v = np.array([0, 1.0, 0])
+        points.extend(c + radius * (np.cos(phi)[:, None] * u + np.sin(phi)[:, None] * v))
+        if row:
+            for j in range(n):
+                a, b = (row - 1) * n + j, (row - 1) * n + (j + 1) % n
+                faces.extend([(a, b, b + n), (a, b + n, a + n)])
+    for station in (0, stations - 1):
+        ring = np.arange(station * n, (station + 1) * n)
+        centre = len(points)
+        points.append(np.mean([points[i] for i in ring], axis=0))
+        for j in range(n):
+            a, b = ring[j], ring[(j + 1) % n]
+            faces.append((centre, a, b) if station else (centre, b, a))
+    return np.array(points), np.array(faces), frame, length
+
+
+def test_a_region_on_the_grid_between_cuts_at_an_angle():
+    """The bend between two cuts 60 degrees apart meshed on one warped grid, its nodes on
+    both cuts shared with the straight ends."""
+    points, triangles, frame, _length = bent_tube()
+    cuts = []
+    for s in (12.0 + 30.0 * np.radians(15), 12.0 + 30.0 * np.radians(75)):
+        centre, _u, along = frame(s)
+        cuts.append((centre, along))
+    result = gm.compute_body(points, triangles, 1.0, cuts=cuts, methods={2: "overlay"})
+    report = result.report
+    assert result.ok, report.text()
+    assert report.negative_cells == 0 and report.min_jacobian > gm.TARGET_JACOBIAN
+    assert result.mesh.check().pieces == 1 and not result.mesh.check().findings
+    assert "2 cuts on a warped grid" in report.text()

@@ -1490,7 +1490,9 @@ regions use them, so the result is one mesh without tied contacts. On the overla
 the grid is turned to the cut, its core keeps to the cut's core for a few layers and then
 widens by a cell per layer; several grid positions are tried until no element is below the
 target. :func:`~HBMToolbox.Tools.gridmesh.cut_across` gives a cut across the body at a
-picked surface point (the plane of the smallest section there).
+picked surface point: a ray from the point into the body finds the middle there, and the
+plane of the smallest section round that middle is taken, in any direction -- across a
+femoral neck as well as across the shaft.
 
 .. code-block:: python
 
@@ -1502,10 +1504,25 @@ picked surface point (the plane of the smallest section there).
 ``methods={region: "sweep" | "overlay"}`` (regions numbered from 1 as the cuts leave
 them) chooses otherwise. Swept regions that meet are swept one after the other, each
 taking the nodes of the cut it shares with the one before (the same core and ring), so a
-long body can be cut where its cross-section changes. For now a region on the overlay grid
-has one cut and a swept region two. A femur of a body model cut below the trochanters
-and above the condyles, at 3 mm: 31 680 hexahedra, smallest scaled Jacobian 0.46, the shaft
-swept and both ends on the overlay grid, 224 nodes shared on the two cuts, in 17 s.
+long body can be cut where its cross-section changes. A region between two cuts that cannot
+be swept (not a tube there: a branch) goes on the overlay grid, unless ``methods`` asked
+for the sweep.
+
+A region on the overlay grid may have several cuts at angles to each other, a branch or a
+bend. One grid fits one cut, so the region is meshed in a warped space in which every cut is
+a plane of the grid: near each cut the warp turns the region by a right angle or none
+(whichever bends it least) and scales it so that the cut's core cells are the first cut's;
+in between, the turn and the scale are spread over the region on tetrahedra of it, and the
+warp is the field whose gradient is closest to them. The grid is filled there with a column
+over every cut's core, smoothed, taken back through the warp and smoothed again in the body;
+the cuts' nodes stay as they were laid out. A cut near a branch keeps a short column (a
+cell or two), so the body beside it keeps its grid.
+
+A femur of a body model cut below the trochanters and above the condyles, at 3 mm: 31 680
+hexahedra, smallest scaled Jacobian 0.46, the shaft swept and both ends on the overlay grid,
+224 nodes shared on the two cuts, in 17 s. Cut across the femoral neck as well, the head is
+a region of its own and the trochanters a region with two cuts (on a warped grid): 29 282
+hexahedra, smallest 0.39, 306 shared nodes, in 26 s.
 
 Smooth bodies (sphere, ellipsoid, torus, rounded box) come out with a smallest scaled Jacobian
 of 0.6, no negative element, a volume within 2 % of the surface's and boundary faces within

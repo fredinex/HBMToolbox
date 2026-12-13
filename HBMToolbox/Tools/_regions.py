@@ -138,9 +138,19 @@ def _cut(region, loop_edges, d, normal, k):
     a, b = edges[loop_edges].T
     t = d[a] / (d[a] - d[b])
     new = points[a] + t[:, None] * (points[b] - points[a])
+    # a crossing on a corner (the plane through a node) is that corner: no point on top
+    # of it, and the triangles that would have no area are left out below
+    length = np.linalg.norm(points[b] - points[a], axis=1)
+    near = 1e-9 * max(float(np.ptp(points, axis=0).max()), 1.0)
+    at_a, at_b = t * length <= near, (1 - t) * length <= near
+    at_b &= ~at_a
+    fresh = ~(at_a | at_b)
+    ids = np.empty(len(loop_edges), dtype=np.int64)
+    ids[at_a], ids[at_b] = a[at_a], b[at_b]
+    ids[fresh] = len(points) + np.arange(int(fresh.sum()))
     vid = np.full(len(edges), -1, dtype=np.int64)
-    vid[loop_edges] = len(points) + np.arange(len(loop_edges))
-    pts = np.vstack([points, new])
+    vid[loop_edges] = ids
+    pts = np.vstack([points, new[fresh]])
     above = d > 0
     out_tri, out_tag = [], []
     for f in range(len(tri)):
@@ -158,11 +168,13 @@ def _cut(region, loop_edges, d, normal, k):
         p20 = vid[_edge_row(edges, v2, v0)]
         if p01 < 0 or p20 < 0:
             raise GridMeshError("a triangle is cut by the section loop on one edge only")
-        out_tri += [(v0, p01, p20), (p01, v1, v2), (p01, v2, p20)]
-        out_tag += [region.tag[f]] * 3
+        for piece in ((v0, p01, p20), (p01, v1, v2), (p01, v2, p20)):
+            if len(set(piece)) == 3:
+                out_tri.append(piece)
+                out_tag.append(region.tag[f])
     out_tri = np.asarray(out_tri, dtype=np.int64)
     out_tag = np.asarray(out_tag, dtype=np.int64)
-    loop_ids = len(points) + np.arange(len(loop_edges))
+    loop_ids = ids[ids != np.roll(ids, 1)] if len(np.unique(ids)) > 1 else ids[:1]
     # the sides: triangles joined across edges that are not on the loop
     side = _sides(out_tri, loop_ids)
     up = np.zeros(len(pts), dtype=bool)
@@ -185,7 +197,7 @@ def _cut(region, loop_edges, d, normal, k):
         remap[used] = np.arange(len(used))
         out.append((is_up, Region(pts[used], remap[t_all], g_all)))
     out.sort(key=lambda r: r[0])
-    return out[0][1], out[1][1], new
+    return out[0][1], out[1][1], pts[loop_ids]
 
 
 def _edge_row(edges, u, v):
@@ -301,7 +313,8 @@ def mesh_regions(points, triangles, size, cuts, methods=None, *, smooth=60, shap
     Swept regions that meet are swept one after the other along their chain, each taking
     the nodes of the cut it shares with the one before.
 
-    Restrictions: an overlay region has one cut, a swept region two.
+    An overlay region with several cuts (a branch) is meshed on a warped grid
+    (:mod:`._region_grid`). A swept region lies between two cuts.
     """
     from . import gridmesh as gm
     from ._sweep_ogrid import interface
@@ -316,7 +329,7 @@ def mesh_regions(points, triangles, size, cuts, methods=None, *, smooth=60, shap
     phase("Cutting the body into regions")
     regions, done = split(points, triangles, cuts)
     methods = dict(methods or {})
-    kinds = []
+    kinds, chosen = [], set(methods)
     for i, region in enumerate(regions):
         kind = methods.pop(i + 1, "sweep" if len(region.cuts) == 2 else "overlay")
         if kind not in ("sweep", "overlay"):
@@ -324,10 +337,6 @@ def mesh_regions(points, triangles, size, cuts, methods=None, *, smooth=60, shap
         if kind == "sweep" and len(region.cuts) != 2:
             raise GridMeshError(f"region {i + 1} has {len(region.cuts)} cut(s); a swept region "
                                 "lies between two")
-        if kind == "overlay" and len(region.cuts) > 1:
-            raise GridMeshError(f"region {i + 1} lies between {len(region.cuts)} cuts; a region "
-                                "on the overlay grid has one so far (sweep it, or cut it "
-                                "differently)")
         kinds.append(kind)
     if methods:
         raise GridMeshError(f"there is no region {min(methods)}: the cuts make "
@@ -340,9 +349,17 @@ def mesh_regions(points, triangles, size, cuts, methods=None, *, smooth=60, shap
         # a cut shared with a sweep done already: its nodes, as they are
         fixed = {end: (shared[k].points, (shared[k].nx, shared[k].ny, shared[k].radial))
                  for k, end in ((first, 0), (last, -1)) if k in shared}
-        got = gm._sweep(region.points, region.triangles, size,
-                        (region.cap(first), region.cap(last)), t0, interface=True,
-                        fixed=fixed)
+        try:
+            got = gm._sweep(region.points, region.triangles, size,
+                            (region.cap(first), region.cap(last)), t0, interface=True,
+                            fixed=fixed)
+        except GridMeshError as exc:
+            if i + 1 in chosen:
+                raise GridMeshError(f"region {i + 1} cannot be swept: {exc}") from None
+            # not a tube between its cuts (a branch, say): the overlay grid takes it
+            kinds[i] = "overlay"
+            notes.append(f"region {i + 1}: not swept ({exc})")
+            continue
         mesh = got.mesh
         layout = mesh.sweep
         for k, end in ((first, 0), (last, -1)):
@@ -361,12 +378,22 @@ def mesh_regions(points, triangles, size, cuts, methods=None, *, smooth=60, shap
         if kind != "overlay":
             continue
         phase(f"Meshing region {i + 1} of {len(regions)} on the overlay grid")
-        (k,) = region.cuts
-        cut = done[k - 1]
-        side = np.sign((region.points.mean(axis=0) - cut.point) @ cut.normal) or 1.0
-        mesh, kind_of, more = gm._region_overlay(
-            region.points, region.triangles, size, shared[k], side * cut.normal, smooth,
-            shape, max_seconds, t0, engine)
+        mine = []
+        for k in region.cuts:
+            cut = done[k - 1]
+            mine.append((shared[k], _inward(region, k, cut.normal), cut.loop))
+        if len(mine) == 1:
+            mesh, kind_of, more = gm._region_overlay(
+                region.points, region.triangles, size, mine[0][0], mine[0][1], smooth,
+                shape, max_seconds, t0, engine)
+        else:
+            from ._region_grid import region_overlay
+
+            # the largest section sets the grid
+            mine.sort(key=lambda c: -len(c[0].points))
+            mesh, kind_of, more = region_overlay(
+                region.points, region.triangles, size, mine, smooth, shape, max_seconds,
+                t0, engine)
         parts.append((mesh, kind_of))
         notes.append(f"region {i + 1}: overlay grid, {len(mesh.cells)} elements"
                      + (f" ({'; '.join(more)})" if more else ""))
@@ -392,6 +419,13 @@ def mesh_regions(points, triangles, size, cuts, methods=None, *, smooth=60, shap
     return gm.GridMesh(whole, report)
 
 
+def _inward(region, k, normal):
+    """The cut ``k``'s normal turned into ``region``: against its cap's outward winding."""
+    tri = region.points[region.triangles[region.cap(k)]]
+    out = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]).sum(axis=0)
+    return -normal if float(out @ normal) > 0 else normal
+
+
 def _chained(sweeps, regions):
     """The swept regions ``sweeps`` in an order in which each shares at most one cut with
     those before it: along each chain of sweeps that meet, from one end."""
@@ -409,47 +443,82 @@ def _chained(sweeps, regions):
     return order
 
 
-def across(points, triangles, point, *, cone: float = 60.0) -> tuple[np.ndarray, np.ndarray]:
+def across(points, triangles, point) -> tuple[np.ndarray, np.ndarray]:
     """A cut across the body at ``point`` (e.g. a picked surface node): ``(centre,
-    normal)``, the plane of the smallest section within ``cone`` degrees of the body's long
-    axis, through the centre of that section near ``point``."""
+    normal)``. From the point a ray goes into the body to the surface opposite; through
+    the middle of it the plane of the smallest section that goes round that middle, in
+    any direction, is taken, and then turned a little more and moved through its section's
+    centre while that makes the section smaller."""
+    from .gridmesh import _oriented
+
     points = np.asarray(points, dtype=float).reshape(-1, 3)
-    triangles = np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
+    triangles = _oriented(points, np.asarray(triangles, dtype=np.int64).reshape(-1, 3))
     region = Region(points, triangles, np.zeros(len(triangles), dtype=np.int64))
-    centre = np.asarray(point, dtype=float)
-    normal = _long_axis(points)
-    best = None
     edges = _edges(triangles)
-    for spread, count in ((np.radians(cone), 6), (np.radians(cone) / 6, 4)):
-        axis = normal if best is None else best[1]
+    middle = _middle(points, triangles, np.asarray(point, dtype=float))
+    best = None
+    for n in _directions(160):
+        got = _section_through(region, middle, n, edges, around=True)
+        if got is not None and (best is None or got[0] < best[0]):
+            best = got
+    if best is None:
+        raise GridMeshError("no plane through the point cuts the body round it")
+    for spread in np.radians([8.0, 3.0, 1.0]):
+        axis = best[1]
         u = np.cross(axis, np.eye(3)[np.argmin(np.abs(axis))])
         u /= np.linalg.norm(u)
         v = np.cross(axis, u)
-        candidates = [axis]
-        for tilt in np.linspace(spread / count, spread, count):
-            for turn in np.linspace(0, np.pi, 2 * count, endpoint=False):
-                candidates.append(np.cos(tilt) * axis
-                                  + np.sin(tilt) * (np.cos(turn) * u + np.sin(turn) * v))
-        for n in candidates:
-            got = _section_through(region, centre if best is None else best[2], n, edges)
-            if got is not None and (best is None or got[0] < best[0]):
+        for turn in np.linspace(0, 2 * np.pi, 8, endpoint=False):
+            n = np.cos(spread) * axis + np.sin(spread) * (np.cos(turn) * u + np.sin(turn) * v)
+            got = _section_through(region, best[2], n, edges, around=True)
+            if got is not None and got[0] < best[0]:
                 best = got
-        if best is None:
-            raise GridMeshError("no plane through the point cuts the body")
-        centre = best[2]
     return best[2], best[1]
 
 
-def _long_axis(points):
-    q = points - points.mean(axis=0)
-    return np.linalg.eigh(q.T @ q)[1][:, -1]
+def _directions(count):
+    """``count`` directions spread evenly over a half sphere."""
+    k = np.arange(count) + 0.5
+    z = k / count
+    turn = np.pi * (1 + 5 ** 0.5) * k
+    r = np.sqrt(1 - z * z)
+    return np.stack([r * np.cos(turn), r * np.sin(turn), z], axis=1)
 
 
-def _section_through(region, point, normal, edges):
+def _middle(points, triangles, point):
+    """The middle of the ray from the surface point ``point`` into the body to the surface
+    opposite (the point itself when the ray finds none)."""
+    tri = points[triangles]
+    normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    nearest = np.argsort(np.linalg.norm(tri.mean(axis=1) - point, axis=1))[:6]
+    inward = -normals[nearest].sum(axis=0)
+    if not np.linalg.norm(inward) > 0:
+        return point
+    inward /= np.linalg.norm(inward)
+    # Moeller-Trumbore against every triangle
+    e1, e2 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    p = np.cross(inward, e2)
+    det = np.einsum("ij,ij->i", e1, p)
+    ok = np.abs(det) > 1e-14
+    inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+    s = point - tri[:, 0]
+    u = np.einsum("ij,ij->i", s, p) * inv
+    q = np.cross(s, e1)
+    v = (q @ inward) * inv
+    t = np.einsum("ij,ij->i", e2, q) * inv
+    scale = float(np.ptp(points, axis=0).max())
+    hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-6 * scale)
+    if not hit.any():
+        return point
+    return point + 0.5 * float(t[hit].min()) * inward
+
+
+def _section_through(region, point, normal, edges, around=False):
     """``(area, normal, centre)`` of the section loop of the plane through ``point`` with
-    ``normal`` that holds the point (or passes nearest to it)."""
+    ``normal`` that holds the point (or passes nearest to it; with ``around`` only one that
+    holds it)."""
     got = _loop(region, point, normal, edges)
-    if got is None:
+    if got is None or (around and got[0] > 0):
         return None
     _, loop, d = got
     a, b = edges[0][loop].T
