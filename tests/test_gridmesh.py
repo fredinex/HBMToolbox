@@ -78,11 +78,24 @@ BODIES = {
 }
 
 
-@pytest.fixture(scope="module", params=sorted(BODIES))
+def _compiled() -> bool:
+    return gm._Engine(None).module is not None
+
+
+BACKENDS = ["python", pytest.param("rust:strict", marks=pytest.mark.skipif(
+    not _compiled(), reason="the compiled smoothing is not built"))]
+
+
+@pytest.fixture(scope="module", params=[(n, b) for n in sorted(BODIES) for b in
+                                        ("python", "rust:strict")],
+                ids=lambda p: f"{p[0]}-{p[1]}")
 def body(request):
-    make, size, volume = BODIES[request.param]
+    name, backend = request.param
+    if backend == "rust:strict" and not _compiled():
+        pytest.skip("the compiled smoothing is not built")
+    make, size, volume = BODIES[name]
     points, tri = make()
-    return request.param, points, tri, size, volume, gm.compute_body(points, tri, size)
+    return name, points, tri, size, volume, gm.compute_body(points, tri, size, backend=backend)
 
 
 def test_every_body_is_a_sound_mesh_of_the_right_volume(body):
@@ -633,3 +646,64 @@ def test_a_volume_that_is_off_meshes_the_body_again(monkeypatch):
     result = gm.compute_body(points, tri, 2.5)
     assert len(tries) == 4
     assert any("the volume is off in each" in r for r in result.report.repairs)
+
+
+# ---- the compiled smoothing ---------------------------------------------------------------
+pytestmark_compiled = pytest.mark.skipif(not _compiled(),
+                                         reason="the compiled smoothing is not built")
+
+
+@pytestmark_compiled
+@pytest.mark.parametrize("name", ["sphere", "torus", "rounded box"])
+def test_both_backends_give_meshes_of_the_same_quality_volume_and_surface_deviation(name):
+    from HBMToolbox.Tools.blockmesh import _volumes
+
+    points, tri = BODIES[name][0]()
+    py = gm.compute_body(points, tri, 1.0, backend="python")
+    rs = gm.compute_body(points, tri, 1.0, backend="rust:strict")
+    assert py.report.cells == rs.report.cells
+    a, b = py.scaled_jacobians(), rs.scaled_jacobians()
+    assert abs(a.min() - b.min()) < 0.05 and abs(np.median(a) - np.median(b)) < 0.02
+    va, vb = (float(_volumes(r.mesh.points, r.mesh.cells).sum()) for r in (py, rs))
+    assert abs(va / vb - 1.0) < 2e-3
+    assert abs(py.report.max_deviation - rs.report.max_deviation) < 0.1
+    assert abs(py.report.mean_deviation - rs.report.mean_deviation) < 0.02
+    assert py.ok == rs.ok
+
+
+@pytestmark_compiled
+def test_the_compiled_smoothing_is_deterministic_and_stops_where_progress_raises():
+    points, tri = sphere(10.0, 12)
+    a = gm.compute_body(points, tri, 2.0, backend="rust:strict")
+    b = gm.compute_body(points, tri, 2.0, backend="rust:strict")
+    assert np.array_equal(a.mesh.points, b.mesh.points)
+    heard = []
+
+    def stop(text):
+        heard.append(text)
+        if "Smoothing" in text and len(heard) > 3:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        gm.compute_body(points, tri, 2.0, backend="rust:strict", progress=stop)
+
+
+@pytestmark_compiled
+def test_a_fault_of_the_compiled_code_falls_back_to_python_unless_strict(monkeypatch):
+    points, tri = sphere(10.0, 12)
+
+    class PanicException(BaseException):
+        pass
+
+    def broken(self):
+        raise PanicException("boom")
+
+    monkeypatch.setattr(gm._Smoother, "_compiled", broken)
+    assert gm.compute_body(points, tri, 2.0).ok          # Python took over
+    with pytest.raises(PanicException):
+        gm.compute_body(points, tri, 2.0, backend="rust:strict")
+
+
+def test_an_unknown_backend_is_refused():
+    with pytest.raises(ValueError, match="backend"):
+        gm.compute_body(*sphere(10.0, 12), 2.0, backend="gpu")

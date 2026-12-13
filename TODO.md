@@ -78,12 +78,18 @@ have, and says which.
       *Waits on:* those materials becoming modelled keywords (DynaParser,
       "Broader keyword coverage").
 
-- [ ] **Hex mesher run time.** A shifted-grid retry keeps the split cells for
-      thin parts, and a hard case (a muscle remeshed at 4 mm, four grid positions)
-      takes about 8 minutes, most of it smoothing. Port the smoothing to Rust, as
-      the tet refinement was.
-- [ ] **Tet mesher: `remesh_surface` and `recover` to Rust.** Since the
-      refinement runs in Rust these two Python stages are most of the run time.
+- [ ] **Mesher run time: what is left in Python.** The smoothing of the hex mesher and the
+      tet mesher's surface remeshing, recovery and refinement are compiled (2026-12-13).
+      Left: the hex mesher's closest-point queries outside the smoothing (pillow, merging;
+      1.7 s of 4.7 s on an organ -- routing `SurfaceLocator.nearest` to the compiled
+      structure is cheap), the tet mesher's Delaunay start (scipy) and seeding, and the
+      feature-line search of the surface remeshing.
+- [ ] **The compiled recovery's order hangs on CPython's set layout.** To give the very
+      tets of the Python recovery, the Rust code reproduces how CPython lays out a small set
+      of ints (the cavity front's order). A Python release that changes that would make the
+      two differ in order again (`test_backends_agree` would fail). The refinement's outcome
+      on the gap hull depends on that order (a sorted front ends short of 7 deg); a front
+      order that is both well defined and as good would free both from it.
 - [ ] **Quadratic tets with curved edges.** Mass, quality, clearance and anatomy
       read a tet10 as its chord tet (`Tools._faces.solid_corners`); only
       `solid_volumes` integrates the quadratic map.

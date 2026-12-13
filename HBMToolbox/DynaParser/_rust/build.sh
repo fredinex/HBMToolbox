@@ -49,7 +49,8 @@ echo "installed $(basename "$dest") into HBMToolbox/DynaParser/"
 PYTHONPATH="$root" "$py" - <<'PY'
 from HBMToolbox.DynaParser import _dynaparser_rs as m
 
-required = ("version", "scan_blocks", "parse_block", "format_table_rows", "refine_tets")
+required = ("version", "scan_blocks", "parse_block", "format_table_rows", "refine_tets",
+            "remesh_surface", "recover_tets", "GridSmoother", "GridSurface")
 missing = [name for name in required if not hasattr(m, name)]
 if missing:
     raise SystemExit(f"build is missing entry points: {missing}")

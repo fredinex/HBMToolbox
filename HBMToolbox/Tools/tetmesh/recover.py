@@ -44,6 +44,7 @@ Everything geometric is decided by the exact predicates of
 
 from __future__ import annotations
 
+import logging
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -55,6 +56,8 @@ from ._recover_predicates import improper, orient, orient_many
 from .hull import PreparedHull
 
 __all__ = ["RecoveryError", "TetResult", "tetrahedralize"]
+
+logger = logging.getLogger(__name__)
 
 #: The faces of a tet ``(v0, v1, v2, v3)`` that has positive orientation, each
 #: wound so that the fourth vertex lies on the side the right-hand normal points
@@ -131,6 +134,11 @@ def _inward(t) -> list[tuple]:
     return [(t[i], t[j], t[k]) for i, j, k in _INWARD]
 
 
+_OUT_OF_TIME = ("the time allowed was over before the start mesh was made "
+                "(slow where many nodes lie on regular circles or grids); allow "
+                "more, or give the hull fewer elements")
+
+
 class OutOfTime(RecoveryError):
     """The time allowed was over before the hull's triangles were all in the mesh."""
 
@@ -201,6 +209,39 @@ class _Stuck(Exception):
     """The front cannot be advanced (``reason`` says why)."""
 
 
+_M64 = (1 << 64) - 1
+
+
+def _seed_state(seed: int) -> list:
+    return [((seed * 0x9E3779B97F4A7C15) & _M64) | 1]
+
+
+def _permutation(state: list, n: int) -> list[int]:
+    """A shuffle of ``range(n)`` (Fisher-Yates over xorshift64*; the compiled fill's too)."""
+    order = list(range(n))
+    s = state[0]
+    for i in range(n - 1, 0, -1):
+        s ^= s >> 12
+        s ^= (s << 25) & _M64
+        s ^= s >> 27
+        j = ((s * 0x2545F4914F6CDD1D) & _M64) % (i + 1)
+        order[i], order[j] = order[j], order[i]
+    state[0] = s
+    return order
+
+
+def _dot3(u, v):
+    """Dot product over the last axis, summed in a fixed order (no BLAS: the compiled fill
+    reproduces these floats bit for bit, which decides ties between candidates)."""
+    return u[..., 0] * v[..., 0] + u[..., 1] * v[..., 1] + u[..., 2] * v[..., 2]
+
+
+def _cross3(u, v):
+    return np.stack([u[..., 1] * v[..., 2] - u[..., 2] * v[..., 1],
+                     u[..., 2] * v[..., 0] - u[..., 0] * v[..., 2],
+                     u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0]], axis=-1)
+
+
 class _Filler:
     """Fill a closed front of oriented faces with tets, by advancing it.
 
@@ -214,7 +255,8 @@ class _Filler:
     def __init__(self, rec: _Recovery, faces, *, steiner: bool, mode: str = "small"):
         self.rec = rec
         self.mode = mode
-        self.rng = np.random.default_rng(int(mode[4:]) if mode.startswith("rand") else 0)
+        # an own generator, so that the compiled fill can draw the very same orders
+        self.rng = _seed_state(int(mode[4:]) if mode.startswith("rand") else 0)
         self.seq: dict[tuple, int] = {}
         self.counter = 0
         self.mesh = rec.mesh
@@ -261,12 +303,13 @@ class _Filler:
         x0 = arr[x]
         a, b = arr[y] - x0, arr[z] - x0
         c = arr[cand] - x0
-        axb = np.cross(a, b)
-        det = c @ axb
-        num = ((a @ a) * (np.cross(b, c) @ axb) + (b @ b) * (np.cross(c, a) @ axb)
-               + (c * c).sum(axis=1) * (axb @ axb))
+        axb = _cross3(a, b)
+        det = _dot3(c, axb)
+        nn = _dot3(axb, axb)
+        num = (_dot3(a, a) * _dot3(_cross3(b, c), axb) + _dot3(b, b) * _dot3(_cross3(c, a), axb)
+               + _dot3(c, c) * nn)
         with np.errstate(divide="ignore", invalid="ignore"):
-            h = num / (2.0 * det * np.sqrt(axb @ axb))
+            h = num / (2.0 * det * np.sqrt(nn))
         h = np.where(np.isfinite(h), h, np.inf)
         return cand[np.argsort(h, kind="stable")]
 
@@ -335,8 +378,8 @@ class _Filler:
             arrays = self._arrays()
             keys, idx, _, _, verts = arrays
             arr = self.mesh.arr()
-            area = np.linalg.norm(np.cross(arr[idx[:, 1]] - arr[idx[:, 0]],
-                                           arr[idx[:, 2]] - arr[idx[:, 0]]), axis=1)
+            cr = _cross3(arr[idx[:, 1]] - arr[idx[:, 0]], arr[idx[:, 2]] - arr[idx[:, 0]])
+            area = np.sqrt(_dot3(cr, cr))
             if self.mode == "small":
                 order = np.argsort(area, kind="stable")
             elif self.mode == "large":
@@ -344,7 +387,7 @@ class _Filler:
             elif self.mode == "last":
                 order = np.argsort([-self.seq.get(k, 0) for k in keys], kind="stable")
             else:
-                order = self.rng.permutation(len(keys))
+                order = _permutation(self.rng, len(keys))
             # faces that found no tet are tried again only when the others are
             # done: re-testing them after every step would cost more than the
             # whole fill
@@ -378,15 +421,22 @@ class _Filler:
         if not self.steiner:
             raise _Stuck("no valid tet for the front and no Steiner point allowed")
         arr = self.mesh.arr()
-        centre = arr[arrays[4]].mean(axis=0)
+        centre = np.zeros(3)
+        for v in arrays[4]:               # summed one by one: the compiled fill does the same
+            centre = centre + arr[v]
+        centre = centre / len(arrays[4])
         budget_hit = False
         for i in order:
             face = keys[i]
             f = arr[list(face)]
-            fc = f.mean(axis=0)
-            n = np.cross(f[1] - f[0], f[2] - f[0])
-            n /= np.linalg.norm(n)
-            h = float(np.mean([np.linalg.norm(f[m] - f[(m + 1) % 3]) for m in range(3)]))
+            fc = (f[0] + f[1] + f[2]) / 3.0
+            n = _cross3(f[1] - f[0], f[2] - f[0])
+            n = n / np.sqrt(_dot3(n, n))
+
+            def _len(u, v):
+                d = u - v
+                return float(np.sqrt(_dot3(d, d)))
+            h = (_len(f[0], f[1]) + _len(f[1], f[2]) + _len(f[2], f[0])) / 3.0
             spots = [centre, 0.5 * (centre + fc), fc + 0.8 * h * n, fc + 0.4 * h * n,
                      fc + 1.6 * h * n]
             for p in spots:
@@ -441,9 +491,7 @@ class _Recovery:
 
     def in_time(self) -> None:
         if over(self.deadline):
-            raise OutOfTime("the time allowed was over before the start mesh was made "
-                            "(slow where many nodes lie on regular circles or grids); allow "
-                            "more, or give the hull fewer elements")
+            raise OutOfTime(_OUT_OF_TIME)
 
     def is_inside(self, p: np.ndarray) -> bool:
         """Is the point inside the hull? Crossing parity of a fixed skew ray."""
@@ -478,7 +526,8 @@ class _Recovery:
 
     # -- start -------------------------------------------------------------
 
-    def start(self):
+    def start_arrays(self):
+        """The points of the start mesh (hull, seeds, box) and its Delaunay simplices."""
         from scipy.spatial import Delaunay
 
         pts = np.asarray(self.prep.points, dtype=np.float64).reshape(-1, 3)
@@ -495,12 +544,17 @@ class _Recovery:
         allp = np.vstack([pts, self.seeds, box])
         first_box = self.n + len(self.seeds)
         self.box = set(range(first_box, first_box + 8))
+        self.first_box = first_box
         simp = Delaunay(allp).simplices.astype(np.int64)
         # a seed Qhull leaves out (a duplicate) is harmless; a hull point is not
         unused = sorted((set(range(self.n)) | self.box) - set(simp.ravel().tolist()))
         if unused:
             raise RecoveryError(f"Delaunay start dropped {len(unused)} point(s): "
                                 f"{unused[:6]}")
+        return allp, simp
+
+    def start(self):
+        allp, simp = self.start_arrays()
         self.mesh = _Mesh(allp)
         self.stats["tets_start"] = len(simp)
         self._load(simp)
@@ -594,7 +648,9 @@ class _Recovery:
         orders of the front), with them when it is true.
         """
         mesh = self.mesh
-        removed = set(removed)
+        # the order of a set built from the sorted ids: fixed by the ids alone, and the one the
+        # compiled recovery reproduces (it decides which of several equal fills is found)
+        removed = list(set(sorted(set(removed))))
         count: dict = defaultdict(int)
         front = []
         for tid in removed:
@@ -747,9 +803,79 @@ class _Recovery:
         return [mesh.tets[tid] for tid in sorted(mesh.tets) if tid not in outside]
 
 
+# --------------------------------------------------------------------------
+# the two implementations
+# --------------------------------------------------------------------------
+
+@dataclass
+class _Done:
+    """What an implementation hands to :func:`tetrahedralize`: the mesh after recovery."""
+
+    points: np.ndarray        # every point of the mesh: hull, seeds, box, added
+    inside: np.ndarray        # (k, 4) the tets inside the hull
+    stats: dict
+    steiner_outside: int
+    missing: int              # hull triangles still not faces
+    box: set
+
+
+def _attempt_python(prepared: PreparedHull, max_steiner, seeds, deadline) -> _Done:
+    rec = _Recovery(prepared, max_steiner, seeds, deadline)
+    rec.start()
+    rec.recover()
+    inside = rec.classify()
+    return _Done(np.array(rec.mesh.pts, dtype=np.float64).reshape(-1, 3),
+                 np.array(inside, dtype=np.int64).reshape(-1, 4), dict(rec.stats),
+                 rec.steiner_outside, len(rec.missing()), rec.box)
+
+
+def _rust_module():
+    """The compiled extension if it has the recovery, else ``None``."""
+    try:
+        from HBMToolbox.DynaParser import _dynaparser_rs as mod
+    except ImportError:
+        return None
+    return mod if hasattr(mod, "recover_tets") else None
+
+
+def _backend(backend: str | None):
+    """The extension module to recover with, or ``None`` for the Python implementation."""
+    if backend not in (None, "python", "rust", "rust:strict"):
+        raise ValueError(f"unknown backend {backend!r} (None, 'python', 'rust', 'rust:strict')")
+    if backend == "python":
+        return None
+    mod = _rust_module()
+    if backend == "rust:strict" and mod is None:
+        raise RuntimeError("the compiled boundary recovery is not available "
+                           "(build it with DynaParser/_rust/build.sh)")
+    return mod
+
+
+def _attempt_rust(rs, prepared: PreparedHull, max_steiner, seeds, deadline) -> _Done:
+    """:func:`_attempt_python` by the compiled implementation (the Delaunay start stays here)."""
+    rec = _Recovery(prepared, max_steiner, seeds, deadline)
+    allp, simp = rec.start_arrays()
+    tri = np.ascontiguousarray(rec.tri, dtype=np.int64)
+
+    def tick() -> bool:
+        return over(deadline)
+
+    status, pts, inside, stats, steiner_outside, reason, rows = rs.recover_tets(
+        np.ascontiguousarray(allp, dtype=np.float64), rec.n, rec.first_box,
+        np.ascontiguousarray(simp, dtype=np.int64), tri, tick,
+        max_steiner=None if max_steiner is None else int(max_steiner))
+    if status == "time":
+        raise OutOfTime(_OUT_OF_TIME)
+    if status == "error":
+        raise RecoveryError(reason, rec._shells(rows) if len(rows) else (), rows)
+    stats = dict(stats)
+    stats["backend"] = "rust"
+    return _Done(pts, inside, stats, int(steiner_outside), 0, rec.box)
+
+
 def tetrahedralize(prepared: PreparedHull, *, max_steiner: int | None = None,
                    check: bool = False, seeds=None,
-                   max_seconds: float | None = None) -> TetResult:
+                   max_seconds: float | None = None, backend: str | None = None) -> TetResult:
     """Fill the volume of ``prepared`` with tets that conform to its triangles.
 
     ``max_steiner`` caps the number of interior points that may be added (``None``
@@ -765,47 +891,71 @@ def tetrahedralize(prepared: PreparedHull, *, max_steiner: int | None = None,
     is run again without (``stats["seeds_rejected"]`` says how many were left out).
     After ``max_seconds`` it gives up with :class:`OutOfTime`: a start mesh that is
     half done is no mesh.
+
+    ``backend`` chooses the implementation: ``None`` the compiled one when the extension has
+    it and Python otherwise, ``"python"`` the Python one (the reference), ``"rust"`` like
+    ``None``, ``"rust:strict"`` the compiled one or an error. Short of ``"rust:strict"``, a
+    fault in the compiled code (a Rust panic) is logged and the run is done again in Python;
+    an exception raised by the caller's progress (a cancel) is passed on. The two follow the
+    same algorithm but do not give bit-identical meshes (the Delaunay start is the same; the
+    order of equal candidates in a cavity fill and its random order differ);
+    ``stats["backend"]`` is ``"rust"`` for the compiled one.
     """
     t0 = time.perf_counter()
     deadline = None if max_seconds is None else t0 + max_seconds
-    rec = _Recovery(prepared, max_steiner, seeds, deadline)
+    rs = _backend(backend)
+
+    def attempt(seeds_) -> _Done:
+        nonlocal rs
+        if rs is not None:
+            try:
+                return _attempt_rust(rs, prepared, max_steiner, seeds_, deadline)
+            except BaseException as exc:
+                # a Rust panic is a BaseException; a cancel raised by the progress or a strict
+                # run is not swallowed
+                if type(exc).__name__ != "PanicException" or backend == "rust:strict":
+                    raise
+                logger.warning("compiled boundary recovery failed (%s); recovering in Python",
+                               exc)
+                rs = None
+        return _attempt_python(prepared, max_steiner, seeds_, deadline)
+
+    n_seeds = 0 if seeds is None else len(np.asarray(seeds).reshape(-1, 3))
     rejected = 0
     try:
-        rec.start()
-        rec.recover()
+        done = attempt(seeds)
     except RecoveryError as exc:
-        if not len(rec.seeds) or isinstance(exc, OutOfTime):
+        if not n_seeds or isinstance(exc, OutOfTime):
             raise
         # seeds are a help, never a requirement: without them the hull alone decides
-        rejected = len(rec.seeds)
-        rec = _Recovery(prepared, max_steiner, deadline=deadline)
-        rec.start()
-        rec.recover()
-    inside = rec.classify()
-    n = rec.n
-    used = sorted({v for t in inside for v in t})
-    if not set(range(n)) <= set(used):
-        lost = sorted(set(range(n)) - set(used))
+        rejected = n_seeds
+        done = attempt(None)
+    n = len(prepared.points)
+    used = np.unique(done.inside)
+    if used.size < n or (n and not np.array_equal(used[:n], np.arange(n))):
+        lost = sorted(set(range(n)) - set(used.tolist()))
         raise RecoveryError(f"{len(lost)} hull point(s) are not part of the volume: "
                             f"{lost[:6]}", ())
-    kept = [v for v in used if v >= n and v not in rec.box]
-    remap = {v: n + k for k, v in enumerate(kept)}
-    remap.update({v: v for v in range(n)})
-    tets = np.array([[remap[v] for v in t] for t in inside], dtype=np.int64).reshape(-1, 4)
-    points = np.vstack([np.asarray(prepared.points, dtype=np.float64).reshape(-1, 3)]
-                       + [np.array([rec.mesh.pts[v] for v in kept]).reshape(-1, 3)])
-    stats = dict(rec.stats)
-    stats["steiner_outside_dropped"] = rec.steiner_outside
+    is_box = np.zeros(len(done.points), dtype=bool)
+    is_box[sorted(done.box)] = True
+    kept = used[(used >= n) & ~is_box[used]]
+    remap = np.arange(len(done.points), dtype=np.int64)
+    remap[kept] = n + np.arange(len(kept))
+    tets = remap[done.inside].reshape(-1, 4)
+    points = np.vstack([np.asarray(prepared.points, dtype=np.float64).reshape(-1, 3),
+                        done.points[kept].reshape(-1, 3)])
+    tri = np.asarray(prepared.tri_index, dtype=np.int64).reshape(-1, 3)
+    stats = dict(done.stats)
+    stats["steiner_outside_dropped"] = done.steiner_outside
     stats["seeds_rejected"] = rejected
     stats["seconds"] = time.perf_counter() - t0
     result = TetResult(points=points, tets=tets, steiner=len(kept),
-                       recovered=len(rec.tri) - len(rec.missing()), required=len(rec.tri),
-                       stats=stats)
+                       recovered=len(tri) - done.missing, required=len(tri), stats=stats)
     if check:
         from .verify import verify_tets
 
-        rep = verify_tets(rec.tri, points, tets,
-                          boundary_coords=np.asarray(prepared.points)[np.unique(rec.tri)])
+        rep = verify_tets(tri, points, tets,
+                          boundary_coords=np.asarray(prepared.points)[np.unique(tri)])
         if not rep.ok:
             raise RecoveryError("the result fails verification:\n" + rep.text())
     return result

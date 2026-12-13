@@ -4,6 +4,7 @@
 //! behind a guard. Built abi3 (stable ABI, py3.10+) so one .so works on the
 //! project's Python 3.14. The actual scan + bulk-table parse lands here next.
 
+mod gridmesh;
 mod tetmesh;
 
 use numpy::{IntoPyArray, PyReadonlyArray1};
@@ -861,5 +862,6 @@ fn _dynaparser_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(format_table_rows, m)?)?;
     m.add_function(wrap_pyfunction!(format_table_text, m)?)?;
     tetmesh::register(m)?;
+    gridmesh::register(m)?;
     Ok(())
 }

@@ -1518,6 +1518,13 @@ hexahedra alone, the smallest scaled Jacobian 0.58, on the first shifted grid (t
 When no grid gives a sound mesh, the report counts the elements that are not positive. The
 elements have nodes of their own: the shells of a hull stay and are not connected.
 
+The smoothing (the sweeps over the nodes, the closest points on the surface, the shaping of the
+outer quads) is compiled when the Rust extension is built; ``backend`` chooses as for the tet
+refinement below (``None``: the compiled one when it is there, ``"python"``: the reference,
+``"rust:strict"``: the compiled one or an error; a fault of the compiled code is logged and the
+step done again in Python). The two give alike, not identical meshes. An organ surface meshed
+at size 3 in 20 000 hexahedra takes 4.7 s instead of 35 s, with the same scaled Jacobians.
+
 .. _tetmesh-package:
 
 A solid part meshed anew
@@ -1616,8 +1623,12 @@ box) far longer: give those a size.
 
 The improvement of the tets (``refine`` and ``mesh_hull``: sizing, edge removal, flips,
 smoothing, new nodes where nothing else helps) is compiled when the Rust extension of the
-library is built (``DynaParser/_rust/build.sh``, or ``pip install -e .``); the surface
-remeshing and the boundary recovery are still Python. ``backend=None`` (the default) takes the
+library is built (``DynaParser/_rust/build.sh``, or ``pip install -e .``), and so are the
+surface remeshing (:func:`~HBMToolbox.Tools.tetmesh.remesh.remesh_surface`, its ``backend``;
+the feature lines are found in Python) and the boundary recovery after the Delaunay start
+(:func:`~HBMToolbox.Tools.tetmesh.recover.tetrahedralize`; ``mesh_hull`` hands its ``backend``
+on). The compiled recovery gives the very tets of the Python one, in the same order, so the
+refinement after it ends the same way. ``backend=None`` (the default) takes the
 compiled one when it is there and Python otherwise, ``"python"`` forces the Python one (the
 reference: the two follow the same algorithm and acceptance rules, but give different meshes
 and reach the limits equally often), ``"rust:strict"`` raises when the extension lacks it.
@@ -1626,8 +1637,10 @@ The compiled one is deterministic, lets go of the interpreter while it works, re
 stuck it repeats the run with another order of equal candidates (``Tuning.restarts``) and
 keeps the best. On a sphere meshed with 77 000 tets the whole ``compute_body`` takes 5 s
 instead of 11 s, the refinement 0.8 s instead of 6.7 s; with 311 000 tets 22 s instead of 45 s,
-the refinement 5 s instead of 28 s. (The seed lattice, ``Tuning.seed``, and the recovery
-inside cavities, ``Tuning.remesh_recover``, run in Python.)
+the refinement 5 s instead of 28 s. An organ surface remeshed at size 3 and filled with
+179 000 tets takes 5.9 s instead of 16.8 s (surface 0.3 s instead of 3.8 s, recovery 0.8 s
+instead of 4.7 s). (The seed lattice, ``Tuning.seed``, and the recovery inside cavities,
+``Tuning.remesh_recover``, run in Python.)
 
 The steps are there one by one as well:
 

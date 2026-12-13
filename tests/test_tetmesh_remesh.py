@@ -11,6 +11,22 @@ from HBMToolbox.Tools.tetmesh._refine_seed import inside_body
 from HBMToolbox.Tools.tetmesh.fill import FillError, _closed, _hull
 
 
+@pytest.fixture(params=["python", "rust:strict"])
+def backend(request):
+    """Both implementations of the surface remeshing."""
+    if request.param != "python" and not hasattr(_rs(), "remesh_surface"):
+        pytest.skip("the compiled extension has no surface remeshing")
+    return request.param
+
+
+def _rs():
+    try:
+        from HBMToolbox.DynaParser import _dynaparser_rs
+    except ImportError:
+        return object()
+    return _dynaparser_rs
+
+
 def given(mesh):
     """The skin of a solid mesh as an outward triangle surface."""
     prepared = _closed(_hull(mesh.points, mesh.skin()), "no hull")
@@ -26,8 +42,8 @@ def closed(mesh) -> bool:
 
 
 @pytest.mark.parametrize("size", [3.0, 6.0])
-def test_edges_come_out_at_the_size_asked_for(size):
-    mesh = tetmesh.remesh_surface(*given(tube()), size)
+def test_edges_come_out_at_the_size_asked_for(size, backend):
+    mesh = tetmesh.remesh_surface(*given(tube()), size, backend=backend)
     edges = mesh.edge_lengths()
     assert np.median(edges) == pytest.approx(size, rel=0.1)
     assert np.mean((edges > 0.6 * size) & (edges < 1.5 * size)) > 0.95
@@ -36,9 +52,9 @@ def test_edges_come_out_at_the_size_asked_for(size):
     assert mesh.volume == pytest.approx(mesh.given, rel=0.03)
 
 
-def test_a_block_keeps_its_shape_exactly():
+def test_a_block_keeps_its_shape_exactly(backend):
     block = bm.extrude(bm.grid([0, 30], [0, 20]), 10, 1)          # 12 triangles to start from
-    mesh = tetmesh.remesh_surface(*given(block), 4)
+    mesh = tetmesh.remesh_surface(*given(block), 4, backend=backend)
     assert mesh.volume == pytest.approx(6000, rel=1e-9)
     corners = {tuple(p) for p in np.round(mesh.points, 9)}
     assert {(x, y, z) for x in (0.0, 30.0) for y in (0.0, 20.0) for z in (0.0, 10.0)} <= corners
@@ -46,38 +62,65 @@ def test_a_block_keeps_its_shape_exactly():
     assert on_wall.all()
 
 
-def test_the_rims_of_a_tube_stay():
-    mesh = tetmesh.remesh_surface(*given(tube()), 4)
+def test_the_rims_of_a_tube_stay(backend):
+    mesh = tetmesh.remesh_surface(*given(tube()), 4, backend=backend)
     ends = np.isclose(mesh.points[:, 2], 0) | np.isclose(mesh.points[:, 2], 30)
     r = np.hypot(*mesh.points[ends][:, :2].T)
     assert (r > 19.6).sum() >= 2 * 25 and (r < 12.01).sum() >= 2 * 15     # both rings, both ends
 
 
-def test_a_small_hole_is_not_meshed_away():
+def test_a_small_hole_is_not_meshed_away(backend):
     plate = bm.extrude(bm.fill_outline(bm.rectangle(40, 40), 2, [bm.circle(4, (20, 20), 1)]), 8, 4)
-    mesh = tetmesh.remesh_surface(*given(plate), 6)
+    mesh = tetmesh.remesh_surface(*given(plate), 6, backend=backend)
     assert closed(mesh)
     inside = np.hypot(*(mesh.points[:, :2] - 20).T) < 2.01
     assert inside.sum() >= 14                                    # 7 or more nodes to a ring
 
 
-def test_the_same_every_time_and_wherever_it_lies():
+def test_the_same_every_time_and_wherever_it_lies(backend):
     points, tri = given(tube())
-    one, two = (tetmesh.remesh_surface(points, tri, 5) for _ in range(2))
+    one, two = (tetmesh.remesh_surface(points, tri, 5, backend=backend) for _ in range(2))
     assert np.array_equal(one.points, two.points) and np.array_equal(one.tri, two.tri)
-    far = tetmesh.remesh_surface(points * 1e-3 + [2000, 0, 0], tri, 5e-3)
+    far = tetmesh.remesh_surface(points * 1e-3 + [2000, 0, 0], tri, 5e-3, backend=backend)
     assert closed(far) and np.median(far.edge_lengths()) == pytest.approx(5e-3, rel=0.1)
 
 
-def test_what_is_no_size_or_no_closed_surface_is_refused():
+def test_what_is_no_size_or_no_closed_surface_is_refused(backend):
     points, tri = given(tube())
     for size in (0, -1, np.nan):
         with pytest.raises(ValueError, match="size"):
-            tetmesh.remesh_surface(points, tri, size)
+            tetmesh.remesh_surface(points, tri, size, backend=backend)
     with pytest.raises(ValueError, match="not closed"):
-        tetmesh.remesh_surface(points, tri[1:], 5)
+        tetmesh.remesh_surface(points, tri[1:], 5, backend=backend)
     with pytest.raises(TimeoutError):
-        tetmesh.remesh_surface(points, tri, 2, max_seconds=0)
+        tetmesh.remesh_surface(points, tri, 2, max_seconds=0, backend=backend)
+
+
+def test_both_backends_agree_on_a_body():
+    """A body with rounded and flat parts, remeshed by both: alike in what matters."""
+    body = bm.extrude(bm.section_face({"tube": [40, 24]}, 4), 30, 7)
+    points, tri = given(body)
+    py = tetmesh.remesh_surface(points, tri, 4, backend="python")
+    rs = tetmesh.remesh_surface(points, tri, 4, backend="rust:strict")
+    assert len(rs.tri) == pytest.approx(len(py.tri), rel=0.05)
+    for f in (np.min, np.max, np.median):
+        assert f(rs.edge_lengths()) == pytest.approx(f(py.edge_lengths()), rel=0.2)
+    assert rs.min_angles().min() > 0.8 * py.min_angles().min()
+    low = [np.percentile(m.min_angles(), 5) for m in (rs, py)]
+    assert low[0] == pytest.approx(low[1], rel=0.1)
+    assert rs.volume == pytest.approx(py.volume, rel=0.01)
+    assert closed(rs)
+
+
+def test_the_cancel_of_the_caller_reaches_the_remeshing(backend):
+    from HBMToolbox.Tools.tetmesh._clock import reporting
+
+    def cancel(_text):
+        raise KeyboardInterrupt("cancelled")
+
+    points, tri = given(tube())
+    with reporting(cancel), pytest.raises(KeyboardInterrupt):
+        tetmesh.remesh_surface(points, tri, 4, backend=backend)
 
 
 # -- the tets --------------------------------------------------------------------------------

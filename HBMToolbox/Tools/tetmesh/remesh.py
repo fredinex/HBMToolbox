@@ -26,6 +26,7 @@ the caller checks for that (:func:`~.fill.compute_fill` does).
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 from dataclasses import dataclass
@@ -35,6 +36,8 @@ import numpy as np
 from ._clock import over
 
 __all__ = ["SurfaceMesh", "remesh_surface"]
+
+logger = logging.getLogger(__name__)
 
 _LONG, _SHORT = 4 / 3, 4 / 5
 #: Cosine of the largest turn between neighbouring triangles a step may make.
@@ -84,12 +87,19 @@ class SurfaceMesh:
 
 
 def remesh_surface(points, tri, size: float, *, feature_angle: float = 40.0,
-                   rounds: int = 6, max_seconds: float | None = None) -> SurfaceMesh:
+                   rounds: int = 6, max_seconds: float | None = None,
+                   backend: str | None = None) -> SurfaceMesh:
     """Mesh the closed surface ``tri`` over ``points`` anew with edges of about ``size``.
 
     ``tri`` is closed and consistently wound outward (:func:`~.hull.prepare` gives such).
     ``feature_angle``: edges turning by more than this, in degrees, are kept as they run.
     Raises ``TimeoutError`` after ``max_seconds``.
+    ``backend`` chooses the implementation: ``None`` the compiled one when the extension has
+    it and Python otherwise, ``"python"`` the Python one (the reference), ``"rust"`` like
+    ``None``, ``"rust:strict"`` the compiled one or an error. Short of ``"rust:strict"``, a
+    fault in the compiled code is logged and the run is done again in Python. The two follow
+    the same algorithm and acceptance rules; they differ only in the random shake of the
+    nodes, so the meshes are alike but not identical.
 
     Examples
     --------
@@ -100,16 +110,31 @@ def remesh_surface(points, tri, size: float, *, feature_angle: float = 40.0,
     >>> round(mesh.volume, 6), round(float(np.median(mesh.edge_lengths())), 1)
     (1000.0, 2.5)
     """
+    t0 = time.perf_counter()
     size = float(size)
     if not (size > 0 and math.isfinite(size)):
         raise ValueError("size must be a positive length")
+    rs = _backend(backend)
     points = np.asarray(points, dtype=float).reshape(-1, 3)
     tri = np.asarray(tri, dtype=np.int64).reshape(-1, 3)
     used, tri = np.unique(tri, return_inverse=True)
     points, tri = points[used], tri.reshape(-1, 3)
     given = _volume(points, tri)
-    limit = None if max_seconds is None else time.perf_counter() + max_seconds
     centre = points.mean(axis=0)
+    if rs is not None:
+        try:
+            out, faces = _remesh_rust(rs, points - centre, tri, size, feature_angle, rounds,
+                                      max_seconds)
+            return SurfaceMesh(out + centre, faces, size, given)
+        except BaseException as exc:
+            # a fault of the compiled code (a Rust panic) falls back to the reference; a
+            # cancellation raised by the caller's progress, a timeout or a strict run does not
+            if type(exc).__name__ != "PanicException" or backend == "rust:strict":
+                raise
+            logger.warning("compiled surface remeshing failed (%s); remeshing in Python", exc)
+            if max_seconds is not None:
+                max_seconds = max(0.0, max_seconds - (time.perf_counter() - t0))
+    limit = None if max_seconds is None else time.perf_counter() + max_seconds
     work = _Remesher(points - centre, tri, size, feature_angle, limit)
     work.split()                       # flat pieces of the given surface: still exactly it
     work.take_reference()
@@ -121,6 +146,50 @@ def remesh_surface(points, tri, size: float, *, feature_angle: float = 40.0,
     work.flip()
     out, faces = work.result()
     return SurfaceMesh(out + centre, faces, size, given)
+
+
+def _backend(backend: str | None):
+    """The extension module to remesh with, or ``None`` for the Python implementation."""
+    if backend not in (None, "python", "rust", "rust:strict"):
+        raise ValueError(f"unknown backend {backend!r} (None, 'python', 'rust', 'rust:strict')")
+    if backend == "python":
+        return None
+    try:
+        from HBMToolbox.DynaParser import _dynaparser_rs as mod
+    except ImportError:
+        mod = None
+    if mod is not None and not hasattr(mod, "remesh_surface"):
+        mod = None
+    if mod is None and backend == "rust:strict":
+        raise RuntimeError("the compiled surface remeshing is not available "
+                           "(build it with DynaParser/_rust/build.sh)")
+    return mod
+
+
+def _remesh_rust(rs, points, tri, size, feature_angle, rounds, max_seconds):
+    """The remeshing by the compiled implementation. The features of the given surface are
+    found here (as the Python one does); the rest is done there."""
+    limit = None if max_seconds is None else time.perf_counter() + max_seconds
+    feat = object.__new__(_Remesher)
+    feat.size = size
+    feat.features(points, tri, feature_angle)
+    n = len(points)
+    line = np.array([(u, v, k) for (u, v), k in feat.line.items()], dtype=np.int64).reshape(-1, 3)
+    corner = np.zeros(n, dtype=bool)
+    corner[list(feat.corner)] = True
+    nodes = np.array(list(feat.along), dtype=np.int64)
+    sizes = np.array([len(feat.along[v]) for v in nodes.tolist()], dtype=np.int64)
+    off = np.concatenate([[0], np.cumsum(sizes)]).astype(np.int64)
+    adj = np.array([w for v in nodes.tolist() for w in feat.along[v]], dtype=np.int64)
+    patch = np.array([feat.patch[t] for t in range(len(tri))], dtype=np.int64)
+
+    def tick() -> bool:
+        return over(limit)
+
+    pts, faces = rs.remesh_surface(
+        np.ascontiguousarray(points), np.ascontiguousarray(tri), patch, line, corner, nodes,
+        off, adj, tick, size=size, rounds=int(rounds))
+    return pts, faces
 
 
 # ------------------------------------------------------------------------------------------
@@ -219,6 +288,10 @@ class _Remesher:
         for t, corners in self.tri.items():
             for v in corners:
                 self.star[v].add(t)
+        self.features(points, tri, feature_angle)
+
+    def features(self, points, tri, feature_angle) -> None:
+        """Find the smooth patches, the feature lines and their corners of the given surface."""
         edges, one, two = _edge_pairs(tri)
         normals = _normals(points, tri)
         turn = (normals[one] * normals[two]).sum(1)

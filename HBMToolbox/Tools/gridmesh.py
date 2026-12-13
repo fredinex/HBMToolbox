@@ -61,6 +61,7 @@ True
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -71,6 +72,8 @@ from ._newmesh import InsertReport
 from .blockmesh import SolidMesh, _volumes, add_mesh
 from .closest_point import SurfaceLocator
 from .tetmesh._clock import over, phase, reporting
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["GridMesh", "GridMeshError", "GridReport", "compute_body", "compute_fill",
            "fill_hull", "suggest_size", "thickness"]
@@ -248,7 +251,8 @@ GridMesh.apply.__doc__ = GridMesh.apply.__doc__.format(TARGET_JACOBIAN)
 def compute_body(points, triangles, size: float, *, inside=None, frame="principal", origin=None,
                  margin: float = 0.3, smooth: int = 60, wedges: bool = True, shape: int = 10,
                  thin: bool = True, retry: bool = True,
-                 max_seconds: float | None = None, progress=None) -> GridMesh:
+                 max_seconds: float | None = None, progress=None,
+                 backend: str | None = None) -> GridMesh:
     """Mesh the closed triangle surface ``points`` ``(n, 3)``, ``triangles`` ``(m, 3)`` in
     hexahedra of edge length about ``size``; change nothing else.
 
@@ -302,6 +306,13 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
     progress : callable, optional
         ``progress(text)`` is told what is being done, many times a second. What it raises
         ends the meshing (and comes out of this function): a way to cancel it.
+    backend : {None, "python", "rust", "rust:strict"}
+        The implementation of the smoothing (the sweeps and the shaping of the outer quads,
+        where nearly all the time goes). ``None`` and ``"rust"``: the compiled one when the
+        extension has it, else Python; ``"python"``: the Python one (the reference);
+        ``"rust:strict"``: the compiled one or an error. Short of ``"rust:strict"`` a fault in
+        the compiled code is logged and the step is done again in Python. The two follow the
+        same algorithm and acceptance rules but do not give bit-identical meshes.
 
     Raises
     ------
@@ -309,13 +320,14 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
         The surface is not closed (the edges that are not shared by two triangles are
         named), or no cell fits in the body at this size.
     """
+    engine = _Engine(backend)
     with reporting(progress):
         return _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges,
-                     shape, thin, retry, max_seconds)
+                     shape, thin, retry, max_seconds, engine)
 
 
 def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges, shape, thin,
-          retry, max_seconds) -> GridMesh:
+          retry, max_seconds, engine=None) -> GridMesh:
     t0 = time.perf_counter()
     points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     triangles = np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
@@ -328,7 +340,7 @@ def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges
     surface = float(_signed_volume(p, triangles))
     lattice = _Lattice(p, triangles, size, margin, origin @ rot.T if origin is not None else None,
                        rot)
-    args = (p, triangles, inside, thin, wedges, smooth, shape, max_seconds, t0)
+    args = (p, triangles, inside, thin, wedges, smooth, shape, max_seconds, t0, engine)
     best = _attempt(lattice, *args)
     if retry and origin is None and not _done(best, surface):
         tried = 1
@@ -404,7 +416,7 @@ def _rank(smoother: _Smoother):
 
 
 def _attempt(lattice: _Lattice, p, triangles, inside, thin, wedges, smooth, shape, max_seconds,
-             t0):
+             t0, engine=None):
     """The body meshed on ``lattice``: ``(smoother, layers, pillow, core cells, notes,
     warnings, cells split)``; -1 cells split: they were, but folded elements, so the mesh
     is of whole cells."""
@@ -421,7 +433,7 @@ def _attempt(lattice: _Lattice, p, triangles, inside, thin, wedges, smooth, shap
         layers = pillow.build_mesh(*found[:3])
         n_core = int(pillow.core_cells)
         done = _smoothed(layers, pillow.locator, wedges, smooth, shape, max_seconds, t0,
-                         give_up=True)
+                         give_up=True, engine=engine)
         smoother, layers = done if done is not None else (None, layers)
         if smoother is None:
             notes.append("cells split where the body is too thin stayed folded in the first "
@@ -441,19 +453,20 @@ def _attempt(lattice: _Lattice, p, triangles, inside, thin, wedges, smooth, shap
         refined = 0
     layers = pillow.build(core)
     n_core = int(pillow.core_cells)
-    smoother, layers = _smoothed(layers, pillow.locator, wedges, smooth, shape, max_seconds, t0)
+    smoother, layers = _smoothed(layers, pillow.locator, wedges, smooth, shape, max_seconds, t0,
+                                 engine=engine)
     return smoother, layers, pillow, n_core, notes, warn, refined
 
 
 def _smoothed(layers: _Layers, locator, wedges, smooth, shape, max_seconds, t0, *,
-              give_up: bool = False):
+              give_up: bool = False, engine=None):
     """Smooth the mesh of ``layers``, merging crowded outer nodes in between: the
     :class:`_Smoother` at the end and the layers it was made of. ``give_up``: ``None`` when
     more than :data:`_GIVE_UP_FOLDED` of the elements are not positive after the first
     stage."""
     cells, owner = layers.assemble()
     smoother = _Smoother(layers.points, cells, layers.surface, layers.edges, locator,
-                         layers.size)
+                         layers.size, engine)
     rounds = 3 if wedges and smooth >= 10 else 0
     stage = max(smooth // (rounds + 1), 1) if rounds else smooth
     left = smooth
@@ -468,7 +481,7 @@ def _smoothed(layers: _Layers, locator, wedges, smooth, shape, max_seconds, t0, 
         layers = merged
         cells, owner = layers.assemble()
         smoother = _Smoother(layers.points, cells, layers.surface, layers.edges, locator,
-                             layers.size)
+                             layers.size, engine)
     if give_up and not rounds:
         smoother.run(min(stage, 15), max_seconds, t0, None)
         left -= min(stage, 15)
@@ -1369,12 +1382,54 @@ def _quality(co, kind, floor: float = 0.0) -> np.ndarray:
     return out.reshape(shape)
 
 
+class _Engine:
+    """Which implementation smooths: the compiled extension's, or Python (``module`` None)."""
+
+    def __init__(self, backend: str | None) -> None:
+        if backend not in (None, "python", "rust", "rust:strict"):
+            raise ValueError(f"unknown backend {backend!r} "
+                             "(None, 'python', 'rust', 'rust:strict')")
+        self.strict = backend == "rust:strict"
+        self.module = None
+        if backend != "python":
+            try:
+                from HBMToolbox.DynaParser import _dynaparser_rs as mod
+            except ImportError:
+                mod = None
+            if mod is not None and hasattr(mod, "GridSmoother"):
+                self.module = mod
+            elif self.strict:
+                raise RuntimeError("the compiled hexahedral smoothing is not available "
+                                   "(build it with DynaParser/_rust/build.sh)")
+
+    def fault(self, exc: BaseException) -> None:
+        """A step of the compiled code failed: re-raise what is not a fault of it (a
+        cancellation, or any error in a strict run); else go on in Python from here."""
+        if type(exc).__name__ != "PanicException" or self.strict:
+            raise exc
+        logger.warning("compiled hexahedral smoothing failed (%s); smoothing in Python", exc)
+        self.module = None
+
+
+def _surface_of(engine: _Engine, locator):
+    """The compiled closest-point structure of ``locator``'s surface (made once)."""
+    surface = getattr(locator, "_rust_surface", None)
+    if surface is None:
+        surface = engine.module.GridSurface(
+            np.ascontiguousarray(locator.vertices, dtype=np.float64),
+            np.ascontiguousarray(locator.triangles, dtype=np.int64))
+        locator._rust_surface = surface
+    return surface
+
+
 class _Smoother:
-    def __init__(self, points, cells, surface, boundary_edges, locator, h) -> None:
+    def __init__(self, points, cells, surface, boundary_edges, locator, h, engine=None) -> None:
         """``h``: the element size, one or one per node (where the grid is refined)."""
         from scipy import sparse
 
         self.points, self.cells, self.loc = points.copy(), cells, locator
+        self.engine = engine if engine is not None else _Engine("python")
+        self._rs = None
         n = len(points)
         self.n = n
         self.h = np.broadcast_to(np.asarray(h, dtype=float), (n,)).copy()
@@ -1418,12 +1473,41 @@ class _Smoother:
         cn = sparse.coo_matrix((np.ones(len(node)), (node, cell)), shape=(n, len(cells))).tocsr()
         near = (cn @ cn.T).tocsr()
         self.groups = self._colours(near)
-        self.lap = []
-        for g in self.groups:
-            inner = g[~self.is_surface[g]]
-            surf = g[self.is_surface[g]]
-            self.lap.append((inner, adj[inner], surf, sadj[surf]))
+        self._adj, self._sadj, self.sedge = adj, sadj, sedge
+        self._lap = None
         self.min_jacobian = float("nan")
+
+    @property
+    def lap(self):
+        """Per group: its inner nodes and their neighbours, its surface nodes and theirs."""
+        if self._lap is None:
+            self._lap = []
+            for g in self.groups:
+                inner = g[~self.is_surface[g]]
+                surf = g[self.is_surface[g]]
+                self._lap.append((inner, self._adj[inner], surf, self._sadj[surf]))
+        return self._lap
+
+    def _compiled(self):
+        """The compiled smoother of this mesh, or None when Python is to do the work."""
+        if self.engine.module is None:
+            return None
+        if self._rs is None:
+            sizes = np.array([len(g) for g in self.groups], dtype=np.int64)
+            offsets = np.concatenate([[0], np.cumsum(sizes)]).astype(np.int64)
+            flat = (np.concatenate(self.groups) if self.groups
+                    else np.zeros(0)).astype(np.int64)
+            self._rs = self.engine.module.GridSmoother(
+                _surface_of(self.engine, self.loc),
+                np.ascontiguousarray(self.cells, dtype=np.int64),
+                np.ascontiguousarray(self.kind, dtype=np.int64),
+                np.ascontiguousarray(self.cell_h, dtype=np.float64),
+                np.ascontiguousarray(self.h, dtype=np.float64),
+                np.ascontiguousarray(self.is_surface, dtype=np.bool_),
+                np.ascontiguousarray(self.anchor, dtype=np.float64), float(self.reach),
+                np.ascontiguousarray(self.edges, dtype=np.int64),
+                np.ascontiguousarray(self.sedge, dtype=np.int64).reshape(-1, 2), flat, offsets)
+        return self._rs
 
     @staticmethod
     def _colours(near) -> list[np.ndarray]:
@@ -1556,6 +1640,15 @@ class _Smoother:
         neighbours of a corner form a diagonal of its ideal square. Each accepted move
         improves the local quad score, keeps incident cells above ``keep`` (or their
         previous local minimum), and limits the distance of face centres to the surface."""
+        if self.engine.module is not None:
+            try:
+                rs = self._compiled()
+                self.points = rs.shape(np.ascontiguousarray(self.points),
+                                       np.ascontiguousarray(quads, dtype=np.int64), int(sweeps),
+                                       float(keep), lambda: over(None))
+                return
+            except BaseException as exc:
+                self.engine.fault(exc)
         quads = quads[(quads != np.roll(quads, -1, axis=1)).all(axis=1)]
         if not len(quads) or sweeps <= 0:
             return
@@ -1638,6 +1731,16 @@ class _Smoother:
         return worst + 0.5 * mean
 
     def run(self, sweeps: int, max_seconds, t0, laplace: int | None = None) -> None:
+        if self.engine.module is not None:
+            left = None if max_seconds is None else max_seconds - (time.perf_counter() - t0)
+            try:
+                rs = self._compiled()
+                self.points, self.min_jacobian = rs.run(
+                    np.ascontiguousarray(self.points), int(sweeps),
+                    None if laplace is None else int(laplace), left, lambda: over(None))
+                return
+            except BaseException as exc:
+                self.engine.fault(exc)
         prev = -np.inf
         still = 0
         for it in range(max(sweeps, 0)):

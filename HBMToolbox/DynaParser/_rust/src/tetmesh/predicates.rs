@@ -38,7 +38,7 @@ fn two_prod(a: f64, b: f64) -> (f64, f64) {
 }
 
 /// Add `b` to the nonoverlapping expansion `e` (Shewchuk's grow-expansion, zeros eliminated).
-fn grow(e: &mut Vec<f64>, b: f64) {
+pub(super) fn grow(e: &mut Vec<f64>, b: f64) {
     let mut q = b;
     let mut out = Vec::with_capacity(e.len() + 1);
     for &x in e.iter() {
@@ -54,7 +54,7 @@ fn grow(e: &mut Vec<f64>, b: f64) {
     *e = out;
 }
 
-fn mul(a: &[f64], b: &[f64]) -> Vec<f64> {
+pub(super) fn mul(a: &[f64], b: &[f64]) -> Vec<f64> {
     let mut acc = Vec::new();
     for &x in a {
         for &y in b {
@@ -66,7 +66,7 @@ fn mul(a: &[f64], b: &[f64]) -> Vec<f64> {
     acc
 }
 
-fn diff(a: f64, b: f64) -> Vec<f64> {
+pub(super) fn diff(a: f64, b: f64) -> Vec<f64> {
     let (x, y) = two_sum(a, -b);
     let mut v = Vec::with_capacity(2);
     if y != 0.0 {

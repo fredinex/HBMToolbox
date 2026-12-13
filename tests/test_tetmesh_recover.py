@@ -13,13 +13,28 @@ mesh and how many Steiner points it took (``pytest -s`` shows the table).
 
 from __future__ import annotations
 
+import functools
+import sys
 import time
 
 import numpy as np
 import pytest
+from HBMToolbox.Tools.tetmesh import recover as _recover
 from HBMToolbox.Tools.tetmesh.hull import Hull, PreparedHull, prepare
 from HBMToolbox.Tools.tetmesh.recover import RecoveryError, TetResult, tetrahedralize
 from HBMToolbox.Tools.tetmesh.verify import verify_tets
+
+BACKENDS = ["python", pytest.param("rust:strict", marks=pytest.mark.skipif(
+    _recover._rust_module() is None, reason="the compiled recovery is not built"))]
+
+
+@pytest.fixture(autouse=True, params=BACKENDS)
+def backend(request, monkeypatch):
+    """Every test of this module runs on both implementations of the recovery."""
+    monkeypatch.setattr(sys.modules[__name__], "tetrahedralize",
+                        functools.partial(_recover.tetrahedralize, backend=request.param))
+    return request.param
+
 
 # --------------------------------------------------------------------------
 # building hulls
@@ -271,3 +286,62 @@ def _volumes(res):
     p = res.points[res.tets]
     a, b, c = p[:, 1] - p[:, 0], p[:, 2] - p[:, 0], p[:, 3] - p[:, 0]
     return np.einsum("ij,ij->i", np.cross(a, b), c) / 6.0
+
+
+def test_backend_is_recorded(backend):
+    res = tetrahedralize(quad_cube())
+    assert (res.stats.get("backend") == "rust") == (backend != "python")
+
+
+def test_unknown_backend():
+    with pytest.raises(ValueError, match="backend"):
+        _recover.tetrahedralize(quad_cube(), backend="cuda")
+
+
+@pytest.mark.skipif(_recover._rust_module() is None, reason="the compiled recovery is not built")
+@pytest.mark.parametrize("name", ["quad cube", "L prism", "U prism", "schoenhardt", "reference"])
+def test_backends_agree(name):
+    """Both implementations recover the same hull and fill the same volume."""
+    hull = {"quad cube": quad_cube, "L prism": lambda: prism(L_POLY),
+            "U prism": lambda: prism(U_POLY), "schoenhardt": schoenhardt,
+            "reference": reference_hull}[name]()
+    py = _recover.tetrahedralize(hull, backend="python")
+    rs = _recover.tetrahedralize(hull, backend="rust:strict")
+    for res in (py, rs):
+        assert verify_tets(hull.tri_index, res.points, res.tets,
+                           boundary_coords=hull.points[np.unique(hull.tri_index)]).ok
+        assert res.recovered == res.required
+        assert sum(_volumes(res)) == pytest.approx(hull.volume, rel=1e-9)
+    assert abs(len(rs.tets) - len(py.tets)) <= 0.2 * len(py.tets) + 2
+    assert abs(rs.steiner - py.steiner) <= 2
+    assert rs.stats.get("missing_start") == py.stats.get("missing_start")
+    # the compiled recovery follows the reference's decisions: same tets in the same order
+    # (the refinement's outcome depends on that order)
+    assert np.array_equal(rs.points, py.points)
+    assert np.array_equal(rs.tets, py.tets)
+
+
+@pytest.mark.skipif(_recover._rust_module() is None, reason="the compiled recovery is not built")
+def test_compiled_recovery_is_deterministic():
+    hull = schoenhardt()
+    a = _recover.tetrahedralize(hull, backend="rust:strict")
+    b = _recover.tetrahedralize(hull, backend="rust:strict")
+    assert np.array_equal(a.points, b.points) and np.array_equal(a.tets, b.tets)
+
+
+@pytest.mark.skipif(_recover._rust_module() is None, reason="the compiled recovery is not built")
+def test_cancel_and_time_limit_reach_the_compiled_recovery():
+    from HBMToolbox.Tools.tetmesh import _clock
+
+    hull = prism(U_POLY)
+
+    class Stop(Exception):
+        pass
+
+    def cancel(text):
+        raise Stop
+
+    with pytest.raises(Stop), _clock.reporting(cancel):
+        _recover.tetrahedralize(hull, backend="rust:strict")
+    with pytest.raises(_recover.OutOfTime):
+        _recover.tetrahedralize(hull, backend="rust:strict", max_seconds=-1.0)

@@ -1047,7 +1047,8 @@ def mesh_hull(prepared: PreparedHull, *, max_volume: float | None = None,
     seeds and the recovery's interior points, then those the refinement added;
     ``stats`` has the figures of the seeding and the recovery (``seeds``,
     ``seeds_rejected``, ``recovery_seconds``) and ``seconds`` covers the whole run.
-    ``backend`` is that of :func:`refine` (the seeding and the recovery are Python in any case).
+    ``backend`` is that of :func:`refine` and of :func:`~.recover.tetrahedralize` (the
+    recovery, the refinement; the seeding is Python in any case).
     """
     t0 = time.perf_counter()
     tune = Tuning() if tuning is None else tuning
@@ -1060,7 +1061,8 @@ def mesh_hull(prepared: PreparedHull, *, max_volume: float | None = None,
     if tune.core > 0.0:
         seeds = _with_core(prepared, seeds, tune)
     left = None if max_seconds is None else max_seconds - (time.perf_counter() - t0)
-    start = tetrahedralize(prepared, max_steiner=max_steiner, seeds=seeds, max_seconds=left)
+    start = tetrahedralize(prepared, max_steiner=max_steiner, seeds=seeds, max_seconds=left,
+                           backend=backend)
     t1 = time.perf_counter()
     if max_seconds is not None:
         max_seconds = max(0.0, max_seconds - (t1 - t0))
