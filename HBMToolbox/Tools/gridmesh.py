@@ -133,6 +133,10 @@ class GridMeshError(ValueError):
     """The surface is not a closed body, or no cell of the grid lies inside it."""
 
 
+class _EmptyGrid(GridMeshError):
+    """This grid position leaves no usable core for a pillow layer."""
+
+
 @dataclass
 class GridReport:
     """What the meshing found, in model units. ``ok``: the mesh passes
@@ -251,9 +255,10 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
     Parameters
     ----------
     inside : callable, optional
-        ``inside(points)`` for ``(k, 3)`` points: bool (true inside) or a signed distance
-        (negative inside), instead of counting the surface's crossings. The surface is still
-        what the pillow layer is put on.
+        ``inside(points)`` for ``(k, 3)`` points in model coordinates (whatever the grid's
+        ``frame``): bool (true inside) or a signed distance (negative inside), instead of
+        counting the surface's crossings. The surface is still what the pillow layer is put
+        on.
     frame : "principal", (3,) array, (3, 3) array or None
         The grid's axes. ``"principal"`` (default): the surface's principal axes, so a long
         body (a muscle) is meshed along its length; a body without preferred axes keeps the
@@ -274,9 +279,9 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
         nodes crowd together), merge those nodes where whole rings of them can be merged: the
         hexahedra there become pentahedra (never pyramids). Default on.
     shape : int
-        Sweeps at most that even out the outer quads on the surface (0: none), after the
-        smoothing of the cells; a cell may get worse by it, but not below a scaled Jacobian
-        of 0.4.
+        Maximum sweeps to even out corner angles and edge lengths of the outer quads
+        after smoothing the cells (0 disables this step). Each move preserves a local
+        scaled Jacobian of at least 0.4, or the previous minimum if already lower.
     thin : bool
         Where the body is too thin for cells of ``size`` (a tendon, a thin end: body more
         than 1.5 sizes from the core cells, that cells of a third of the size reach), split
@@ -290,7 +295,8 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
         grid shifted by half a cell along one axis, then the next, and keep the best mesh:
         where an element folds depends on where the grid's nodes fall at a sharp border or a
         notch of the surface. So too when the cells split for thin parts (``thin``) folded
-        and were given up: on another grid they may not. Not with ``origin`` given. Default on.
+        and were given up, or when the volume is off by more than 5 %: on another grid they
+        may not. Not with ``origin`` given. Default on.
     max_seconds : float, optional
         Time for the smoothing; the mesh at that point is returned.
     progress : callable, optional
@@ -320,29 +326,36 @@ def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges
     rot = _frame(points, triangles, frame)
     p = points @ rot.T
     surface = float(_signed_volume(p, triangles))
-    lattice = _Lattice(p, triangles, size, margin, origin @ rot.T if origin is not None else None)
+    lattice = _Lattice(p, triangles, size, margin, origin @ rot.T if origin is not None else None,
+                       rot)
     args = (p, triangles, inside, thin, wedges, smooth, shape, max_seconds, t0)
     best = _attempt(lattice, *args)
-    if retry and origin is None and not _done(best):
+    if retry and origin is None and not _done(best, surface):
         tried = 1
         for shift in np.eye(3) * 0.5:
             if max_seconds is not None and time.perf_counter() - t0 > max_seconds:
                 best[4].append("no other grid position tried: the time is up")
                 break
             phase(f"Meshing again on a shifted grid ({tried + 1} of 4)")
-            moved = _Lattice(p, triangles, size, margin, lattice.origin + shift * size)
-            other = _attempt(moved, *args)
+            moved = _Lattice(p, triangles, size, margin, lattice.origin + shift * size, rot)
             tried += 1
-            if _score(other) > _score(best):
-                why = ("elements were poor" if best[6] >= 0 else
+            try:
+                other = _attempt(moved, *args)
+            except _EmptyGrid:
+                continue
+            if _score(other, surface) > _score(best, surface):
+                why = ("elements were poor" if _rank(best[0])[1] < 0 else
+                       "the volume was off" if _off(best, surface) else
                        "the cells split for thin parts folded")
                 best = other
                 best[4].append(f"the grid shifted by half a cell ({'xyz'[int(shift.argmax())]}"
                                f" in the grid's axes): {why} where it was")
-            if _done(best):
+            if _done(best, surface):
                 break
         if _rank(best[0])[1] < 0:
             best[4].append(f"{tried} grid positions tried; elements stay poor in the best")
+        elif _off(best, surface):
+            best[4].append(f"{tried} grid positions tried; the volume is off in each")
         elif best[6] < 0:
             best[4].append(f"{tried} grid positions tried; the cells split for thin parts "
                            "folded in each")
@@ -360,16 +373,27 @@ def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges
     return GridMesh(mesh, report)
 
 
-def _score(attempt):
+def _score(attempt, surface):
     """Which of two :func:`_attempt` results is better: fewer elements not positive, then
-    cells split for thin parts that were kept, then :func:`_rank`."""
+    the volume within :data:`MAX_VOLUME_ERROR`, then cells split for thin parts that were
+    kept, then :func:`_rank`."""
     rank = _rank(attempt[0])
-    return (rank[0], attempt[6] >= 0, *rank[1:])
+    return (rank[0], not _off(attempt, surface), attempt[6] >= 0, *rank[1:])
 
 
-def _done(attempt) -> bool:
-    """Nothing to retry for: no poor element, and no split cells given up."""
-    return _rank(attempt[0])[1] == 0 and attempt[6] >= 0
+def _done(attempt, surface) -> bool:
+    """Nothing to retry for: no poor element, the volume within :data:`MAX_VOLUME_ERROR`,
+    and no split cells given up."""
+    return (_rank(attempt[0])[1] == 0 and not _off(attempt, surface)
+            and attempt[6] >= 0)
+
+
+def _off(attempt, surface) -> bool:
+    """Whether the mesh's volume is off the surface's by more than
+    :data:`MAX_VOLUME_ERROR` -- the test the report's ``ok`` makes."""
+    smoother = attempt[0]
+    volume = float(_volumes(smoother.points, smoother.cells).sum())
+    return bool(surface) and abs(volume / surface - 1.0) > MAX_VOLUME_ERROR
 
 
 def _rank(smoother: _Smoother):
@@ -528,8 +552,31 @@ def fill_hull(deck, hull_parts, size: float, part: int | None = None, *,
 # ------------------------------------------------------------------------------------------
 
 def _signed_volume(p, t) -> float:
-    a, b, c = p[t[:, 0]], p[t[:, 1]], p[t[:, 2]]
+    """The volume the triangles ``t`` enclose, positive when wound outward. The tetrahedra
+    are summed from a point among the corners, not from the origin: far from the origin
+    the products of large coordinates cancel to their rounding."""
+    if not len(t):
+        return 0.0
+    ref = p[t[0, 0]]
+    a, b, c = p[t[:, 0]] - ref, p[t[:, 1]] - ref, p[t[:, 2]] - ref
     return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6.0)
+
+
+def _second_moments(points, triangles):
+    """``(area, centre, M)`` of the surface: its area, centroid and second moment of area
+    about the centroid, ``M = integral of (x - centre)(x - centre)^T dA``, integrated
+    exactly over each triangle -- so a plane face has the same moments however it is
+    triangulated (the area-weighted centroids of the triangles do not)."""
+    ref = points[triangles[0, 0]]
+    a, b, c = (points[triangles[:, k]] - ref for k in range(3))
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2.0
+    total = float(area.sum())
+    if not total > 0:
+        raise GridMeshError("the surface has no area")
+    s = a + b + c
+    centre = (area[:, None] * s).sum(axis=0) / (3.0 * total)
+    m = sum((v.T * area) @ v for v in (a, b, c, s)) / 12.0
+    return total, centre + ref, m - total * np.outer(centre, centre)
 
 
 def _oriented(points, triangles) -> np.ndarray:
@@ -567,12 +614,9 @@ def _frame(points, triangles, frame) -> np.ndarray:
         if not np.linalg.norm(axis) > 0:
             raise GridMeshError("the frame's direction is a vector of some length")
         axis = axis / np.linalg.norm(axis)
-        a, b, c = (points[triangles[:, k]] for k in range(3))
-        area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
-        mid = (a + b + c) / 3
-        rel = mid - (mid * area[:, None]).sum(axis=0) / area.sum()
-        rel -= np.outer(rel @ axis, axis)                    # the cross-section's spread
-        val, vec = np.linalg.eigh((rel.T * area) @ rel)
+        perp = np.eye(3) - np.outer(axis, axis)
+        m = perp @ _second_moments(points, triangles)[2] @ perp   # the cross-section's spread
+        val, vec = np.linalg.eigh(m)
         first = vec[:, 2] - axis * (vec[:, 2] @ axis)
         if val[2] - val[1] < 0.05 * val[2] or not np.linalg.norm(first) > 1e-9:
             perp = np.eye(3) - np.outer(axis, axis)          # round: the model's nearest
@@ -583,12 +627,7 @@ def _frame(points, triangles, frame) -> np.ndarray:
     if isinstance(frame, str):
         if frame != "principal":
             raise GridMeshError("frame is 'principal', a direction, a 3 x 3 array or None")
-        a, b, c = (points[triangles[:, k]] for k in range(3))
-        area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
-        mid = (a + b + c) / 3
-        centre = (mid * area[:, None]).sum(axis=0) / area.sum()
-        cov = ((mid - centre).T * area) @ (mid - centre)
-        val, vec = np.linalg.eigh(cov)
+        val, vec = np.linalg.eigh(_second_moments(points, triangles)[2])
         val, vec = val[::-1], vec[:, ::-1]
         if val[0] - val[2] < 0.1 * val[0]:                    # no preferred axes: a cube, a ball
             vec = np.eye(3)[:, ::-1]
@@ -620,8 +659,10 @@ class _Lattice:
     """The overlay grid: node ``(i, j, k)`` at ``origin + (i, j, k) * size`` in frame
     coordinates."""
 
-    def __init__(self, p, tri, size, margin, origin) -> None:
+    def __init__(self, p, tri, size, margin, origin, rot=None) -> None:
         self.p, self.tri, self.h, self.margin = p, tri, size, margin
+        #: frame coordinates ``x`` are model coordinates ``x @ rot``
+        self.rot = np.eye(3) if rot is None else rot
         lo, hi = p.min(axis=0), p.max(axis=0)
         if origin is None:
             origin = np.empty(3)
@@ -641,6 +682,7 @@ class _Lattice:
         this one, its nodes on this one's where they meet."""
         out = object.__new__(_Lattice)
         out.p, out.tri, out.margin, out.locator = self.p, self.tri, self.margin, self.locator
+        out.rot = self.rot
         out.h = self.h / factor
         out.origin = self.origin + np.asarray(lo) * self.h
         out.shift = None
@@ -668,7 +710,7 @@ class _Lattice:
         if inside is not None:
             ii, jj, kk = np.meshgrid(*(np.arange(n) for n in self.shape), indexing="ij")
             pts = self.coordinates(np.stack([ii.ravel(), jj.ravel(), kk.ravel()], axis=1))
-            out = np.asarray(inside(pts))
+            out = np.asarray(inside(pts @ self.rot))           # asked in model coordinates
             out = out < 0 if out.dtype != bool else out
             return out.reshape(self.shape)
         u = (self.p[self.tri] - self.origin) / self.h          # (T, 3, 3) in cell units
@@ -684,6 +726,7 @@ class _Lattice:
         crossings = np.zeros(ny * nz * (nx + 1), dtype=np.int64)
         start = 0
         while start < len(count):
+            over(None)
             base = edge[start - 1] if start else 0
             stop = int(np.searchsorted(edge, base + 4_000_000, side="right"))
             stop = max(stop, start + 1)
@@ -727,8 +770,8 @@ class _Lattice:
         inside. A cell is a core cell from ``margin`` up."""
         ins = self.nodes_inside(inside)
         if not ins.any():
-            raise GridMeshError("no grid node lies inside the surface (is it wound outward "
-                                "and closed? is the size larger than the body?)")
+            raise _EmptyGrid("no grid node lies inside the surface (is it wound outward "
+                             "and closed? is the size larger than the body?)")
         near = ~ins
         from scipy import ndimage
 
@@ -737,7 +780,7 @@ class _Lattice:
         dist = np.full(ins.size, np.inf)
         if len(want):
             idx = np.stack(np.unravel_index(want, self.shape), axis=1)
-            dist[want] = self.locator.nearest(self.coordinates(idx))[2]
+            dist[want] = _distances(self.locator, self.coordinates(idx))
         dist = dist.reshape(self.shape) / self.h
         node = np.where(ins, dist, -1.0)
         score = np.full(tuple(n - 1 for n in self.shape), np.inf)
@@ -745,6 +788,16 @@ class _Lattice:
             score = np.minimum(score, node[dx:self.shape[0] - 1 + dx, dy:self.shape[1] - 1 + dy,
                                            dz:self.shape[2] - 1 + dz])
         return np.pad(score, 1, constant_values=-1.0)
+
+
+def _distances(locator, points, block: int = 20_000) -> np.ndarray:
+    """How far each of ``points`` is from the surface, in blocks: between them the caller's
+    ``progress`` is asked (a fine grid has millions of nodes near the surface)."""
+    out = np.empty(len(points))
+    for start in range(0, len(points), block):
+        over(None)
+        out[start:start + block] = locator.nearest(points[start:start + block])[2]
+    return out
 
 
 # ------------------------------------------------------------------------------------------
@@ -878,8 +931,8 @@ def _core(lat: _Lattice, score, notes) -> np.ndarray:
     occ = score >= lat.margin
     kept = int(occ.sum())
     if not kept:
-        raise GridMeshError("no cell fits inside the body at this size with this margin: "
-                            "use a smaller size or margin")
+        raise _EmptyGrid("no cell fits inside the body at this size with this margin: "
+                         "use a smaller size or margin")
     inner = tuple(s - 1 for s in occ.shape)
     # enclosed voids that are the body's own
     empty, count = ndimage.label(~occ)
@@ -900,6 +953,7 @@ def _core(lat: _Lattice, score, notes) -> np.ndarray:
     # cells only added first, as far as the body holds them
     depth = _ADD_DEPTH * lat.margin
     for _ in range(200):
+        over(None)
         bad = ~valid[_patterns(occ)]
         if not bad.any():
             break
@@ -908,6 +962,7 @@ def _core(lat: _Lattice, score, notes) -> np.ndarray:
             break
         added += int(occ.sum()) - before
     for _ in range(500):
+        over(None)
         before = int(occ.sum())
         thin = occ & (_neighbours(occ) <= 1)
         if thin.any():
@@ -922,7 +977,7 @@ def _core(lat: _Lattice, score, notes) -> np.ndarray:
         raise GridMeshError("the cells could not be repaired")
     removed = kept - int(occ.sum()) + added - fins
     if not occ.any():
-        raise GridMeshError("no cell is left after the repair: use a smaller size")
+        raise _EmptyGrid("no cell is left after the repair: use a smaller size")
     parts, n = ndimage.label(occ)
     if n > 1:
         sizes = np.bincount(parts.ravel())[1:]
@@ -949,10 +1004,12 @@ def _repair_fine(occ, score, frozen, margin):
     depth = _ADD_DEPTH * margin
     live = _patterns(~frozen) != 0
     for _ in range(200):
+        over(None)
         bad = ~valid[_patterns(occ)] & live
         if not bad.any() or not _fix(occ, score, bad, "add", depth, frozen):
             break
     for _ in range(500):
+        over(None)
         before = int(occ.sum())
         occ &= ~(occ & ~frozen & (_neighbours(occ) <= 1))
         bad = ~valid[_patterns(occ)] & live
@@ -1452,6 +1509,7 @@ class _Smoother:
     def sweep(self, optimise: bool, target: float) -> None:
         length = self._lengths()
         for inner, a_in, surf, a_sf in self.lap:
+            over(None)                         # a sweep of a large mesh takes its time
             for nodes, adj, is_surf in ((inner, a_in, False), (surf, a_sf, True)):
                 if not len(nodes):
                     continue
@@ -1494,11 +1552,10 @@ class _Smoother:
     # --- the outer quads' own shape -------------------------------------------------------
     def shape_surface(self, quads, sweeps: int, keep: float = _KEEP_JACOBIAN) -> None:
         """Even out the outer quads on the surface: each surface node goes towards the place
-        that makes its quads parallelograms (half of it the mean of its neighbours), back on
-        the surface; a move is taken when the worst corner of its quads gets better and no
-        cell of it falls below ``keep`` (or what it had, if less) and no centre of its quads
-        gets farther off the surface (so sharp edges are not cut). Closest-point feet bunch
-        where the core's staircase steps; the cells' own measure hardly sees that."""
+        that makes its incident quads closer to squares, back on the surface. The two
+        neighbours of a corner form a diagonal of its ideal square. Each accepted move
+        improves the local quad score, keeps incident cells above ``keep`` (or their
+        previous local minimum), and limits the distance of face centres to the surface."""
         quads = quads[(quads != np.roll(quads, -1, axis=1)).all(axis=1)]
         if not len(quads) or sweeps <= 0:
             return
@@ -1519,6 +1576,7 @@ class _Smoother:
         for _ in range(sweeps):
             moved = 0
             for g in groups:
+                over(None)
                 if not len(g):
                     continue
                 q, k = inc_q[g], inc_k[g]
@@ -1526,11 +1584,13 @@ class _Smoother:
                 qq = quads[np.where(valid, q, 0)]                         # (B, W, 4)
                 ring = np.take_along_axis(qq, (k[..., None] + np.arange(1, 4)) % 4, axis=2)
                 a, b, c = (self.points[ring[..., j]] for j in range(3))
-                para = np.where(valid[..., None], a + c - b, 0.0).sum(1)
-                lap = np.where(valid[..., None], (a + c) / 2, 0.0).sum(1)
-                nv = valid.sum(axis=1)[:, None]
                 x = self.points[g]
-                target = 0.5 * (para + lap) / nv
+                diagonal = c - a
+                normal = np.cross(b - x[:, None, :], diagonal)
+                norm = np.linalg.norm(normal, axis=-1, keepdims=True)
+                normal /= np.where(norm > 0, norm, 1.0)
+                square = (a + c + np.cross(normal, diagonal)) / 2
+                target = np.where(valid[..., None], square, 0.0).sum(1) / counts[g, None]
                 base_q = self._quad_score(quads, q, valid)
                 base_low = self._scores(g)[0]
                 base_off = np.maximum(self._quad_off(quads, q, valid), _OFF * self.h[g])
@@ -1561,18 +1621,21 @@ class _Smoother:
         return np.where(valid, d, 0.0).max(axis=1)
 
     def _quad_score(self, quads, q, valid) -> np.ndarray:
-        """Per row of ``q`` (quads round a node): worst corner sine of those quads, plus a
-        tenth of the mean, each corner measured against the quad's own normal."""
+        """Per row of ``q`` (quads round a node): worst corner mean ratio plus half the
+        average. The signed projected area penalises skew and warpage, and the sum of
+        squared edge lengths penalises uneven spacing even at a right angle."""
         p = self.points[quads[np.where(valid, q, 0)]]                    # (B, W, 4, 3)
         nxt, prv = np.roll(p, -1, axis=2), np.roll(p, 1, axis=2)
         e1, e2 = nxt - p, prv - p
         normal = np.cross(p[..., 2, :] - p[..., 0, :], p[..., 3, :] - p[..., 1, :])
         normal /= np.linalg.norm(normal, axis=-1, keepdims=True) + 1e-300
         cr = np.einsum("...kj,...j->...k", np.cross(e1, e2), normal)
-        sine = cr / (np.linalg.norm(e1, axis=-1) * np.linalg.norm(e2, axis=-1) + 1e-300)
-        worst = np.where(valid, sine.min(axis=-1), np.inf).min(axis=1)
-        mean = np.where(valid, sine.mean(axis=-1), 0.0).sum(axis=1) / valid.sum(axis=1)
-        return worst + 0.1 * mean
+        squared = np.einsum("...i,...i->...", e1, e1)
+        denom = squared + np.roll(squared, 1, axis=2)
+        ratio = 2 * cr / np.where(denom > 0, denom, 1.0)
+        worst = np.where(valid, ratio.min(axis=-1), np.inf).min(axis=1)
+        mean = np.where(valid, ratio.mean(axis=-1), 0.0).sum(axis=1) / valid.sum(axis=1)
+        return worst + 0.5 * mean
 
     def run(self, sweeps: int, max_seconds, t0, laplace: int | None = None) -> None:
         prev = -np.inf
@@ -1725,6 +1788,7 @@ def _pentahedra_only(n, outer, pairs):
 
     pairs = np.asarray(pairs, dtype=np.int64).reshape(-1, 2)
     while len(pairs):
+        over(None)
         graph = sparse.coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])),
                                   shape=(n, n))
         root = connected_components(graph, directed=False)[1]

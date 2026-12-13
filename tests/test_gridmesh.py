@@ -324,6 +324,25 @@ def test_merges_that_would_leave_pyramids_are_taken_back(forced):
     assert mesh.check().ok and rep.negative_cells == 0, rep.text()
 
 
+def test_surface_smoothing_balances_spacing_across_a_hex_penta_interface():
+    from HBMToolbox.Tools.closest_point import SurfaceLocator
+
+    # A two-cell-wide strip with rectangular top faces. Only the shared row may slide.
+    section = [(0, 0), (0.5, 0), (0, 1), (0.5, 1), (2, 1)]
+    points = np.array([(x, y, z) for y in range(3) for x, z in section], dtype=float)
+    pair = np.array([[0, 1, 6, 5, 2, 3, 8, 7], [1, 4, 9, 6, 3, 3, 8, 8]])
+    cells = np.concatenate([pair, pair + 5])
+    quads = np.array([[2, 3, 8, 7], [3, 4, 9, 8], [7, 8, 13, 12], [8, 9, 14, 13]])
+    locator = SurfaceLocator(points, np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]]))
+    row = [3, 8, 13]
+    edges = np.concatenate([quads[:, [k, (k + 1) % 4]] for k in range(4)])
+    smoother = gm._Smoother(points, cells, row, edges, locator, 1.0)
+    smoother.shape_surface(quads, 10)
+    assert np.allclose(smoother.points[row, 0], 1, atol=0.05)
+    assert np.allclose(smoother.points[row, 1:], points[row, 1:])
+    assert smoother.cell_jacobians().min() >= gm._KEEP_JACOBIAN
+
+
 def test_only_closed_runs_of_merged_edges_stay():
     # a ring of four quads round a band (a closed run) and a strip of three (an open one)
     ring = np.array([[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]])
@@ -531,3 +550,86 @@ def test_split_cells_that_stay_folded_are_given_up_after_the_first_stage(monkeyp
     assert seen[0] == (True, True) and seen[1] == (False, False)
     assert result.report.refined_cells == 0
     assert any("first smoothing stage" in n for n in result.report.repairs + result.report.warnings)
+
+
+def _box(side=20.0, n=1):
+    """A cube of ``side`` with each face cut into ``n`` x ``n`` squares of two triangles."""
+    g = np.linspace(0.0, side, n + 1)
+    pts, tri = [], []
+    for ax in range(3):
+        for s in (0, 1):
+            i0, i1 = [i for i in range(3) if i != ax]
+            base = len(pts)
+            for u in g:
+                for v in g:
+                    q = np.zeros(3)
+                    q[ax], q[i0], q[i1] = s * side, u, v
+                    pts.append(q)
+            for i in range(n):
+                for j in range(n):
+                    a = base + i * (n + 1) + j
+                    b, c, d = a + 1, a + n + 2, a + n + 1
+                    tri += [(a, d, c), (a, c, b)]
+    pts = np.array(pts)
+    _, first, inv = np.unique(np.round(pts, 9), axis=0, return_index=True, return_inverse=True)
+    tri = inv.ravel()[np.array(tri)]
+    # wind each face outward
+    a, b, c = (pts[first][tri[:, k]] for k in range(3))
+    out = np.einsum("ij,ij->i", np.cross(b - a, c - a), (a + b + c) / 3 - side / 2) < 0
+    tri[out] = tri[out][:, ::-1]
+    return pts[first], tri
+
+
+def test_the_principal_frame_does_not_hang_on_how_plane_faces_are_cut():
+    # 12 triangles put a grid axis on the cube's diagonal when the moments were summed
+    # from the triangles' centroids: the mesh lost 10 % of the volume
+    frames, moments = [], []
+    for n in (1, 2, 3):
+        points, tri = _box(20.0, n)
+        tri = gm._oriented(points, tri)
+        frames.append(gm._frame(points, tri, "principal"))
+        moments.append(gm._second_moments(points, tri))
+    for f in frames:
+        assert np.allclose(f, np.eye(3))
+    for area, centre, m in moments[1:]:
+        assert np.isclose(area, moments[0][0]) and np.allclose(centre, moments[0][1])
+        assert np.allclose(m, moments[0][2])
+    assert np.allclose(moments[0][2], np.eye(3) * moments[0][2][0, 0])
+
+
+def test_far_from_the_origin_the_volume_and_the_size_stay():
+    points, tri = sphere(10, 20, (1, 0.7, 0.5))
+    tri = gm._oriented(points, tri)
+    volume, size = gm._signed_volume(points, tri), gm.suggest_size(points, tri)
+    for shift in (1e6, 1e7):
+        far = points + shift
+        assert np.isclose(gm._signed_volume(far, gm._oriented(far, tri)), volume, rtol=1e-6)
+        assert gm.suggest_size(far, tri) == size
+
+
+def test_an_inside_callable_is_asked_in_model_coordinates_on_a_turned_grid():
+    centre, radii = np.array([40.0, 10.0, 0.0]), np.array([10.0, 7.0, 5.0])
+    points, tri = sphere(10, 20, (1, 0.7, 0.5))
+    points = points + centre
+    turned = [[0, 1, 0], [-1, 0, 0], [0, 0, 1]]
+    counted = gm.compute_body(points, tri, 1.0, frame=turned)
+    asked = gm.compute_body(points, tri, 1.0, frame=turned,
+                            inside=lambda p: (((p - centre) / radii) ** 2).sum(axis=1) - 1.0)
+    assert asked.ok and abs(asked.report.cells - counted.report.cells) <= \
+        0.02 * counted.report.cells
+
+
+def test_a_volume_that_is_off_meshes_the_body_again(monkeypatch):
+    points, tri = sphere(10.0)
+    tries = []
+    real = gm._attempt
+
+    def attempt(lattice, *args):
+        tries.append(1)
+        return real(lattice, *args)
+
+    monkeypatch.setattr(gm, "_attempt", attempt)
+    monkeypatch.setattr(gm, "MAX_VOLUME_ERROR", -1.0)          # every volume counts as off
+    result = gm.compute_body(points, tri, 2.5)
+    assert len(tries) == 4
+    assert any("the volume is off in each" in r for r in result.report.repairs)

@@ -1449,11 +1449,16 @@ Smooth bodies (sphere, ellipsoid, torus, rounded box) come out with a smallest s
 of 0.6, no negative element, a volume within 2 % of the surface's and boundary faces within
 a fifth of an element of it. ``frame=`` turns the grid: by default (``"principal"``) along the surface's principal axes, so
 a long body such as a muscle is meshed along its length (a body without preferred axes, a cube
-or a ball, keeps the model's); a direction, e.g. a fibre direction, puts one grid axis along it
+or a ball, keeps the model's). The axes come from the surface's second moments of area,
+integrated exactly over each triangle, so a plane face counts the same however it is cut: a
+cube of twelve triangles once had a grid axis on its diagonal, and lost 10 % of its volume;
+a direction, e.g. a fibre direction, puts one grid axis along it
 and the others along the cross-section's axes; None keeps the model's axes. ``origin=`` places it,
 ``margin=`` sets the least depth of the core cells (default 0.3 sizes, which is also the
 pillow layer's least thickness; a thin pillow follows thin and sharp parts better), and
-``inside=`` replaces the surface's inside test by a function.
+``inside=`` replaces the surface's inside test by a function (asked in model coordinates,
+whatever the grid's frame). The volume is summed from a point on the surface, not from the
+origin, so a body far from it (a million units off) keeps its volume and its suggested size.
 
 Pentahedra (``wedges=True``, the default). Where the body is thin or has a sharp border, the
 pillow elements can crowd together or fold: the outer nodes of several boundary quads land on
@@ -1492,10 +1497,11 @@ still folded then (a flange with a knife edge: 54 s instead of 214 s).
 :func:`~HBMToolbox.Tools.gridmesh.suggest_size` proposes a size: about six elements across the
 body's typical :func:`~HBMToolbox.Tools.gridmesh.thickness` (four times its volume over its
 area: a cylinder's diameter), rounded (5 for that muscle, which is 29 thick). ``progress`` is told what is being done; what it raises ends the meshing (a way to
-cancel it). :meth:`~HBMToolbox.Tools.gridmesh.GridMesh.scaled_jacobians` gives each element's
+cancel it; it is asked at least every few seconds even on a large body).
+:meth:`~HBMToolbox.Tools.gridmesh.GridMesh.scaled_jacobians` gives each element's
 measure. Where elements fold at a sharp border or a notch of the surface depends
 on where the grid's nodes fall, not on how fine the grid is: when elements stay poor (scaled
-Jacobian below 0.2), the body is meshed again on the grid shifted by half a cell along x, then
+Jacobian below 0.2), or the volume is off by more than 5 %, the body is meshed again on the grid shifted by half a cell along x, then
 y, then z (``retry=True``, the default; not with ``origin`` given), and the best mesh is kept;
 the report says which. An organ surface that folded seven elements at 4 mm came out as
 hexahedra alone, the smallest scaled Jacobian 0.58, on the first shifted grid (twice the time).
