@@ -707,3 +707,52 @@ def test_a_fault_of_the_compiled_code_falls_back_to_python_unless_strict(monkeyp
 def test_an_unknown_backend_is_refused():
     with pytest.raises(ValueError, match="backend"):
         gm.compute_body(*sphere(10.0, 12), 2.0, backend="gpu")
+
+
+def test_ray_crossings_on_shared_edges_and_vertices(monkeypatch):
+    points, tri = _box(side=4.0, n=2)
+    monkeypatch.setattr(gm, "_JITTER", (0.25, 0.25))
+    lat = gm._Lattice(points, tri, 1.0, 0.3, np.array([0.5, -0.25, -0.25]))
+    inside = lat.nodes_inside()
+    for y, z in ((1, 1), (2, 2), (1, 2), (2, 1)):
+        line = np.rint([y - 0.25 - lat.origin[1], z - 0.25 - lat.origin[2]]).astype(int)
+        x = lat.origin[0] + np.arange(lat.shape[0])
+        np.testing.assert_array_equal(inside[:, line[0], line[1]], (x > 0) & (x < 4))
+
+
+def test_sloping_face_is_intersected_at_the_offset_ray(monkeypatch):
+    points, tri = _box(side=4.0)
+    points[:, 0] += points[:, 1]
+    monkeypatch.setattr(gm, "_JITTER", (0.25, 0.125))
+    lat = gm._Lattice(points, tri, 1.0, 0.3, np.array([0.125, 0.0, 0.0]))
+    line = (np.array([1, 2]) - lat.origin[1:]).astype(int)
+    x = lat.origin[0] + np.arange(lat.shape[0])
+    np.testing.assert_array_equal(lat.nodes_inside()[:, line[0], line[1]],
+                                  (x > 1.25) & (x < 5.25))
+
+
+def test_unused_points_do_not_expand_the_grid():
+    points, tri = _box(side=8.0)
+    options = dict(size=2.0, smooth=0, shape=0, thin=False, retry=False)
+    reference = gm.compute_body(points, tri, **options)
+    # Interleave distant unused nodes so the surface indices also need remapping.
+    cloud = np.repeat(points, 2, axis=0)
+    cloud[::2] += 1e5
+    result = gm.compute_body(cloud, tri * 2 + 1, **options)
+    np.testing.assert_array_equal(result.mesh.points, reference.mesh.points)
+    np.testing.assert_array_equal(result.mesh.cells, reference.mesh.cells)
+
+
+@pytest.mark.parametrize("mode", ["add", "remove"])
+def test_manifold_repair_with_deep_core_cells(mode):
+    # Two opposite corners touch only at the vertex. All depths are unbounded,
+    # and the first occupied cell is frozen, so it must survive either repair.
+    occ = np.zeros((2, 2, 2), dtype=bool)
+    occ[0, 0, 0] = occ[1, 1, 1] = True
+    frozen = np.zeros_like(occ)
+    frozen[0, 0, 0] = True
+    with np.errstate(invalid="raise"):
+        assert gm._fix(occ, np.full(occ.shape, np.inf), np.ones((1, 1, 1), bool),
+                       mode, 0.2, frozen)
+    assert occ[0, 0, 0]
+    assert gm._tables()[0][gm._patterns(occ)].all()

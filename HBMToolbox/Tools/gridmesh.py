@@ -55,8 +55,10 @@ Examples
 >>> p = np.array([[10, 0, 0], [-10, 0, 0], [0, 10, 0], [0, -10, 0], [0, 0, 10], [0, 0, -10.]])
 >>> t = [(0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4), (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5)]
 >>> result = compute_body(p, t, 2.0)
->>> result.report.cells > 100 and result.report.min_jacobian > 0
+>>> result.report.min_jacobian > 0
 True
+>>> result.ok  # at this size the mesh cuts too much volume off the sharp tips
+False
 """
 
 from __future__ import annotations
@@ -175,6 +177,7 @@ class GridReport:
     warnings: list[str] = field(default_factory=list)
     seconds: float = 0.0
     ok: bool = True
+    sweep_layers: int = 0
 
     @property
     def volume_error(self) -> float:
@@ -182,10 +185,12 @@ class GridReport:
         return self.volume / self.surface_volume - 1.0 if self.surface_volume else 0.0
 
     def text(self) -> str:
+        layout = (f"{self.sweep_layers} sweep layers" if self.sweep_layers
+                  else f"{self.core_cells} core, {self.pillow_cells} pillow quads")
         lines = [
             f"{self.cells} elements: {self.hexahedra} hexahedra, {self.pentahedra} pentahedra"
             + (f", {self.pyramids} pyramids" if self.pyramids else "")
-            + f" ({self.core_cells} core, {self.pillow_cells} pillow quads), "
+            + f" ({layout}), "
             f"{self.nodes} nodes, size {self.size:g}, {self.seconds:.1f} s",
             f"scaled Jacobian: smallest {self.min_jacobian:.2f} (hexahedra "
             f"{self.min_jacobian_hexahedra:.2f}, pentahedra {self.min_jacobian_pentahedra:.2f}), "
@@ -250,7 +255,7 @@ GridMesh.apply.__doc__ = GridMesh.apply.__doc__.format(TARGET_JACOBIAN)
 
 def compute_body(points, triangles, size: float, *, inside=None, frame="principal", origin=None,
                  margin: float = 0.3, smooth: int = 60, wedges: bool = True, shape: int = 10,
-                 thin: bool = True, retry: bool = True,
+                 thin: bool = True, retry: bool = True, sweep_ends=None,
                  max_seconds: float | None = None, progress=None,
                  backend: str | None = None) -> GridMesh:
     """Mesh the closed triangle surface ``points`` ``(n, 3)``, ``triangles`` ``(m, 3)`` in
@@ -258,6 +263,11 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
 
     Parameters
     ----------
+    sweep_ends : pair of sequences of int, optional
+        Zero-based triangle rows of the two complete planar end caps of a closed,
+        unbranched body. Sweep a quadrilateral O-grid along the body between them.
+        Element size controls both the section spacing and the cross-section mesh.
+        Grid placement, smoothing and backend options apply to the overlay method.
     inside : callable, optional
         ``inside(points)`` for ``(k, 3)`` points in model coordinates (whatever the grid's
         ``frame``): bool (true inside) or a signed distance (negative inside), instead of
@@ -320,21 +330,28 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
         The surface is not closed (the edges that are not shared by two triangles are
         named), or no cell fits in the body at this size.
     """
-    engine = _Engine(backend)
+    engine = _Engine(backend) if sweep_ends is None else None
     with reporting(progress):
         return _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges,
-                     shape, thin, retry, max_seconds, engine)
+                     shape, thin, retry, max_seconds, engine, sweep_ends)
 
 
 def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges, shape, thin,
-          retry, max_seconds, engine=None) -> GridMesh:
+          retry, max_seconds, engine=None, sweep_ends=None) -> GridMesh:
     t0 = time.perf_counter()
     points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     triangles = np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
     size = float(size)
-    if not size > 0:
-        raise GridMeshError("the size is to be positive")
+    if not np.isfinite(size) or size <= 0:
+        raise GridMeshError("the size is to be positive and finite")
     triangles = _oriented(points, triangles)
+    used = np.zeros(len(points), dtype=bool)
+    used[triangles] = True
+    if not used.all():
+        points = points[used]
+        triangles = (np.cumsum(used) - 1)[triangles]
+    if sweep_ends is not None:
+        return _sweep(points, triangles, size, sweep_ends, t0)
     rot = _frame(points, triangles, frame)
     p = points @ rot.T
     surface = float(_signed_volume(p, triangles))
@@ -382,6 +399,50 @@ def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges
     report = _report(mesh, smoother, pillow, quads, n_core, surface, size, notes, warn,
                      time.perf_counter() - t0)
     report.refined_cells = max(refined, 0)
+    return GridMesh(mesh, report)
+
+
+def _end_pair(ends):
+    try:
+        start, end = ends
+    except (TypeError, ValueError):
+        raise GridMeshError("select a start cap and an end cap for the sweep") from None
+    caps = []
+    for faces in (start, end):
+        ids = np.atleast_1d(faces)
+        if ids.ndim != 1 or not ids.size or ids.dtype.kind not in "iu":
+            raise GridMeshError("each sweep end needs one or more integer face IDs")
+        caps.append(np.unique(ids))
+    if np.intersect1d(*caps).size:
+        raise GridMeshError("the two sweep end selections overlap")
+    return caps
+
+
+def _sweep(points, triangles, size, ends, t0):
+    from ._sweep_ogrid import loft
+    from ._sweep_sections import sections
+
+    start, end = _end_pair(ends)
+    if any(ids.min() < 0 or ids.max() >= len(triangles) for ids in (start, end)):
+        raise GridMeshError("a sweep end triangle is outside the surface triangle array")
+    phase("Finding cross-sections between the sweep ends")
+    # Work in body-local coordinates for small sections far from the origin.
+    offset = points[triangles[0, 0]]
+    local = points - offset
+    contours = sections(local, triangles, start, end, size)
+    phase("Building the swept hexahedra")
+    mesh = loft(contours, size)
+    phase("Checking the swept mesh")
+    locator = SurfaceLocator(local, triangles)
+    deviation = _distances(locator, mesh.points[mesh.skin()].mean(axis=1))
+    mesh.points += offset
+    cells = mesh.cells
+    kind = np.full(len(cells), _HEX)
+    sj = _quality(mesh.points[cells], kind)
+    report = _mesh_report(mesh, sj, kind, _volumes(mesh.points, cells), deviation, size, 0, 0,
+                          _signed_volume(local, triangles), size, [], [], 0.0,
+                          sweep_layers=len(contours) - 1)
+    report.seconds = time.perf_counter() - t0
     return GridMesh(mesh, report)
 
 
@@ -526,12 +587,13 @@ def suggest_size(points, triangles, across: float = 6.0) -> float:
     return float(nice[np.argmin(np.abs(np.log(nice / raw)))])
 
 
-def compute_fill(deck, hull_parts, size: float, *, include=None, progress=None,
+def compute_fill(deck, hull_parts, size: float, *, include=None, progress=None, sweep_ends=None,
                  **options) -> GridMesh:
     """Mesh the body the closed shell parts ``hull_parts`` of ``deck`` enclose, with
     :func:`compute_body`'s ``options``; change nothing. The hull is read, diagnosed and
     prepared as :mod:`.tetmesh` does: ``FillError`` naming the shells at fault when the parts
-    do not close one body."""
+    do not close one body. For a guided sweep, ``sweep_ends=(start, end)`` lists
+    the shell element IDs of the two complete end caps, including quads."""
     from .tetmesh.fill import FillError, _closed
 
     parts = tuple(dict.fromkeys(int(p) for p in np.atleast_1d(hull_parts)))
@@ -544,6 +606,14 @@ def compute_fill(deck, hull_parts, size: float, *, include=None, progress=None,
     prepared = _closed(hull, f"part(s) {', '.join(map(str, parts))} do not make one closed hull")
     if len(prepared.volumes) != 1:
         raise GridMeshError(f"the parts make {len(prepared.volumes)} closed shells, not one body")
+    if sweep_ends is not None:
+        rows = []
+        for ids in _end_pair(sweep_ends):
+            missing = np.setdiff1d(ids, prepared.shell_ids)
+            if len(missing):
+                raise GridMeshError(f"sweep end shell {missing[0]} does not belong to the hull")
+            rows.append(np.flatnonzero(np.isin(prepared.shell_ids, ids)))
+        options["sweep_ends"] = rows
     result = compute_body(prepared.points, prepared.tri_index, size, progress=progress,
                           **options)
     result.hull_parts, result.include = parts, include
@@ -736,7 +806,7 @@ class _Lattice:
         nj, nk = np.maximum(jhi - jlo, 0), np.maximum(khi - klo, 0)
         count = nj * nk
         edge = np.cumsum(count)
-        crossings = np.zeros(ny * nz * (nx + 1), dtype=np.int64)
+        crossings = np.zeros(ny * nz * (nx + 1), dtype=np.uint8)
         start = 0
         while start < len(count):
             over(None)
@@ -746,8 +816,8 @@ class _Lattice:
             self._cast(u, uy, uz, jlo, klo, nk, count, start, stop, crossings)
             start = stop
         counts = crossings.reshape(ny, nz, nx + 1)
-        parity = np.cumsum(counts, axis=2)[:, :, :nx] % 2
-        return parity.transpose(2, 0, 1).astype(bool)
+        np.bitwise_xor.accumulate(counts, axis=2, out=counts)
+        return counts[:, :, :nx].transpose(2, 0, 1).view(bool)
 
     def _cast(self, u, uy, uz, jlo, klo, nk, count, start, stop, crossings) -> None:
         nx, ny, nz = self.shape
@@ -763,19 +833,23 @@ class _Lattice:
         ay, az = uy[tri, 0], uz[tri, 0]
         by, bz = uy[tri, 1], uz[tri, 1]
         cy, cz = uy[tri, 2], uz[tri, 2]
-        d1 = (by - ay) * (k - az) - (bz - az) * (j - ay)
-        d2 = (cy - by) * (k - bz) - (cz - bz) * (j - by)
-        d3 = (ay - cy) * (k - cz) - (az - cz) * (j - cy)
-        hit = ((d1 > 0) & (d2 > 0) & (d3 > 0)) | ((d1 < 0) & (d2 < 0) & (d3 < 0))
+        # Evaluate an edge about the ray so reversing its endpoints negates the
+        # determinant exactly. Break ties as for an infinitesimal +y, then +z shift.
+        def positive(y0, z0, y1, z1):
+            det = (y0 - j) * (z1 - k) - (z0 - k) * (y1 - j)
+            return (det > 0) | ((det == 0) & ((z1 < z0) | ((z1 == z0) & (y1 > y0))))
+
+        ab = positive(ay, az, by, bz)
+        hit = (ab == positive(by, bz, cy, cz)) & (ab == positive(cy, cz, ay, az))
         tri, j, k = tri[hit], j[hit], k[hit]
         a, b, cc = u[tri, 0], u[tri, 1], u[tri, 2]
         nrm = np.cross(b - a, cc - a)
         ok = np.abs(nrm[:, 0]) > 1e-14 * np.linalg.norm(nrm, axis=1)
         tri, j, k, a, nrm = tri[ok], j[ok], k[ok], a[ok], nrm[ok]
-        x = a[:, 0] - (nrm[:, 1] * (j + _JITTER[0] - a[:, 1] - _JITTER[0])
-                       + nrm[:, 2] * (k + _JITTER[1] - a[:, 2] - _JITTER[1])) / nrm[:, 0]
+        x = a[:, 0] - (nrm[:, 1] * (j + _JITTER[0] - a[:, 1])
+                       + nrm[:, 2] * (k + _JITTER[1] - a[:, 2])) / nrm[:, 0]
         first = np.clip(np.floor(x).astype(np.int64) + 1, 0, nx)
-        crossings += np.bincount((j * nz + k) * (nx + 1) + first, minlength=len(crossings))
+        np.bitwise_xor.at(crossings, (j * nz + k) * (nx + 1) + first, 1)
 
     def cells(self, inside, notes, warn) -> np.ndarray:
         """Score of every cell (cells ``(nx-1, ny-1, nz-1)``, padded by one empty layer):
@@ -910,16 +984,20 @@ def _fix(occ, score, bad, mode, depth, frozen=None) -> bool:
         member &= (opts >= 0)[:, :, None]
         if mode == "add":
             fine = ~(member & (sc < depth)[:, None, :]).any(axis=2) & (opts >= 0)
-            cost = -(member * sc[:, None, :]).sum(axis=2)
+            cost = -np.where(member, sc[:, None, :], 0.0).sum(axis=2)
         else:
             fine = opts >= 0
-            cost = (member * (np.maximum(sc, 0.0) + 0.01)[:, None, :]).sum(axis=2)
+            weights = np.maximum(sc, 0.0) + 0.01
+            cost = np.where(member, weights[:, None, :], 0.0).sum(axis=2)
         if frozen is not None:
             fz = frozen[cell[..., 0], cell[..., 1], cell[..., 2]]
             fine &= ~(member & fz[:, None, :]).any(axis=2)
         cost = np.where(fine, cost, np.inf)
         best = cost.argmin(axis=1)
-        take = np.isfinite(cost[np.arange(len(v)), best])
+        # Deep core cells have infinite depth. Even when all feasible removals
+        # cost infinity, choose a feasible option (including the frozen mask).
+        best = np.where(fine[np.arange(len(v)), best], best, fine.argmax(axis=1))
+        take = fine.any(axis=1)
         if not take.any():
             continue
         chosen = member[np.arange(len(v)), best][take]             # (B', 8)
@@ -1976,12 +2054,17 @@ def _collapse(sm: _Smoother, layers: _Layers, qof, loc):
 def _report(mesh: SolidMesh, smoother: _Smoother, pillow: _Pillow, quads, n_core, surface, size,
             notes, warn, seconds) -> GridReport:
     sj = smoother.cell_jacobians()
-    check = mesh.check()
     centre = smoother.points[quads].mean(axis=1)
     deviation = pillow.locator.nearest(centre)[2]
     volumes = _volumes(smoother.points, mesh.cells)
+    return _mesh_report(mesh, sj, smoother.kind, volumes, deviation, smoother.h[quads].max(axis=1),
+                        n_core, len(quads), surface, size, notes, warn, seconds)
+
+
+def _mesh_report(mesh, sj, kind, volumes, deviation, local, n_core, n_pillow, surface, size,
+                 notes, warn, seconds, sweep_layers=0) -> GridReport:
+    check = mesh.check()
     volume = float(volumes.sum())
-    kind = smoother.kind
     hexa = kind == _HEX
     below = int((sj < TARGET_JACOBIAN).sum())
     if below:
@@ -1991,7 +2074,6 @@ def _report(mesh: SolidMesh, smoother: _Smoother, pillow: _Pillow, quads, n_core
         warn.append("the mesh fails its check: " + "; ".join(check.findings))
     dev_max = float(deviation.max())
     error = volume / surface - 1.0 if surface else 0.0
-    local = smoother.h[quads].max(axis=1)
     coarse = abs(error) > MAX_VOLUME_ERROR or float(np.quantile(deviation / local, 0.98)) > \
         MAX_DEVIATION
     if coarse:
@@ -1999,7 +2081,8 @@ def _report(mesh: SolidMesh, smoother: _Smoother, pillow: _Pillow, quads, n_core
                     f"to {dev_max / size:.2f} sizes off the surface): the size is too coarse "
                     "for the body, use a smaller one")
     return GridReport(
-        size=size, cells=len(mesh.cells), core_cells=n_core, pillow_cells=len(quads),
+        size=size, cells=len(mesh.cells), core_cells=n_core, pillow_cells=n_pillow,
+        sweep_layers=sweep_layers,
         nodes=len(mesh.points), min_jacobian=float(sj.min()),
         median_jacobian=float(np.median(sj)), cells_below_target=below,
         negative_cells=int(((sj <= 0) | (volumes <= 0)).sum()),

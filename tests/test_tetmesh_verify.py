@@ -273,3 +273,15 @@ def test_thin_body_forces_tets_on_its_skin_but_not_inside():
     assert r.constrained.constrained.tolist() == [0, 1, 2, 3]
     assert r.constrained.free.tolist() == [4]
     assert not r.ok
+
+
+def test_large_index_face_matching(monkeypatch):
+    from HBMToolbox.Tools.tetmesh import verify
+
+    monkeypatch.setattr(verify, "_PACK_LIMIT", 4)
+    hull, pts, tets = cube(FIVE)
+    assert verify_tets(hull, pts, tets).ok
+    result = verify_tets(hull[1:], pts, tets)["boundary"]
+    assert result.numbers["extra"] == 1
+    assert result.numbers["missing"] == 0
+    assert verify_tets([], pts, []).ok

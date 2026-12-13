@@ -1455,6 +1455,32 @@ lower the smallest scaled Jacobian of the elements it touches:
    result = gridmesh.compute_fill(deck, [84600703], size=5)     # a deck's closed shell parts
    report = result.apply(deck, material=1, title="core")        # blockmesh.add_mesh
 
+For a tube or elongated unbranched body, the **guided O-grid sweep** builds continuous
+rows of hexahedra along its length. Select all faces of each planar end cap. The
+mesher extracts sections between the caps, fits a quadrilateral core and outer ring
+to each contour, and connects corresponding quads. The element size sets the edge length round the
+widest section; narrower sections share its topology with shorter edges, and the
+layers along the body close up to match them (a thin end gets no flat elements).
+Each section is smoothed with its outline fixed. Each cross-section must have one closed contour
+and be star-shaped about its area centroid, so the line from that centroid to any
+point on the contour stays inside the section.
+
+.. code-block:: python
+
+   # Arrays use zero-based triangle rows. Decks use shell element IDs.
+   result = gridmesh.compute_body(points, triangles, size=1.0,
+                                  sweep_ends=(start_rows, end_rows))
+   result = gridmesh.compute_fill(deck, hull_parts, size=1.0,
+                                  sweep_ends=(start_shell_ids, end_shell_ids))
+   print(result.text())
+   if result.ok:
+       result.apply(deck, material=1)
+
+A shell quad is selected by its single element ID. Both triangles produced during
+hull preparation belong to that end. Check the reported smallest scaled Jacobian,
+volume error and surface deviation before accepting the mesh. The overlay grid
+remains available for closed bodies such as a sphere or torus without suitable end caps.
+
 Smooth bodies (sphere, ellipsoid, torus, rounded box) come out with a smallest scaled Jacobian
 of 0.6, no negative element, a volume within 2 % of the surface's and boundary faces within
 a fifth of an element of it. ``frame=`` turns the grid: by default (``"principal"``) along the surface's principal axes, so
@@ -1541,6 +1567,23 @@ keeps its id, material and title; its old elements, and the nodes only they used
     plan = compute_remesh(deck, 1001, 5.0, elements="tetra")    # changes nothing
     print(plan.text())
     report = plan.apply(deck)                                    # or remesh_part(...)
+
+For a guided hexahedral sweep, select the two complete planar caps on the solid
+part's free surface. Each face is a sequence of three or four deck node IDs.
+The order of the corners is immaterial. A quadrilateral selects both triangles
+of its surface split. The same cross-section requirements as for the
+:ref:`guided O-grid sweep <gridmesh>` apply.
+
+.. code-block:: python
+
+    plan = compute_remesh(deck, 1001, 5.0, elements="hexa",
+                          sweep_faces=(start_faces, end_faces))
+    print(plan.text())
+    if plan.ok and plan.sound:
+        report = plan.apply(deck)
+
+If the caps were selected from the triangles returned by :func:`~.part_surface`,
+pass their zero-based row indices with ``sweep_ends=(start_rows, end_rows)``.
 
 What touches the part decides what is possible:
 

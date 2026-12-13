@@ -220,3 +220,28 @@ def test_a_transformed_file_is_refused(tmp_path):
     with pytest.raises(ValueError, match="INCLUDE_TRANSFORM"):
         fill_hull(deck, [1], material=1)
     assert fill_hull(deck, [1], material=1, include="main.k").include == "main.k"
+
+
+@pytest.mark.parametrize("index", [-1, 4])
+def test_surface_rejects_out_of_range_indices(index):
+    from HBMToolbox.Tools.tetmesh.fill import compute_body
+
+    with pytest.raises(FillError, match="point outside"):
+        compute_body(np.eye(4, 3), [[0, 1, index]], size=1)
+
+
+def test_fill_detects_displaced_boundary_point(deck, monkeypatch):
+    from HBMToolbox.Tools.tetmesh import fill
+
+    mesh_hull = fill.mesh_hull
+
+    def moved(*args, **kwargs):
+        mesh = mesh_hull(*args, **kwargs)
+        mesh.points = mesh.points.copy()
+        mesh.points[0, 0] += 0.01
+        return mesh
+
+    monkeypatch.setattr(fill, "mesh_hull", moved)
+    result = compute_fill(deck, [1])
+    assert not result.sound
+    assert result.check["boundary"].items["points_moved"].tolist() == [0]

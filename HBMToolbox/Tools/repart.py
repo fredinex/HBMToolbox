@@ -247,7 +247,7 @@ def compute_remesh(deck, part: int, size: float, *, elements: str = "tetra",
                    surface: str | None = None, shells: str = "rebuild",
                    neighbours: str = "refuse",
                    min_dihedral: float = 10.0, growth: float = 1.3,
-                   max_seconds: float | None = None, progress=None,
+                   max_seconds: float | None = None, progress=None, sweep_faces=None,
                    **options) -> PartRemesh:
     """Mesh solid part ``part`` anew with elements of edge length about ``size``; change
     nothing (see the module docstring).
@@ -274,11 +274,20 @@ def compute_remesh(deck, part: int, size: float, *, elements: str = "tetra",
     progress : callable, optional
         ``progress(text)`` is told what the mesher is doing; what it raises ends the meshing
         (and comes out of this function).
+    sweep_faces : pair of face collections, optional
+        Start and end caps for a hexahedral sweep. Each face is named by its three
+        or four corner node IDs on the free surface of the part, in any order.
+        Use either this option or ``sweep_ends`` with triangle rows from :func:`part_surface`.
     options
         Passed on to the hexahedron mesher (:func:`.gridmesh.compute_body`, e.g. ``frame``).
     """
     if elements not in ("tetra", "hexa"):
         raise ValueError("elements is 'tetra' or 'hexa'")
+    if sweep_faces is not None:
+        if elements != "hexa":
+            raise RemeshError("sweep faces require hexahedral elements")
+        if options.get("sweep_ends") is not None:
+            raise RemeshError("provide sweep_faces or sweep_ends, not both")
     surface = surface or ("keep" if elements == "tetra" else "remesh")
     if surface not in ("keep", "remesh"):
         raise ValueError("surface is 'keep' or 'remesh'")
@@ -297,7 +306,10 @@ def compute_remesh(deck, part: int, size: float, *, elements: str = "tetra",
     if not len(eids):
         raise RemeshError(f"part {part} has no solid elements to mesh anew")
 
-    prepared = _surface(deck, part, conn)
+    faces = _free_surface_faces(conn)
+    prepared = _surface(deck, part, faces)
+    if sweep_faces is not None:
+        options["sweep_ends"] = _sweep_triangle_rows(faces, prepared.shell_ids, sweep_faces)
     part_nodes = sorted_unique(conn[conn != 0])
     surf_nodes = np.asarray(prepared.node_ids, dtype=np.int64)
     keep = surface == "keep"
@@ -351,7 +363,7 @@ def part_surface(deck, part: int) -> tuple[np.ndarray, np.ndarray]:
     conn, eids = _part_solids(deck, part)
     if not len(eids):
         raise RemeshError(f"part {part} has no solid elements")
-    prepared = _surface(deck, part, conn)
+    prepared = _surface(deck, part, _free_surface_faces(conn))
     return np.asarray(prepared.points, float), np.asarray(prepared.tri_index, np.int64)
 
 
@@ -382,12 +394,44 @@ def _part_solids(deck, part: int) -> tuple[np.ndarray, np.ndarray]:
     return np.concatenate(conn), np.concatenate(eids)
 
 
-def _surface(deck, part: int, conn):
+def _free_surface_faces(conn):
+    return free_faces(_compact(_solid_faces(conn)))
+
+
+def _sweep_triangle_rows(faces, triangle_face_ids, caps):
+    """Translate corner node IDs to the prepared triangle rows of each cap."""
+    try:
+        start, end = caps
+    except (TypeError, ValueError):
+        raise RemeshError("select a start cap and an end cap for the sweep") from None
+    face_ids = {tuple(sorted(set(face))): i for i, face in enumerate(faces.tolist(), 1)}
+    rows = []
+    for cap, label in ((start, "start"), (end, "end")):
+        selected = set()
+        try:
+            selections = iter(cap)
+        except TypeError:
+            raise RemeshError(f"select the outer faces of the {label} cap") from None
+        for face in selections:
+            nodes = np.asarray(face)
+            if nodes.shape not in ((3,), (4,)) or nodes.dtype.kind not in "iu":
+                raise RemeshError(f"each {label} cap face needs three or four corner node IDs")
+            key = tuple(sorted(set(nodes.tolist())))
+            face_id = face_ids.get(key)
+            if face_id is None:
+                raise RemeshError(f"a {label} cap face does not belong to the part's free surface")
+            selected.add(face_id)
+        if not selected:
+            raise RemeshError(f"select the outer faces of the {label} cap")
+        rows.append(np.flatnonzero(np.isin(triangle_face_ids, list(selected))))
+    return tuple(rows)
+
+
+def _surface(deck, part: int, faces):
     """The part's free surface as a closed, outward-wound hull."""
     from .tetmesh.fill import _closed
     from .tetmesh.hull import Hull
 
-    faces = free_faces(_compact(_solid_faces(conn)))
     ids, local = np.unique(faces, return_inverse=True)
     coords, found = deck.geometry.coordinates_of(ids, missing="mask")
     if not found.all():

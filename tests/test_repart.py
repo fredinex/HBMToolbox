@@ -246,3 +246,58 @@ def test_the_part_surface_is_the_closed_hull_of_its_solids():
     assert volume == pytest.approx((N * H) ** 3)
     with pytest.raises(RemeshError):
         part_surface(deck, 2)                     # shells only
+
+
+def _cap_faces(k):
+    return [(_grid_id(i, j, k), _grid_id(i, j + 1, k), _grid_id(i + 1, j + 1, k),
+             _grid_id(i + 1, j, k)) for j in range(N) for i in range(N)]
+
+
+def test_sweep_solid_faces_rebuilds_coat_and_ties_neighbour():
+    deck = read_string(_text())
+    before = deck.write_string()
+    neighbour = _rows(deck, 3).copy()
+    caps = (_cap_faces(0), _cap_faces(N)[::-1])
+    plan = compute_remesh(deck, 1, H / 2, elements="hexa", sweep_faces=caps, neighbours="tie")
+    assert deck.write_string() == before
+    assert plan.grid.report.sweep_layers == 2 * N
+    assert plan.sound and plan.ok, plan.text()
+    assert plan.counts["hexahedra"] == len(plan.cells)
+    report = plan.apply(deck)
+    assert report.coats[2][1] > 0
+    assert any("NODES_TO_SURFACE_OFFSET" in tie for tie in report.ties)
+    np.testing.assert_array_equal(_rows(deck, 3), neighbour)
+    assert deck.part(1)["mid"] == 1 and deck.part(1).title.strip() == "body"
+    assert len(_rows(deck, 1)) == len(plan.cells)
+    assert _clean(read_string(deck.write_string()))
+
+
+def test_sweep_tetrahedral_part_by_triangular_faces():
+    from HBMToolbox.DynaParser import Deck
+
+    # Six tets sharing the diagonal from corner 0 to 7, with sparse deck node IDs.
+    deck = Deck()
+    deck.add_material_elastic(1)
+    deck.add_solid_section(1).elform = 13
+    deck.add_part(1, "tet block", secid=1, mid=1)
+    ids = np.arange(8) * 13 + 7
+    deck.add_nodes({int(ids[i]): [i & 1, (i >> 1) & 1, i >> 2] for i in range(8)})
+    ring = [1, 3, 2, 6, 4, 5, 1]
+    tets = [[0, a, b, 7, 7, 7, 7, 7] for a, b in zip(ring[:-1], ring[1:], strict=True)]
+    deck.add_element_arrays("solid", np.arange(1, 7), np.ones(6, int), ids[tets])
+    caps = (ids[[[0, 3, 1], [0, 2, 3]]], ids[[[4, 5, 7], [4, 7, 6]]])
+    plan = compute_remesh(deck, 1, 0.2, elements="hexa", sweep_faces=caps)
+    assert plan.ok and plan.grid.report.sweep_layers == 5
+    assert plan.counts["hexahedra"] == len(plan.cells)
+    plan.apply(deck)
+    assert _clean(deck)
+
+
+def test_invalid_solid_sweep_faces_leave_the_part_intact():
+    deck = read_string(_text(neighbour=False, coat=False))
+    before = deck.write_string()
+    for ends in [(_cap_faces(1), _cap_faces(N)), (_cap_faces(0), _cap_faces(0)),
+                 ([(3, 4, 5000)], _cap_faces(N)), ([], _cap_faces(N))]:
+        with pytest.raises(RemeshError):
+            compute_remesh(deck, 1, H, elements="hexa", sweep_faces=ends)
+    assert deck.write_string() == before

@@ -186,7 +186,7 @@ def _row_ids(blocks: list[np.ndarray], n: int) -> list[np.ndarray]:
     order = np.lexsort(rows.T[::-1])
     srt = rows[order]
     new = np.empty(len(rows), np.int64)
-    new[0] = 0
+    new[:1] = 0
     new[1:] = (srt[1:] != srt[:-1]).any(axis=1)
     rank = np.empty(len(rows), np.int64)
     rank[order] = np.cumsum(new)
@@ -656,7 +656,8 @@ def verify_tets(boundary_triangles, points, tets, *, node_ids=None,
 
     # ---- faces: sorted keys find shared faces, canonical keys the winding.
     faces = tets[:, _FACES].reshape(-1, 3)
-    s_ids, c_ids = _row_ids([np.sort(faces, axis=1), _canonical(faces)], n)
+    s_ids, c_ids, b_s, b_c = _row_ids(
+        [np.sort(faces, axis=1), _canonical(faces), np.sort(tri, axis=1), _canonical(tri)], n)
     order = np.argsort(s_ids, kind="stable")
     ss = s_ids[order]
     if len(ss):
@@ -670,7 +671,7 @@ def verify_tets(boundary_triangles, points, tets, *, node_ids=None,
     once = np.flatnonzero(per_face == 1)
 
     checks["boundary"] = _check_boundary(
-        tri, points, tets, faces, once, s_ids, c_ids, n, boundary_coords)
+        tri, points, once, s_ids, c_ids, b_s, b_c, boundary_coords)
 
     # ---- connectivity
     many = starts[counts >= 3]
@@ -712,7 +713,7 @@ def verify_tets(boundary_triangles, points, tets, *, node_ids=None,
          "tets_flat": flat})
 
     # ---- volume fill
-    checks["volume"] = _check_volume(points, tets, tri, volume_tolerance)
+    checks["volume"] = _check_volume(points, tets, tri, det, volume_tolerance)
 
     # ---- quality figures and optional limits
     report = TetReport(checks, n, m, node_ids=nid, tets=tets)
@@ -774,17 +775,16 @@ def verify_tets(boundary_triangles, points, tets, *, node_ids=None,
     return report
 
 
-def _check_boundary(tri, points, tets, faces, once, s_ids, c_ids, n,
-                    boundary_coords) -> CheckResult:
+def _check_boundary(tri, points, once, s_ids, c_ids, b_s, b_c, boundary_coords) -> CheckResult:
     """Boundary fidelity: single-use tet faces against the hull triangles."""
-    b_s, b_c = _row_ids([np.sort(tri, axis=1), _canonical(tri)], n)
     o_s, o_c = s_ids[once], c_ids[once]
     # Triangles of the hull with no matching tet face, tet faces that are on
     # the boundary but not in the hull, and matching faces wound the wrong way.
-    missing = np.flatnonzero(~_in(b_s, o_s))
+    present = _in(b_s, o_s)
+    missing = np.flatnonzero(~present)
     extra = ~_in(o_s, b_s)
     extra_faces = once[extra]
-    wrong = np.flatnonzero(_in(b_s, o_s) & ~_in(b_c, o_c))
+    wrong = np.flatnonzero(present & ~_in(b_c, o_c))
     dup = int(len(b_s) - len(sorted_unique(b_s)))
     coord_bad = np.empty(0, np.int64)
     if boundary_coords is not None:
@@ -815,26 +815,22 @@ def _check_boundary(tri, points, tets, faces, once, s_ids, c_ids, n,
          "points_moved": coord_bad})
 
 
-def _check_volume(points, tets, tri, tolerance) -> CheckResult:
+def _check_volume(points, tets, tri, det, tolerance) -> CheckResult:
     """Volume fill: the sum of tet volumes against the hull's volume."""
     if not len(points):
         return CheckResult("volume", True, "no points")
-    used = points[np.concatenate([tets.ravel(), tri.ravel()])] \
-        if (tets.size or tri.size) else points
+    referenced = np.zeros(len(points), dtype=bool)
+    referenced[tets] = True
+    referenced[tri] = True
+    used = points if referenced.all() or not referenced.any() else points[referenced]
     lo, hi = used.min(axis=0), used.max(axis=0)
-    centre = (lo + hi) / 2.0
+    centre = lo + (hi - lo) / 2.0
     size = float((hi - lo).max())
-    q = points - centre
-    p = q[tets]
-    tet_det = np.einsum(
-        "ij,ij->i", p[:, 3] - p[:, 0],
-        np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])) if len(tets) else \
-        np.empty(0)
-    t = q[tri]
+    t = points[tri] - centre
     hull = float(np.einsum("ij,ij->i", t[:, 0],
                            np.cross(t[:, 1], t[:, 2])).sum() / 6.0) \
         if len(tri) else 0.0
-    total = float(tet_det.sum() / 6.0)
+    total = float(det.sum() / 6.0)
     if tolerance is None:
         tolerance = (16.0 * _EPS * np.sqrt(max(len(tets), len(tri), 1))
                      * size ** 3)

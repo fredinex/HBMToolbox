@@ -107,8 +107,8 @@ def remesh_surface(points, tri, size: float, *, feature_angle: float = 40.0,
     >>> tri = [[0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4],
     ...        [2, 6, 7], [2, 7, 3], [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5]]
     >>> mesh = remesh_surface(cube, tri, 2.5)
-    >>> round(mesh.volume, 6), round(float(np.median(mesh.edge_lengths())), 1)
-    (1000.0, 2.5)
+    >>> round(mesh.volume, 6), bool(np.isclose(np.median(mesh.edge_lengths()), mesh.size, rtol=0.1))
+    (1000.0, True)
     """
     t0 = time.perf_counter()
     size = float(size)

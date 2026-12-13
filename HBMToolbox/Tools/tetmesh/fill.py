@@ -318,8 +318,11 @@ def _hull(points, faces) -> Hull:
         raise FillError("faces are rows of three or four point indices")
     if faces.shape[1] == 3:
         faces = faces[:, [0, 1, 2, 2]]
+    points = np.asarray(points, dtype=float)
+    if faces.min() < 0 or faces.max() >= len(points):
+        raise FillError("a face refers to a point outside the surface point array")
     used, faces = np.unique(faces, return_inverse=True)
-    return Hull(node_ids=used + 1, points=np.asarray(points, dtype=float)[used],
+    return Hull(node_ids=used + 1, points=points[used],
                 faces=faces.reshape(-1, 4), shell_ids=np.arange(1, len(faces.reshape(-1, 4)) + 1),
                 part_ids=np.ones(len(faces.reshape(-1, 4)), dtype=np.int64))
 
@@ -351,13 +354,14 @@ def _fill(given: PreparedHull, size, max_volume, min_dihedral, growth, max_secon
         except (ValueError, TimeoutError) as exc:
             raise FillError(f"the surface could not be meshed: {exc}") from None
         surface.points = as_written(surface.points)
-        found = diagnose(_hull(surface.points, surface.tri))
+        hull = _hull(surface.points, surface.tri)
+        found = diagnose(hull)
         if not found.ok:
             kinds = ", ".join(sorted(found.kinds()))
             raise FillError(f"size {size:g} is too coarse for this body: its surface, meshed "
                             f"that way, is no clean hull any more ({kinds}). "
                             "Take a size nearer to its smallest thickness")
-        prepared = prepare(_hull(surface.points, surface.tri))
+        prepared = prepare(hull)
         tuning = Tuning(core=_CORE * float(size))
         if max_seconds is not None:
             max_seconds = max(0.0, max_seconds - (time.perf_counter() - start))
@@ -372,7 +376,7 @@ def _fill(given: PreparedHull, size, max_volume, min_dihedral, growth, max_secon
     phase("Checking the mesh")
     points, tets = _used(as_written(mesh.points), mesh.tets, len(prepared.points))
     check = verify_tets(prepared.tri_index, points, tets,
-                        boundary_coords=points[:len(prepared.points)],
+                        boundary_coords=as_written(prepared.points),
                         max_volume=max_volume, min_dihedral=min_dihedral, constrained=True,
                         shell_ids=prepared.shell_ids)
     return TetFill((), prepared, points, tets, check, mesh, surface=surface, given=given)
