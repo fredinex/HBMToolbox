@@ -30,6 +30,19 @@ of the items below are largely a matter of doing the same.
 
 - [ ] **Broader keyword coverage.** Add more `*MAT_*`, `*CONTROL_*`,
       `*DATABASE_*`, `*EOS_*`, `*AIRBAG_*` variants as needed.
+- [ ] **The tet10 mid-node order in `flip_solid`.** `model/geometry.flip_solid`
+      takes n8 = 2-4, n9 = 3-4, n10 = 1-4 (its docstring cites the keyword
+      manual's figure); the usual order is n8 = 1-4, n9 = 2-4, n10 = 3-4.
+      `solid_volumes` matches edges geometrically and does not depend on it;
+      `flip_solid` does. *Waits on:* a check of the manual.
+- [ ] **`*INCLUDE_TRANSFORM` with FCTLEN and TRANID.** In which units LS-DYNA
+      applies the transformation is not settled, so `Tools.units.convert_deck`
+      leaves such a TRANID alone and reports a conflict. *Waits on:* a check of
+      the manual.
+- [ ] **Unit catalog: transformation operands by option.** `*DEFINE_TRANSFORMATION`
+      A1..A7 and `*CONTROL_MPP_DECOMPOSITION_TRANSFORMATION` V1..V9 mean a length,
+      an angle or a factor depending on the option; the catalog marks them for
+      review (harmless between millimetre systems).
 
 ## Tools
 
@@ -75,6 +88,19 @@ have, and says which.
       `_264` BETA / LCI) will each need their depth table.
       *Waits on:* those materials becoming modelled keywords (DynaParser,
       "Broader keyword coverage").
+
+- [ ] **Hex mesher run time.** A shifted-grid retry keeps the split cells for
+      thin parts, and a hard case (a muscle remeshed at 4 mm, four grid positions)
+      takes about 8 minutes, most of it smoothing. Port the smoothing to Rust, as
+      the tet refinement was.
+- [ ] **Tet mesher: `remesh_surface` and `recover` to Rust.** Since the
+      refinement runs in Rust these two Python stages are most of the run time.
+- [ ] **Quadratic tets with curved edges.** Mass, quality, clearance and anatomy
+      read a tet10 as its chord tet (`Tools._faces.solid_corners`); only
+      `solid_volumes` integrates the quadratic map.
+- [ ] **d3plot files the reader refuses.** Rigid-body DCOMP layouts (ndim 8/9),
+      SPH and airbag particles -- a sled run with particle airbags has them.
+      *Waits on:* such a file from the production machine.
 
 ## ObjectiveRatings
 

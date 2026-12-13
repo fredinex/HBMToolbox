@@ -108,12 +108,14 @@ def _run_blocks(job: Callable[[object], None], items,
             future.result()                  # re-raise whatever a block raised
 
 #: Control geometries whose factorisation is held at once. The contact active-set
-#: loop alternates between two of them -- the base control set, which the release
-#: test solves on its own, and the base plus the current anchors, which the grow
-#: pass solves -- so a single slot thrashes and refactorises *both* on every substep:
-#: profiled on a 2 116-node morph, 8 factorisations and 4 singular solves for the 2
-#: distinct geometries they were all over. Each entry costs one ``(N+m)^2`` matrix,
-#: the same as the system being solved, so the cache is deliberately tiny.
+#: loop used to alternate between two of them -- the base control set, solved for
+#: the prescribed-only field on every substep (now once, and scaled), and the base
+#: plus the current anchors, which the grow pass solves -- and a single slot
+#: thrashed and refactorised *both* on every substep: profiled on a 2 116-node
+#: morph, 8 factorisations and 4 singular solves for the 2 distinct geometries they
+#: were all over. Two slots still keep the base set's factors for a later solve of
+#: it. Each entry costs one ``(N+m)^2`` matrix, the same as the system being
+#: solved, so the cache is deliberately tiny.
 _FACTOR_CACHE = 2
 
 #: Warn above this many control points. The dual system is dense, so the solve costs
@@ -1091,6 +1093,44 @@ class _MasterSurface:
         A, B, C, normals, cache = self._frame(resolve)
         return self._query(points, A, B, C, normals, with_facet=with_facet,
                            with_border=with_border, cache=cache)
+
+    def keep_sheet(self, points, resolve, sheet, tol: float, cps, sd, nrm, facet):
+        """The closest facets ``facet`` (with ``cps``, ``sd``, ``nrm`` from
+        :meth:`closest`), each moved back onto sheet ``sheet`` of its point
+        where a facet of that sheet is as near, to ``tol``.
+
+        Where sheets meet -- a T-junction, three facets at one edge -- a point
+        on the edge is at the same distance from all of them, and which one is
+        the closest is rounding: a point sliding on one sheet at no gap would
+        read the web hanging from the edge as its master, and slide down it.
+        A tie is no reason to change sheets; only a facet of the other sheet
+        that is nearer by more than ``tol`` is. The candidates are the facets
+        of the point's sheet at the corners of its closest facet, which is
+        where a tie at an edge or a corner has them. Returns new arrays.
+        """
+        cps, sd, nrm, facet = cps.copy(), sd.copy(), nrm.copy(), facet.copy()
+        sheets = self.sheets()
+        rows = np.flatnonzero(sheets[facet] != sheet)
+        if not len(rows):
+            return cps, sd, nrm, facet
+        A, B, C, normals, _cache = self._frame(resolve)
+        start, facets = self._corner_facets()
+        for r in rows:
+            cand = np.unique(np.concatenate(
+                [facets[start[c]:start[c + 1]] for c in self._tri_idx[facet[r]]]))
+            cand = cand[sheets[cand] == sheet[r]]
+            if not len(cand):
+                continue
+            p = points[r]
+            at = _closest_point_on_triangles(p, A[cand], B[cand], C[cand])
+            gap = np.linalg.norm(p - at, axis=1)
+            k = int(np.argmin(gap))
+            if gap[k] > abs(sd[r]) + tol:
+                continue
+            f = int(cand[k])
+            sign = 1.0 if np.dot(p - at[k], normals[f]) >= 0.0 else -1.0
+            cps[r], sd[r], nrm[r], facet[r] = at[k], sign * gap[k], normals[f], f
+        return cps, sd, nrm, facet
 
     def crossings(self, starts, ends, resolve, sides, tol: float, *,
                   with_facet: bool = False):
@@ -3994,15 +4034,17 @@ class KrigingInterpolator:
             self._solve_arrays(X, d)
             return X0 + self._eval(X0)
 
+        # The prescribed-only field: where every node would go if no contact held
+        # it. It is the reference for release and the free (tangential) motion. It
+        # is linear in the prescribed motion, so it is solved once, for all of it,
+        # and each substep takes its share.
+        self._solve_arrays(base_init, base_disp)
+        free_full = self._eval(X0)
         free_pos = X0
         for k in range(1, steps + 1):
             t = k / steps
-
-            # The prescribed-only field: where every node would go if no contact held
-            # it. It is the reference for release and the free (tangential) motion.
-            self._solve_arrays(base_init, t * base_disp)
             free_last = free_pos
-            free_pos = X0 + self._eval(X0)
+            free_pos = X0 + t * free_full
             # where a node would go from its last place by this substep's share of
             # the prescribed motion: what a held node's target is projected from
             ahead = pos_prev + (free_pos - free_last)
@@ -4081,6 +4123,8 @@ class KrigingInterpolator:
                 for ks, (s_idx, surf, side, required) in enumerate(resolved):
                     cps, sd, nrm, facet, beside = surf.closest(
                         pos[s_idx], resolve, with_facet=True, with_border=True)
+                    cps, sd, nrm, facet = surf.keep_sheet(
+                        pos[s_idx], resolve, sheet_of[ks][0], tol, cps, sd, nrm, facet)
                     owned = np.fromiter(
                         (ks in active.get(int(i), ((), None))[0] for i in s_idx),
                         dtype=bool, count=len(s_idx))

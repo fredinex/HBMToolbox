@@ -2486,6 +2486,30 @@ def test_the_sheets_of_a_surface_end_where_three_facets_meet() -> None:
     assert len(set(plain.sheets().tolist())) == 1
 
 
+def test_a_tie_at_a_junction_edge_keeps_the_sheet_of_the_point() -> None:
+    from HBMToolbox.DynaParser import read_string
+
+    # On the edge where sheets A, B and the web C meet, every facet there is at
+    # the distance of rounding; the point stays on the sheet it was on. A facet
+    # of another sheet that is nearer by more than the tolerance still wins.
+    krig = KrigingInterpolator(read_string(_junction_model())).add_part(5)
+    [(_slaves, surf)] = krig.enforceContacts()._build_contact_surfaces()
+    graph = krig.graph
+
+    def resolve(n):
+        return np.asarray(graph.node_coordinates(n), dtype=float)
+
+    sheets = surf.sheets()
+    web = sheets[[i for i, t in enumerate(surf.tri_nids.tolist()) if 107 in t][0]]
+    pts = np.array([[2.0 + 1e-15, 2.0, -1e-15], [2.0, 2.0, -0.5]])
+    cps, sd, nrm, facet = surf.closest(pts, resolve, with_facet=True)
+    for own in sorted(set(sheets.tolist()) - {web}):
+        _c, sd2, _n, f2 = surf.keep_sheet(pts, resolve, np.array([own, own]), 1e-4,
+                                          cps, sd, nrm, facet)
+        assert sheets[f2[0]] == own and abs(sd2[0]) < 1e-12
+        assert sheets[f2[1]] == web                    # half way down the web
+
+
 def test_enforce_contacts_keeps_a_side_per_sheet_across_a_junction() -> None:
     from HBMToolbox.DynaParser import read_string
 
