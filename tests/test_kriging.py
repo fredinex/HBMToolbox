@@ -2964,6 +2964,89 @@ def test_enforce_contacts_warns_of_loose_interface_nodes() -> None:
     assert not any("not held by a control point" in m for m in caught)
 
 
+def _flap_model() -> str:
+    """A block (part 2, solid) with a flap (part 3, one shell) that shares one of the
+    block's bottom corners and lies flat beside it, and a small sheet (part 1) under
+    the flap, 1 below it, in one single-surface contact of every part."""
+    nodes, hexes, _xyz = _hex_grid(1, (1, 1, 1), (0, 0, 0), (2, 2, 2))
+    corner = 1 + (1 * 2 + 0) * 2 + 0                     # (2, 0, 0)
+    extra = [(101, (10.0, 0.0, 0.0)), (102, (10.0, -8.0, 0.0)), (103, (2.0, -8.0, 0.0)),
+             (201, (2.5, -1.5, -1.0)), (202, (3.5, -1.5, -1.0)),
+             (203, (3.5, -0.5, -1.0)), (204, (2.5, -0.5, -1.0))]
+    nodes += [_f8i(n) + "".join(_f16f(v) for v in xyz) for n, xyz in extra]
+    solids = [_f8i(1) + _f8i(2) + "".join(_f8i(v) for v in hexes[0])]
+    shells = [_f8i(11) + _f8i(3) + "".join(_f8i(v) for v in (corner, 101, 102, 103)),
+              _f8i(12) + _f8i(1) + "".join(_f8i(v) for v in (201, 202, 203, 204))]
+    return "\n".join(
+        ["*KEYWORD", "*NODE", *nodes, "*ELEMENT_SOLID", *solids, "*ELEMENT_SHELL", *shells,
+         "*SECTION_SOLID", _f10i(1) + _f10i(1),
+         "*SECTION_SHELL", _f10i(2) + _f10i(2), f"{0.1:10.3f}" * 4,
+         "*PART", "sheet", _f10i(1) + _f10i(2), "*PART", "block", _f10i(2) + _f10i(1),
+         "*PART", "flap", _f10i(3) + _f10i(2),
+         "*CONTACT_AUTOMATIC_SINGLE_SURFACE", "", "", "*END", ""])
+
+
+def _flap_run(keep_partly: bool = True):
+    from HBMToolbox.DynaParser import read_string
+
+    deck = read_string(_flap_model())
+    far = np.array([[x, y, z] for x in (-5, 15) for y in (-12, 6) for z in (-6, 7)], float)
+    krig = (KrigingInterpolator(deck).add_part(2)
+            .addControlPoints(far, far + [0.0, 0.0, -3.0]).enforceContacts(substeps=10))
+    if not keep_partly:
+        build = krig._build_contact_surfaces
+
+        def kriged_facets_only():
+            pairs = build()
+            krig._contact_back = [(ids, surf) for ids, surf in krig._contact_back
+                                  if np.isin(surf.tri_nids, krig.graph.part_mesh([2])[1])
+                                  .all()]
+            return pairs
+
+        krig._build_contact_surfaces = kriged_facets_only
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")                  # (the loose shared corner)
+        krig.morph(deck)
+    return krig, deck
+
+
+def _flap_clearance(deck) -> float:
+    """How far the flap (its two triangles) stands above the sheet's nodes, least."""
+    g = deck.graph
+    corner = g.node_coordinates(5)
+    a, b, c = (np.asarray(g.node_coordinates(n)) for n in (101, 102, 103))
+    least = np.inf
+    for n in (201, 202, 203, 204):
+        y = np.asarray(g.node_coordinates(n))
+        for p, q, r in ((corner, a, b), (corner, b, c)):
+            m = np.array([[q[0] - p[0], r[0] - p[0]], [q[1] - p[1], r[1] - p[1]]])
+            u, v = np.linalg.solve(m, y[:2] - p[:2])
+            if u >= -1e-9 and v >= -1e-9 and u + v <= 1 + 1e-9:
+                least = min(least, p[2] + u * (q[2] - p[2]) + v * (r[2] - p[2]) - y[2])
+    return float(least)
+
+
+def test_a_facet_the_kriged_parts_move_in_part_is_held_off_partner_nodes() -> None:
+    """The flap shares a loose corner with the block: the block goes down by 3 and
+    takes that corner with it, and the flap came down through the sheet under it
+    -- its facet was neither a fixed master nor a kriged one, and once through,
+    nothing reads as a penetration. It is held off the sheet now, at the gap the
+    shell thicknesses ask (0.1), its fixed corners staying put."""
+    krig, deck = _flap_run()
+    assert krig.contacts_unanchored == 1
+    assert krig.contacts_change is not None and krig.contacts_change.ok
+    assert _flap_clearance(deck) > 0.1 - 1e-3
+    g = deck.graph
+    for n, xyz in ((101, (10, 0, 0)), (102, (10, -8, 0)), (103, (2, -8, 0))):
+        assert np.allclose(g.node_coordinates(n), xyz)       # the flap's fixed corners
+    assert g.node_coordinates(4)[2] < 1.0                    # the block went down
+
+
+def test_without_the_partly_moved_facets_the_flap_goes_through_the_sheet() -> None:
+    _krig, deck = _flap_run(keep_partly=False)
+    assert _flap_clearance(deck) < -1.0
+
+
 def _ridge_plate(seed: int = 1):
     """A coarse plate pressed down 2.5 onto a master with a sharp ridge and slid
     sideways: edges of the plate come to span the ridge, both their ends outside it.

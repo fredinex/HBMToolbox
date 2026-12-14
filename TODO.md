@@ -44,28 +44,21 @@ of the items below are largely a matter of doing the same.
 
 ## Tools
 
-The first item is a check that can report success wrongly, and can be worked
-on from the model alone. The other waits on an input the repository does not
-have, and says which.
+The first item is a contact the enforcement leaves slightly inside its gap,
+and can be worked on from the model alone. The last waits on an input the
+repository does not have, and says which.
 
-- [ ] **`enforceContacts`: facets that move only in part.** A facet of a
-      neighbouring part with some corners on the kriged parts (shared nodes)
-      is neither a fixed master nor a kriged facet, so the enforcement holds
-      nothing off it. On THUMS AM50 v4.1 (two organ groups, 3 mm in six
-      directions, 2026-12-13) every penetration the checker found new came from
-      such facets: 3 of 12 cases, 0.33 / 0.12 / 0.02 deep, where the
-      enforcement's own count said 0 / 0 / 4. The checker's verdict reports them
-      (`contacts_change`, since 2026-12-13, also for a direct call). The way out
-      is to treat such a facet as kriged with its other corners fixed, or to
-      anchor the shared nodes (`KrigingControlPoints.addMeshedPoints`), which
-      `contacts_unanchored` warns of.
-      *Not worth it, measured on the same cases:* an edge test in the
-      enforcement (0 crossed edges on THUMS; only a coarse synthetic plate over
-      a sharp ridge has them, and the checker reports those), and solving both
-      sets of bounds together for the last unsettled substeps (at most 1 of 6
-      per case, and the deepest finding came from a converged run).
-      Numbers and method: `changelog.d/Library/20261114-*`, `20261115-*`,
-      `20261213-1600-*`.
+- [ ] **`enforceContacts`: a node left a hair inside its gap of a kriged facet.**
+      On THUMS AM50 v4.1 (group 84200400, 3 mm in +y, 2026-12-14) two partner
+      nodes end 0.021 / 0.012 inside the 1.0 gap the shell thicknesses ask of a
+      wholly kriged facet. The active set had settled (`contacts_unconverged` 0),
+      and the enforcement's own count says so (`contacts_penetrating` 4); why the
+      held corners come out short is not looked into yet. The facets that move only in part,
+      which caused the other findings of these cases, are held since 2026-12-14.
+      *Not worth it, measured on the same cases (2026-12-13):* an edge test in the
+      enforcement, and solving both sets of bounds together for the last
+      unsettled substeps. Numbers and method: `changelog.d/Library/20261114-*`,
+      `20261115-*`, `20261213-1600-*`, `20261214-1800-*`.
 - [ ] **Multi-dimensional tables: the fields that do not state their levels
       yet.** `Tools.units` converts `_3D` / `_{X}D`, `_COMPACT` and `_MATRIX`
       nests level by level from `CurveUse.nested`, which today covers GISSMO

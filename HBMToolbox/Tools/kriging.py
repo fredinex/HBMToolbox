@@ -3008,9 +3008,11 @@ class KrigingInterpolator:
         it is first squarely over.
         Nodes the kriged parts share with other parts should be anchored
         (:meth:`KrigingControlPoints.addMeshedPoints`): a loose one deforms the
-        neighbouring part, whose surface then is neither a fixed master nor a
-        kriged one; a :class:`UserWarning` counts them
-        (:attr:`contacts_unanchored`).
+        neighbouring part. Its facets with such a corner move in part; they are
+        held off the partner nodes like kriged facets whose other corners are
+        fixed (only the kriged corners give way), but the rest of that part does
+        not follow, and the kriged nodes are not kept out of them. A
+        :class:`UserWarning` counts such nodes (:attr:`contacts_unanchored`).
         A node is also tested along its path since the previous substep, so a thin
         master (a solid thinner than a substep's motion) is not tunnelled.
 
@@ -3135,19 +3137,29 @@ class KrigingInterpolator:
                   if len(self.control) else 0.0)
         lo, hi = box.min(axis=0), box.max(axis=0)
 
-        def back(nodes, facets, card, node_thk, facet_thk):
-            """Register the partner ``nodes`` against the kriged ones of ``facets``."""
+        def back(nodes, facets, card, node_thk, facet_thk, partly=False):
+            """Register the partner ``nodes`` against the kriged ones of ``facets``.
+
+            With ``partly`` the facets taken are those that move only in part: of
+            a part that is not kriged, with some corners on the kriged parts (the
+            nodes it shares with them). They are neither a master that stands
+            still nor a kriged facet, so they are treated as kriged ones whose
+            other corners are fixed -- those do not give way, the kriged corners
+            do. Their own corners are not partners of them (they lie on them).
+            """
             tris, orient = facets
             if not len(tris) or not nodes:
                 return
             tris = np.asarray(tris, dtype=np.int64).reshape(-1, 3)
-            own = in_sorted(tris, kriged_ids).all(axis=1)
+            on = in_sorted(tris, kriged_ids)
+            own = (on.any(axis=1) & ~on.all(axis=1)) if partly else on.all(axis=1)
             tris, orient = tris[own], np.asarray(orient)[own]
             if not len(tris):
                 return
             # only partner nodes the kriged part can come near: within its travel,
             # the offset and a facet's size (no contact thickness is larger) of it
-            ids = np.fromiter(sorted(set(nodes) - kriged), dtype=np.int64)
+            skip = kriged | set(tris.ravel().tolist()) if partly else kriged
+            ids = np.fromiter(sorted(set(nodes) - skip), dtype=np.int64)
             if not len(ids):
                 return
             xyz = graph.node_coordinates_of(ids)
@@ -3155,7 +3167,10 @@ class KrigingInterpolator:
             size = float(np.linalg.norm(corners - np.roll(corners, 1, axis=1),
                                         axis=2).max())
             pad = travel + float(self._contact_opts.get("offset", 0.0)) + size
-            ids = ids[((xyz >= lo - pad) & (xyz <= hi + pad)).all(axis=1)]
+            # (facets moved in part are near their kriged corners: their own box)
+            low, high = ((corners.min(axis=(0, 1)), corners.max(axis=(0, 1))) if partly
+                         else (lo, hi))
+            ids = ids[((xyz >= low - pad) & (xyz <= high + pad)).all(axis=1)]
             if not len(ids):
                 return
             surf = _MasterSurface(tris, orient)
@@ -3246,11 +3261,17 @@ class KrigingInterpolator:
                                if own_parts is not None
                                else self._side_facets(own_id, own_typ)),
                          card, facet_thk, node_thk)
+                    # ... and out of its facets that the kriged parts move in part
+                    back(opp, (self._part_facets([p for p in own_parts
+                                                  if p not in kriged_parts])
+                               if own_parts is not None
+                               else self._side_facets(own_id, own_typ)),
+                         card, facet_thk, node_thk, partly=True)
             else:                                            # single-surface (self) contact
                 slaves = sorted(a_nodes & kriged)
                 masters = [p for p in a_parts or () if p not in kriged_parts]
-                tris, orient = (detached(*self._part_facets(masters))
-                                if (slaves and masters) else ([], None))
+                facets = self._part_facets(masters) if (slaves and masters) else None
+                tris, orient = detached(*facets) if facets else ([], None)
                 thk = (card["sst"], card["sfst"])
                 if len(tris):
                     surf = _MasterSurface(tris, orient)
@@ -3261,6 +3282,8 @@ class KrigingInterpolator:
                     back(graph.part_mesh(masters)[1],
                          self._part_facets([p for p in a_parts if p in kriged_parts]),
                          card, thk, thk)
+                    back(graph.part_mesh(masters)[1], facets, card, thk, thk,
+                         partly=True)
         return pairs
 
     @staticmethod
@@ -4074,7 +4097,8 @@ class KrigingInterpolator:
             warnings.warn(
                 f"enforceContacts: {loose} node(s) the kriged parts share with other "
                 "parts are not held by a control point; they deform those parts, whose "
-                "contacts this does not keep -- anchor them (addMeshedPoints)",
+                "facets are kept off partner nodes but do not follow the morph -- "
+                "anchor them (addMeshedPoints)",
                 UserWarning, stacklevel=3)
         if inside:
             self._log(f"  {inside} slave node(s) start inside a solid master: free to "
