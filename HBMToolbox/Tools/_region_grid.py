@@ -246,11 +246,10 @@ def region_overlay(points, triangles, size, cuts, smooth, shape, max_seconds, t0
     nodes on each cut are that cut's, bit for bit: ``(SolidMesh, kinds, notes)``.
     ``cuts``: ``(shared, inward, loop)`` each -- the cut's laid out nodes
     (:class:`._regions._Shared`), the normal into the region, its section loop. The first
-    cut sets the grid; settings are tried until no element is below
-    :data:`.gridmesh.TARGET_JACOBIAN`, and the best is kept."""
+    cut sets the grid (each other in turn when that does not do); settings are tried until
+    no element is below :data:`.gridmesh.TARGET_JACOBIAN`, and the best is kept."""
     from . import gridmesh as gm
 
-    layout = _Layout(cuts)
     phase("Filling the region with tetrahedra for its warp")
     try:
         body = _Body(points, triangles, size)
@@ -258,29 +257,36 @@ def region_overlay(points, triangles, size, cuts, smooth, shape, max_seconds, t0
         raise GridMeshError(f"a region with several cuts could not be warped: {exc}") \
             from None
     best, tried = None, 0
-    turns = None
+    # the largest cut sets the grid; each other cut in turn as well (the grid then lies
+    # otherwise in the region's warped space), setting by setting
+    layouts = [_Layout([cuts[m], *cuts[:m], *cuts[m + 1:]]) for m in range(len(cuts))]
+    turns = [None] * len(cuts)
     for gap, fit, column, grow in (gm._CUT_TRIES[i] for i in _MAIN_TRIES):
-        h = min(size, fit * layout.cells[0])
-        for side_column, side_grow in _SIDE_TRIES:
-            if max_seconds is not None and time.perf_counter() - t0 > max_seconds and best:
-                break
-            columns = [column] + [side_column] * (len(cuts) - 1)
-            grows = [grow] + [side_grow] * (len(cuts) - 1)
-            if turns is None:
-                phase("Turning the cuts onto the grid")
-                turns = _turns(body, layout, h, gap, columns)
-            tried += 1
-            phase(f"Meshing the warped region ({tried})")
-            got = _attempt(gm, body, layout, points, triangles, h, gap, columns, grows,
-                           turns, smooth, shape, max_seconds, t0, engine)
-            if got is None:
-                continue
-            mesh, kind, sj = got
-            rank = (-int((sj <= 0).sum()), -int((sj < gm.TARGET_JACOBIAN).sum()),
-                    float(sj.min()))
-            if best is None or rank > best[0]:
-                best = (rank, mesh, kind)
-            if rank[1] == 0:
+        for main, layout in enumerate(layouts):
+            h = min(size, fit * layout.cells[0])
+            for side_column, side_grow in _SIDE_TRIES:
+                if max_seconds is not None and time.perf_counter() - t0 > max_seconds \
+                        and best:
+                    break
+                columns = [column] + [side_column] * (len(cuts) - 1)
+                grows = [grow] + [side_grow] * (len(cuts) - 1)
+                if turns[main] is None:
+                    phase("Turning the cuts onto the grid")
+                    turns[main] = _turns(body, layout, h, gap, columns)
+                tried += 1
+                phase(f"Meshing the warped region ({tried})")
+                got = _attempt(gm, body, layout, points, triangles, h, gap, columns, grows,
+                               turns[main], smooth, shape, max_seconds, t0, engine)
+                if got is None:
+                    continue
+                mesh, kind, sj = got
+                rank = (-int((sj <= 0).sum()), -int((sj < gm.TARGET_JACOBIAN).sum()),
+                        float(sj.min()))
+                if best is None or rank > best[0]:
+                    best = (rank, mesh, kind)
+                if rank[1] == 0:
+                    break
+            if best is not None and best[0][1] == 0:
                 break
         if best is not None and best[0][1] == 0:
             break

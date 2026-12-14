@@ -28,8 +28,6 @@ of the items below are largely a matter of doing the same.
 
 ## DynaParser
 
-- [ ] **Broader keyword coverage.** Add more `*MAT_*`, `*CONTROL_*`,
-      `*DATABASE_*`, `*EOS_*`, `*AIRBAG_*` variants as needed.
 - [ ] **The tet10 mid-node order in `flip_solid`.** `model/geometry.flip_solid`
       takes n8 = 2-4, n9 = 3-4, n10 = 1-4 (its docstring cites the keyword
       manual's figure); the usual order is n8 = 1-4, n9 = 2-4, n10 = 3-4.
@@ -75,9 +73,15 @@ have, and says which.
       field reaching a nest leaves it alone and says so -- honest, but the
       thermal materials (`*MAT_106` LCSS: temperature over rate, `*MAT_224` /
       `_264` BETA / LCI) will each need their depth table.
-      *Waits on:* those materials becoming modelled keywords (DynaParser,
-      "Broader keyword coverage").
+      *Waits on:* those materials becoming modelled keywords.
 
+- [ ] **Hex mesher by regions: a cut where an end widens.** Cut at 15 % of their
+      length (2026-12-14), the humerus, radius, tibia and femur of a body model keep a few
+      poor or folded elements in the first grid layer behind the cut, where the end flares
+      out from the cut's section; cut in the shaft (a quarter of the length), all six long
+      bones are clean at 3 and 5 mm. Such a tibia at 3 mm also takes 4 minutes (every
+      grid tried). Ways in: let the column's first layers follow the flare, or move a cut
+      that lies in a flare towards the shaft (``cut_across`` could say so).
 - [ ] **Mesher run time: what is left in Python.** The smoothing of the hex mesher and the
       tet mesher's surface remeshing, recovery and refinement are compiled (2026-12-13).
       Left: the hex mesher's closest-point queries outside the smoothing (pillow, merging;

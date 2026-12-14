@@ -1489,7 +1489,10 @@ cut are laid out once, as a core of about the element size with one ring round i
 regions use them, so the result is one mesh without tied contacts. On the overlay grid side
 the grid is turned to the cut, its core keeps to the cut's core for a few layers and then
 widens by a cell per layer; several grid positions are tried until no element is below the
-target. :func:`~HBMToolbox.Tools.gridmesh.cut_across` gives a cut across the body at a
+target. Where the cut's core cells are oblong or slanted (a sweep through a triangular or
+flat section lays them so), each position is tried a second time on the region stretched
+across the cut so that they are squares, and the mesh is taken back and smoothed again;
+the better is kept. :func:`~HBMToolbox.Tools.gridmesh.cut_across` gives a cut across the body at a
 picked surface point: a ray from the point into the body finds the middle there, and the
 plane of the smallest section round that middle is taken, in any direction -- across a
 femoral neck as well as across the shaft.
@@ -1502,7 +1505,9 @@ femoral neck as well as across the shaft.
    print(result.text())        # one line per region, the nodes shared on the cuts
 
 ``methods={region: "sweep" | "overlay"}`` (regions numbered from 1 as the cuts leave
-them) chooses otherwise. Swept regions that meet are swept one after the other, each
+them) chooses otherwise; :func:`~HBMToolbox.Tools.gridmesh.cut_regions` gives the regions
+before meshing -- the cuts each touches, its closed hull and its default method -- to show
+them or to choose. Swept regions that meet are swept one after the other, each
 taking the nodes of the cut it shares with the one before (the same core and ring), so a
 long body can be cut where its cross-section changes. A region between two cuts that cannot
 be swept (not a tube there: a branch) goes on the overlay grid, unless ``methods`` asked
@@ -1516,13 +1521,18 @@ in between, the turn and the scale are spread over the region on tetrahedra of i
 warp is the field whose gradient is closest to them. The grid is filled there with a column
 over every cut's core, smoothed, taken back through the warp and smoothed again in the body;
 the cuts' nodes stay as they were laid out. A cut near a branch keeps a short column (a
-cell or two), so the body beside it keeps its grid.
+cell or two), so the body beside it keeps its grid. The largest cut sets the grid; when no
+setting reaches the target that way, each other cut in turn does.
 
 A femur of a body model cut below the trochanters and above the condyles, at 3 mm: 31 680
 hexahedra, smallest scaled Jacobian 0.46, the shaft swept and both ends on the overlay grid,
 224 nodes shared on the two cuts, in 17 s. Cut across the femoral neck as well, the head is
-a region of its own and the trochanters a region with two cuts (on a warped grid): 29 282
-hexahedra, smallest 0.39, 306 shared nodes, in 26 s.
+a region of its own and the trochanters a region with two cuts (on a warped grid): smallest
+0.42 at 3 mm and 0.40 at 5 mm, in 26 s each. The humerus, radius, ulna, tibia, fibula and
+femur of the same model, cut across the shaft at a quarter and three quarters of their
+length, come out at 3 and 5 mm with a smallest scaled Jacobian of 0.31 to 0.44. Cut where
+an end already widens (at 15 % of the length), single elements in the first layer behind
+the cut can stay poor; cut in the shaft.
 
 Smooth bodies (sphere, ellipsoid, torus, rounded box) come out with a smallest scaled Jacobian
 of 0.6, no negative element, a volume within 2 % of the surface's and boundary faces within

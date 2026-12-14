@@ -570,19 +570,20 @@ def _region_overlay(points, triangles, size, cut, normal_in, smooth, shape, max_
     core cells over the cut are its ``nx`` by ``ny`` core, kept a column for a few layers
     and widening by a cell per layer after that. The pillow nodes
     of the column's bottom face and of its first side layer fall on the cut's core and ring:
-    they are put there and stay. Grid positions from :data:`_CUT_TRIES` are tried until no
-    element is below :data:`TARGET_JACOBIAN`; the best is kept."""
+    they are put there and stay. Grid positions from :data:`_CUT_TRIES` are tried, each also
+    on a region squared to the cut's core (:func:`_squaring`) when its cells are oblong or
+    slanted, until no element is below :data:`TARGET_JACOBIAN`; the best is kept."""
     best = None
     notes: list[str] = []
-    for n_try, (gap, fit, column, grow) in enumerate(_CUT_TRIES):
+    tries = [(t, squared) for t in _CUT_TRIES for squared in (False, True)]
+    for n_try, ((gap, fit, column, grow), squared) in enumerate(tries):
         if max_seconds is not None and time.perf_counter() - t0 > max_seconds and best:
             break
         if n_try:
-            phase(f"Meshing the region again on a shifted grid ({n_try + 1} of "
-                  f"{len(_CUT_TRIES)})")
+            phase(f"Meshing the region again on another grid ({n_try + 1} of {len(tries)})")
         try:
             got = _cut_attempt(points, triangles, size, cut, normal_in, gap, fit, column, grow,
-                               smooth, shape, max_seconds, t0, engine)
+                               smooth, shape, max_seconds, t0, engine, squared)
         except _EmptyGrid:
             continue
         if got is None:
@@ -597,12 +598,12 @@ def _region_overlay(points, triangles, size, cut, normal_in, smooth, shape, max_
         raise GridMeshError("the region at a cut could not be meshed on the overlay grid: "
                             "the body is too thin there for the size")
     if best[3]:
-        notes.append(f"{best[3] + 1} grid positions tried at a cut")
+        notes.append(f"{best[3] + 1} grids tried at a cut")
     return best[1], best[2], notes
 
 
 def _cut_attempt(points, triangles, size, cut, normal_in, gap, fit, column, grow, smooth,
-                 shape, max_seconds, t0, engine):
+                 shape, max_seconds, t0, engine, squared=False):
     from scipy import ndimage
 
     from ._sweep_ogrid import _topology
@@ -615,6 +616,15 @@ def _cut_attempt(points, triangles, size, cut, normal_in, gap, fit, column, grow
     p = points @ rot.T
     x = cut.points @ rot.T
     core = x[:(nx + 1) * (ny + 1)].reshape(nx + 1, ny + 1, 3)
+    # ``squared``: a core of oblong or slanted cells is made one of squares by a linear map
+    # of the region (across the cut only); the grid is laid there, and the mesh taken back
+    square = _squaring(core) if squared else None
+    if squared and square is None:
+        return None                                         # square already: as unsquared
+    if square is not None:
+        real = (p, x)
+        p, x = p @ square.T, x @ square.T
+        core = x[:(nx + 1) * (ny + 1)].reshape(nx + 1, ny + 1, 3)
     wx = float(np.mean(core[-1, :, 0] - core[0, :, 0]))
     wy = float(np.mean(np.abs(core[:, -1, 1] - core[:, 0, 1])))
     h = min(size, fit * min(wx / nx, wy / ny))
@@ -688,10 +698,44 @@ def _cut_attempt(points, triangles, size, cut, normal_in, gap, fit, column, grow
     phase("Smoothing the elements of the region")
     smoother, layers = _smoothed(layers, pillow.locator, False, smooth, shape, max_seconds,
                                  t0, engine=engine, fixed=fixed, slide=_CUT_SLIDE)
+    if square is not None:
+        from .closest_point import SurfaceLocator
+
+        p, x = real
+        layers.points = smoother.points @ np.linalg.inv(square).T
+        layers.points[target] = x[source]
+        smoother, layers = _smoothed(layers, SurfaceLocator(p, triangles), False, smooth,
+                                     shape, max_seconds, t0, engine=engine, fixed=fixed,
+                                     slide=_CUT_SLIDE)
     q = smoother.points @ rot
     q[target] = cut.points[source]                          # bit for bit the cut's nodes
     sj = _quality(q[smoother.cells], smoother.kind)
     return SolidMesh(q, smoother.cells), smoother.kind, sj
+
+
+#: A cut's core cells whose sides differ by more than this ratio, or meet further than
+#: :data:`_SQUARE_ANGLE` degrees from a right angle, are squared before the grid is laid.
+_SQUARE_RATIO, _SQUARE_ANGLE = 1.06, 6.0
+
+
+def _squaring(core):
+    """The linear map ``(3, 3)`` in the cut's frame (z across the cut) that turns the mean
+    cells of ``core`` ``(nx + 1, ny + 1, 3)`` into squares of the same area, keeping the
+    directions of i and j along +-x and +-y; None when they nearly are."""
+    a = (core[1:] - core[:-1]).reshape(-1, 3).mean(axis=0)[:2]
+    b = (core[:, 1:] - core[:, :-1]).reshape(-1, 3).mean(axis=0)[:2]
+    la, lb = np.linalg.norm(a), np.linalg.norm(b)
+    cross = abs(a[0] * b[1] - a[1] * b[0])
+    if not cross > 0:
+        return None
+    angle = np.degrees(np.arcsin(min(1.0, cross / (la * lb))))
+    if max(la, lb) / min(la, lb) < _SQUARE_RATIO and angle > 90.0 - _SQUARE_ANGLE:
+        return None
+    c = np.sqrt(cross)
+    to = np.diag([c * np.sign(a[0] or 1.0), c * np.sign(b[1] or 1.0)])
+    out = np.eye(3)
+    out[:2, :2] = to @ np.linalg.inv(np.stack([a, b], axis=1))
+    return out
 
 
 def _smoothed(layers: _Layers, locator, wedges, smooth, shape, max_seconds, t0, *,
@@ -815,6 +859,35 @@ def cut_across(points, triangles, point) -> tuple[np.ndarray, np.ndarray]:
     from ._regions import across
 
     return across(points, triangles, point)
+
+
+@dataclass(frozen=True)
+class CutRegion:
+    """One region the ``cuts`` of :func:`compute_body` leave (numbered from 1 in that
+    order, as ``methods`` names them): the cuts it touches (numbered from 1), its closed
+    hull ``points``, ``triangles`` (the caps on the cuts included) and the method it gets
+    unless ``methods`` chooses (``"sweep"`` between two cuts, ``"overlay"`` otherwise; a
+    default sweep that fails falls back to the overlay grid)."""
+
+    cuts: tuple[int, ...]
+    points: np.ndarray
+    triangles: np.ndarray
+
+    @property
+    def default(self) -> str:
+        return "sweep" if len(self.cuts) == 2 else "overlay"
+
+
+def cut_regions(points, triangles, cuts) -> list[CutRegion]:
+    """The regions the ``cuts`` part the closed surface ``points``, ``triangles`` into, as
+    :func:`compute_body` meshes them -- to show them, or to choose ``methods`` for them,
+    before meshing."""
+    from ._regions import split
+
+    points = np.asarray(points, dtype=float).reshape(-1, 3)
+    triangles = _oriented(points, np.asarray(triangles, dtype=np.int64).reshape(-1, 3))
+    regions, _ = split(points, triangles, cuts)
+    return [CutRegion(tuple(sorted(r.cuts)), r.points, r.triangles) for r in regions]
 
 
 def fill_hull(deck, hull_parts, size: float, part: int | None = None, *,

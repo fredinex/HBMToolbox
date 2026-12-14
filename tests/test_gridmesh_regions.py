@@ -66,6 +66,21 @@ def test_a_body_meshed_by_regions_shares_the_nodes_on_its_cuts():
     assert "region 1: overlay grid" in text and "nodes shared on 2 cut(s)" in text
 
 
+def test_the_regions_of_the_cuts_before_meshing():
+    points, triangles, _ = bulb_ends()
+    cuts = [((0, 0, 15.0), (0, 0, 1)), ((0, 0, 45.0), (0, 0, 1))]
+    regions = gm.cut_regions(points, triangles, cuts)
+    assert [r.cuts for r in regions] == [(1,), (1, 2), (2,)]
+    assert [r.default for r in regions] == ["overlay", "sweep", "overlay"]
+    for r in regions:                                       # each a closed hull of its own
+        edges = np.sort(r.triangles[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+        _, count = np.unique(edges, axis=0, return_counts=True)
+        assert (count == 2).all()
+    middle = regions[1].points[np.unique(regions[1].triangles)]
+    assert middle[:, 2].min() == pytest.approx(15.0, abs=1e-6)
+    assert middle[:, 2].max() == pytest.approx(45.0, abs=1e-6)
+
+
 def test_region_methods_and_their_limits():
     points, triangles, _ = bulb_ends()
     one = [((0, 0, 30.0), (0, 0, 1))]
@@ -173,3 +188,18 @@ def test_a_region_on_the_grid_between_cuts_at_an_angle():
     assert report.negative_cells == 0 and report.min_jacobian > gm.TARGET_JACOBIAN
     assert result.mesh.check().pieces == 1 and not result.mesh.check().findings
     assert "2 cuts on a warped grid" in report.text()
+
+
+def test_an_oblong_slanted_cut_core_is_squared_for_the_grid():
+    i, j = np.meshgrid(np.arange(5), np.arange(4), indexing="ij")
+    a, b = np.array([3.2, 0.0, 0.0]), np.array([0.9, -2.5, 0.0])     # oblong, slanted, j along -y
+    core = i[..., None] * a + j[..., None] * b + np.array([1.0, 2.0, 7.0])
+    square = gm._squaring(core)
+    mapped = core @ square.T
+    da = (mapped[1:] - mapped[:-1]).reshape(-1, 3)
+    db = (mapped[:, 1:] - mapped[:, :-1]).reshape(-1, 3)
+    side = np.sqrt(abs(a[0] * b[1] - a[1] * b[0]))                   # the same area
+    assert np.allclose(da, [side, 0, 0]) and np.allclose(db, [0, -side, 0])
+    assert np.allclose(mapped[..., 2], 7.0)                          # across the cut kept
+    square_core = i[..., None] * np.array([2.0, 0, 0]) + j[..., None] * np.array([0, 2.04, 0])
+    assert gm._squaring(square_core) is None
