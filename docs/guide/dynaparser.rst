@@ -253,8 +253,17 @@ The parser targets the keywords an occupant / HBM crash model uses. By family:
   read from a file -- on a model too perfect to buckle in any particular
   direction. What follows card 1 is chosen by its ``TYPE``, which is why the
   three are read by their type rather than by their name.
-- **Solution & output** -- ``*CONTROL_*`` (termination, timestep, contact,
-  hourglass, dynamic relaxation, ...), ``*DATABASE_*`` (ASCII, binary, history,
+- **Solution & output** -- ``*CONTROL_*``: every keyword of the R16 chapter
+  (termination, timestep, contact, hourglass, dynamic relaxation, implicit,
+  thermal and explicit thermal, MPP decomposition, forming, adaptivity, ALE,
+  SPH, subcycling, ...) with its options, every card named in every form:
+  the cards that depend on a value follow it (``active_cards(values, name)``,
+  ``controlling_fields()``), repeated card sets are ``kw.rows``, a file name is
+  one text field (see the ``_ControlKeyword`` docstring in
+  ``keywords/control_protocol.py``; ``unnamed_cards(kw)`` lists what a deck
+  holds beyond the manual's cards). The ids its fields name (parts, sets,
+  curves, boxes, vectors, contacts) are declared, so renumbering follows them; ``*DATABASE_*`` (ASCII, binary, history,
+  cross-section, extent), ``*DATABASE_*`` (ASCII, binary, history,
   cross-section, extent), ``*DAMPING_*`` (``_GLOBAL``, ``_PART_STIFFNESS``,
   ``_PART_MASS`` with its direction card under FLAG = 1), ``*SENSOR_*`` (see :ref:`sensor-keywords`),
   the ``*TERMINATION_SENSOR`` a run ends with,

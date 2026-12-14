@@ -736,6 +736,79 @@ class ExtraRowsRef(IdRef):
 
 
 @dataclass(frozen=True)
+class CardRowsRef(IdRef):
+    """The ids in some fields of every repeated set of a control keyword's ``kw.rows``.
+
+    For the ``*CONTROL_*`` keywords whose cards repeat to the next keyword (one
+    card per part, per tool, a pair per net ...): ``fields`` name the fields of a
+    row that hold the ids (the rows are read through the keyword's protocol, so
+    a set of several cards or of a layout that follows a value is one row);
+    ``sign`` says which ids count -- ``"+"`` the positive ones, ``"-"`` the
+    ones written negative (a part set in a list of parts; the sign is kept, as
+    for :class:`SignedArrayRef`), ``"both"`` either; ``where`` = ``(field,
+    codes)`` takes a row only when the integer in that field is one of
+    ``codes`` (a blank reads 0: the TYPE that says whether ID is a part or a
+    part set); ``variants`` -- ``(suffix, kind)`` pairs -- give the kind by the
+    option in the keyword's name (``*..._SET``: the id is a part set), the way
+    :class:`VariantRef` does. A float with a whole value counts and is written
+    back as a float; blanks and ``&parameter`` references name nothing.
+    """
+
+    kind: str
+    fields: tuple[str, ...]
+    sign: str = "+"
+    where: tuple[str, tuple[int, ...]] | None = None
+    variants: tuple[tuple[str, str], ...] = ()
+    role: str = REFERENCES
+
+    @property
+    def signed(self) -> bool:                 # type: ignore[override]
+        return self.sign != "+"
+
+    def expand(self, kw) -> list[IdRef]:
+        if not self.variants:
+            return [self]
+        upper = kw.name.upper()
+        kind = next((matched for suffix, matched in self.variants if suffix in upper),
+                    self.kind)
+        return [CardRowsRef(kind, self.fields, self.sign, self.where, (), self.role)]
+
+    def _slots(self, kw) -> list[tuple[int, str, int]]:
+        rows = getattr(kw, "rows", None)
+        if rows is None:
+            return []
+        out = []
+        for index, row in enumerate(rows):
+            data = dict(row)
+            if self.where is not None:
+                field, codes = self.where
+                code = _integral(data.get(field))
+                if (0 if code is None else code) not in codes:
+                    continue
+            for field in self.fields:
+                value = _integral(data.get(field))
+                if value and (value > 0 if self.sign == "+" else
+                              value < 0 if self.sign == "-" else True):
+                    out.append((index, field, value))
+        return out
+
+    def read(self, kw):
+        slots = self._slots(kw)
+        if not slots:
+            return None
+        return np.array([value for _i, _f, value in slots], dtype=np.int64)
+
+    def write(self, kw, values: np.ndarray) -> None:
+        rows = kw.rows
+        for (index, fname, _old), new in zip(self._slots(kw), values.tolist(), strict=True):
+            row = rows[index]
+            row[fname] = float(new) if isinstance(row[fname], float) else int(new)
+
+    def label(self, kw) -> str:
+        return f"{kw.name} rows {list(self.fields)}"
+
+
+@dataclass(frozen=True)
 class CodedExtraRowsRef(IdRef):
     """An :class:`ExtraRowsRef` whose kind another field's code chooses.
 
@@ -1937,6 +2010,8 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
         constrained,
         contact,
         control,
+        control_forming,
+        control_mpp,
         damping,
         database,
         define,
@@ -2499,7 +2574,167 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
     # PIDOSU (a part set) and LCTM (a curve) sit in ``number`` columns of the
     # verbatim control cards, read through their live ``values`` view.
     table[control.ControlAccuracy] = (NumberRef("pidosu", kind=PART_SET),)
-    table[control.ControlTimestep] = (NumberRef("lctm"),)
+    # IMSCL < 0: |IMSCL| is the part set that is mass scaled selectively.
+    table[control.ControlTimestep] = (NumberRef("lctm"), NumberRef("dt2mslc"),
+                                      NumberRef("imscl", NEGATIVE, kind=PART_SET))
+    # -- other group: ALE / refinement / sets of parts (control.py) -----------
+    # What a code column says the id names; a code the manual does not list is
+    # reported as a gap rather than guessed at.
+    def _by_code(field_name, codes):
+        def choose(kw):
+            code = kw.values.get(field_name)
+            code = 0 if code is None else code
+            if isinstance(code, float) and code == int(code):
+                code = int(code)
+            return codes.get(code, UNDECIDED)
+        return choose
+
+    table[control.Control2dRemeshingRegion] = (       # PAR1 by LTYP
+        CardRowsRef(BOX, ("par1",), where=("ltyp", (1, 4))),
+        CardRowsRef(PART_SET, ("par1",), where=("ltyp", (2, 6, 9))),
+        CardRowsRef(NODE_SET, ("par1",), where=("ltyp", (5,))),
+        CardRowsRef(SHELL_SET, ("par1",), where=("ltyp", (7,))),
+        CardRowsRef(SEGMENT_SET, ("par1",), where=("ltyp", (8,))),
+        CardRowsRef(CURVE, ("par1",), where=("ltyp", (10,))))
+    # IREFLG < 0: |IREFLG| is the curve of the minimum element size (card 2a only).
+    table[control.ControlAdaptive] = (
+        NumberRef("lcadp"),
+        NumberRef("lclvl", when=control._adaptive_shell_layout),
+        NumberRef("ireflg", NEGATIVE, when=control._adaptive_shell_layout))
+    table[control.ControlAdaptiveCurve] = (
+        ComputedRef("idset", _by_code("itype", {1: SHELL_SET, 2: PART_SET}),
+                    why="IDSET names a shell set or a part set by ITYPE"),)
+    # NBKT and MMGPREF < 0: |value| is a curve (or function).
+    table[control.ControlAle] = (NumberRef("nsidebc", kind=NODE_SET),
+                                 NumberRef("nbkt", NEGATIVE), NumberRef("mmgpref", NEGATIVE))
+    # ISYM < 0: |ISYM| is the node set on the symmetry boundary.
+    table[control.ControlContact] = (NumberRef("isym", NEGATIVE, kind=NODE_SET),)
+    table[control.ControlDynamicRelaxation] = (
+        NumberRef("drpset", kind=PART_SET),
+        CardRowsRef(PART_SET, ("psid",)), CardRowsRef(VECTOR, ("vecid",)))
+    # |PSTUPD| is a part set (negative selects the other thickness update);
+    # DRCPRM < 0: |DRCPRM| is a *DEFINE_FUNCTION id.
+    table[control.ControlShell] = (
+        NumberRef("pstupd", kind=PART_SET), NumberRef("sidt4tu", kind=PART_SET),
+        NumberRef("psnfail", kind=PART_SET), NumberRef("drcpsid", kind=PART_SET),
+        NumberRef("lispsid", kind=PART_SET), NumberRef("drcprm", NEGATIVE))
+    table[control.ControlSolid] = (NumberRef("psfail", kind=PART_SET),)
+    # PSID of a card: a part, or a part set when negative.
+    table[control.ControlCheckShell] = (
+        CardRowsRef(PART, ("psid",)), CardRowsRef(PART_SET, ("psid",), sign="-"))
+    table[control.ControlCoarsen] = (NumberRef("psid", kind=PART_SET),
+                                     *(NumberRef(f"n{i}", kind=NODE) for i in range(1, 9)))
+    table[control.ControlDiscreteElement] = (NumberRef("lnorm"), NumberRef("lshear"))
+    table[control.ControlExplosiveShadow] = (       # a shell set or a solid set
+        ComputedRef("setid", lambda kw: UNDECIDED if "_SET" in kw.name.upper() else None,
+                    why="SETID is a *SET_SHELL (2D) or a *SET_SOLID (3D) the deck does not say"),)
+    table[control.ControlLsda] = (CardRowsRef(PART, tuple(f"p{i}" for i in range(1, 9))),)
+    table[control.ControlRefineAle] = (
+        ComputedRef("id", _by_code("type", {0: PART_SET, 1: PART, 2: PART_SET, 3: PART,
+                                            4: SHELL_SET, 5: SOLID_SET}), signed=True),
+        NumberRef("ibox", kind=BOX))
+    table[control.ControlRefineAle2d] = (
+        ComputedRef("id", _by_code("type", {0: PART_SET, 1: PART, 2: PART_SET, 3: PART,
+                                            4: BEAM_SET, 5: SHELL_SET}), signed=True),
+        NumberRef("ibox", kind=BOX))
+    table[control.ControlRefineShell] = (
+        ComputedRef("id", _by_code("type", {0: PART_SET, 1: PART, 2: SHELL_SET}),
+                    signed=True),
+        NumberRef("ibox", kind=BOX))
+    table[control.ControlRefineSolid] = (
+        ComputedRef("id", _by_code("type", {0: PART_SET, 1: PART, 2: SOLID_SET}),
+                    signed=True),
+        NumberRef("ibox", kind=BOX))
+    table[control.ControlRemeshing] = (NumberRef("rmin", NEGATIVE),
+                                       NumberRef("cid", kind=COORDINATE))
+    table[control.ControlSegmentsInAleCoupling] = (NumberRef("segset", kind=SEGMENT_SET),)
+    table[control.ControlSph] = (NumberRef("boxid", kind=BOX),)
+    table[control.ControlSpotweldBeam] = (NumberRef("lct"), NumberRef("lcs"),
+                                          NumberRef("t_ort"), NumberRef("t_ors"),
+                                          NumberRef("bmsid", kind=BEAM_SET))
+    table[control.ControlSteadyStateRolling] = (NumberRef("lcdmu"), NumberRef("lcdmur"))
+    table[control.ControlSubcycleMassScaledPart] = (CardRowsRef(PART, ("pid",)),)
+    table[control.ControlSubcycleMassScaledPartSet] = (CardRowsRef(PART_SET, ("psid",)),)
+    # -- mpp group: the decomposition lists (control_mpp) --------------------
+    # Part ids positive / part set ids negative in PARTS_DISTRIBUTE; ARRANGE_PARTS
+    # says by TYPE (0, 10, 20: part; 1, 11, 21: part set). Interface ids of the
+    # contact lists are CONTACT ids (when a deck gives none, the number counts
+    # the interfaces in input order -- that reading is not an id and is left).
+    ids8 = tuple(f"id{i}" for i in range(1, 9))
+    table[control_mpp.ControlMppDecompositionAdjustPartCost] = (
+        CardRowsRef(PART, ("pid",)),)
+    table[control_mpp.ControlMppDecompositionArrangeParts] = (
+        CardRowsRef(PART, ("id",), where=("type", (0, 10, 20))),
+        CardRowsRef(PART_SET, ("id",), where=("type", (1, 11, 21))))
+    table[control_mpp.ControlMppDecompositionContactDistribute] = (
+        CardRowsRef(CONTACT, ids8[:5]),)
+    table[control_mpp.ControlMppDecompositionContactIsolate] = (
+        CardRowsRef(CONTACT, ids8[:5]),)
+    table[control_mpp.ControlMppDecompositionPartsDistribute] = (
+        CardRowsRef(PART, ids8), CardRowsRef(PART_SET, ids8, sign="-"))
+    table[control_mpp.ControlMppDecompositionPartsetDistribute] = (
+        CardRowsRef(PART_SET, ids8),)
+    table[control_mpp.ControlMppDecompositionScaleContactCost] = (
+        *(NumberRef(f"id{i}", kind=CONTACT) for i in range(1, 8)),
+        CardRowsRef(CONTACT, tuple(f"id{i}" for i in range(8, 16))))
+    # -- forming group (control_forming) -------------------------------------
+    # Lists keep one set of cards per part / tool / net (``kw.rows``).
+    forming = control_forming
+    table[forming.ControlFormingAutoNet] = (
+        CardRowsRef(VECTOR, ("idv",)), CardRowsRef(PART, ("idp",)))
+    table[forming.ControlFormingAutopositionParameter] = (
+        CardRowsRef(PART, ("pid", "mpid"), variants=(("_SET", PART_SET),)),
+        CardRowsRef(COORDINATE, ("cid",)), CardRowsRef(VECTOR, ("cid",), sign="-"))
+    table[forming.ControlFormingBestfit] = (NumberRef("ifset", kind=NODE_SET),
+                                            ValueRef(NODE_SET, "nsets"),
+                                            ValueRef(NODE_SET, "nsett"))
+    table[forming.ControlFormingHomeGap] = (ValueRef(PART_SET, "psidu"),
+                                            ValueRef(PART_SET, "psidl"))
+    table[forming.ControlFormingInitialThickness] = (ValueRef(PART, "pid"),
+                                                     ValueRef(CURVE, "lcid"))
+    table[forming.ControlFormingMaxid] = (ValueRef(PART, "pid"),)
+    table[forming.ControlFormingOnestep] = (ValueRef(CURVE, "lcsdg"),)
+    table[forming.ControlFormingOnestepAutoConstraint] = tuple(
+        ValueRef(NODE, name) for name in ("node1", "node2", "node3"))
+    table[forming.ControlFormingOnestepDrawbead] = (ValueRef(NODE_SET, "ndset"),
+                                                    ValueRef(CURVE, "lcid"))
+    table[forming.ControlFormingOnestepFriction] = (ValueRef(NODE_SET, "ndset"),)
+    table[forming.ControlFormingOnestepOrtho] = (
+        ValueRef(PART, "pid"), ValueRef(NODE, "node1"), ValueRef(NODE, "node2"))
+    table[forming.ControlFormingOutput] = (
+        CardRowsRef(CURVE, ("cid",)), CardRowsRef(CURVE, ("y1_lcid", "y2_cidt"), sign="-"))
+    table[forming.ControlFormingPosition] = (
+        CardRowsRef(PART, ("pid",)), CardRowsRef(PART, ("target",)))
+    table[forming.ControlFormingPreBending] = (ValueRef(PART_SET, "pset"),
+                                               ValueRef(COORDINATE, "cid"))
+    table[forming.ControlFormingProjection] = (ValueRef(PART, "pidb"),
+                                               ValueRef(PART, "pidt"))
+    table[forming.ControlFormingRemoveAdaptiveConstraints] = (ValueRef(PART, "pid"),)
+    table[forming.ControlFormingScrapFall] = (
+        CardRowsRef(PART, ("pid", "idrgd", "newid")), CardRowsRef(VECTOR, ("vectid",)),
+        CardRowsRef(NODE_SET, ("ndset", "ndbead")), CardRowsRef(CURVE, ("lcid",), sign="both"),
+        CardRowsRef(PART_SET, ("ipset",)))
+    table[forming.ControlFormingShellToTshell] = (
+        ValueRef(PART, "pid"),
+        NumberRef("idsegb", kind=SEGMENT_SET, role=DEFINES),
+        NumberRef("idsegt", kind=SEGMENT_SET, role=DEFINES))
+    table[forming.ControlFormingStoning] = (
+        ValueRef(NODE, "node1"), ValueRef(NODE, "node2"),
+        CodedRef("sid", "itype", ((0, NODE_SET), (1, NODE_SET), (2, SHELL_SET))))
+    table[forming.ControlFormingTemplate] = (
+        *(CodedRef(name, "type", ((0, PART), (1, PART_SET)))
+          for name in ("blkid", "dieid", "pnch", "bndu", "bndl")),
+        ValueRef(CURVE, "lcss"), ValueRef(VECTOR, "vid"))
+    table[forming.ControlFormingTipping] = (
+        CardRowsRef(PART, ("pid_sid",), where=("itype", (0, 1))),
+        CardRowsRef(PART_SET, ("pid_sid",), where=("itype", (2,))))
+    table[forming.ControlFormingTravel] = (
+        CardRowsRef(PART, ("pid", "target", "follow")), CardRowsRef(VECTOR, ("vid",)))
+    table[forming.ControlFormingTrimming] = (ValueRef(PART_SET, "psid"),)
+    table[forming.ControlFormingUnflanging] = tuple(
+        ValueRef(NODE, name) for name in ("nb1", "nb2", "nb3", "ndouter"))
+    table[forming.ControlFormingUser] = (
+        CodedRef("blank", "type", ((0, PART), (1, PART_SET))), ValueRef(CURVE, "lcss"))
     table[group.GroupKeyword] = (RangeRef(PART, "part_ranges"),
                                  RangeRef(PART, "removed_ranges"))
 
@@ -2550,6 +2785,71 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
     table[_ControlKeyword] = ()
     table[control.ControlMppDecompositionTransformation] = ()
     table[control.ControlRequireRevision] = ()       # release / revisions
+    # -- *CONTROL_* implicit / thermal group (keywords/control_implicit.py) --
+    from ..keywords import control_implicit as ci
+
+    def _sectoral(kw):                        # card 3e: EIGMTH = 111
+        return _integral(kw.values.get("eigmth")) == 111
+
+    def _rows_typed(name, flag):              # a field that is a curve id when FLAG is 1
+        return CardRowsRef(CURVE, (name,), sign="both", where=(flag, (1,)))
+
+    table[ci._ImplicitKeyword] = ()           # the rest: settings, no ids
+    table[ci.ControlExplicitThermalAleCoupling] = (CardRowsRef(PART_SET, ("partset",)),)
+    table[ci.ControlExplicitThermalBoundary] = (CardRowsRef(SEGMENT_SET, ("segset",)),
+                                                CardRowsRef(CURVE, ("lcid",)))
+    table[ci.ControlExplicitThermalContact] = (CardRowsRef(PART_SET, ("partset",)),)
+    table[ci.ControlExplicitThermalInitial] = (     # ID: a set (> 0) or an element (< 0)
+        CardRowsRef(SOLID_SET, ("id",), where=("idtyp", (1,))),
+        CardRowsRef(SHELL_SET, ("id",), where=("idtyp", (2,))),
+        CardRowsRef(BEAM_SET, ("id",), where=("idtyp", (3,))),
+        CardRowsRef(ELEMENT, ("id",), sign="-"))
+    table[ci.ControlExplicitThermalOutput] = (
+        _rows_typed("dtout", "dtoutyp"),
+        CardRowsRef(SOLID_SET, ("setid",), where=("setyp", (1,))),
+        CardRowsRef(SHELL_SET, ("setid",), where=("setyp", (2,))),
+        CardRowsRef(BEAM_SET, ("setid",), where=("setyp", (3,))))
+    table[ci.ControlExplicitThermalProperties] = (
+        CardRowsRef(PART_SET, ("partset",)), _rows_typed("cp", "cptyp"),
+        CardRowsRef(VECTOR, ("vecid1", "vecid2")),
+        *(_rows_typed(f"k{ij}", f"k{ij}typ") for ij in
+          ("xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz")))
+    table[ci.ControlExplicitThermalSolver] = (CardRowsRef(PART_SET, ("partset",)),)
+    table[ci.ControlImplicitAuto] = (NumberRef("iauto", NEGATIVE), NumberRef("dtmax", NEGATIVE),
+                                     NumberRef("dtexp", NEGATIVE))
+    table[ci.ControlImplicitBuckle] = (NumberRef("nmode", NEGATIVE),)
+    table[ci.ControlImplicitDynamics] = (NumberRef("imass", NEGATIVE),)
+    # IPARM1 / IPARM2 / IPARM3 / IPARM6 of card 3e (EIGMTH = 111) are the node sets
+    # of the sector and the axis vector; IPARM3 of the other method cards is the
+    # node set that reduces the eigenvector output.
+    table[ci.ControlImplicitEigenvalue] = (
+        NumberRef("neig", NEGATIVE),
+        NumberRef("iparm3", POSITIVE, kind=NODE_SET),
+        *(NumberRef(name, POSITIVE, kind=NODE_SET, when=_sectoral)
+          for name in ("iparm1", "iparm2")),
+        NumberRef("iparm6", POSITIVE, kind=VECTOR, when=_sectoral))
+    table[ci.ControlImplicitGeneral] = (NumberRef("imflag", NEGATIVE),
+                                        NumberRef("igs", NEGATIVE, kind=PART_SET))
+    table[ci.ControlImplicitModalDynamic] = (ValueRef(NODE_SET, "nsid"),)
+    table[ci.ControlImplicitModes] = (ValueRef(NODE_SET, "nsidc"), ValueRef(NODE_SET, "nsida"))
+    table[ci.ControlImplicitRotationalDynamics] = (
+        CodedRef("sid", "stype", ((0, PART), (1, PART_SET))),
+        NumberRef("omega", NEGATIVE), ValueRef(VECTOR, "vid"), NumberRef("omegadr", NEGATIVE))
+    table[ci.ControlImplicitSolution] = (
+        *(NumberRef(name, NEGATIVE) for name in ("ilimit", "dctol", "ectol", "rctol", "istif")),
+        ValueRef(NODE, "arcctl", optional=True))
+    table[ci.ControlImplicitSsdDirect] = (NumberRef("fspace", NEGATIVE),)
+    table[ci.ControlImplicitStabilization] = (NumberRef("scale", NEGATIVE),)
+    table[ci.ControlImplicitStaticCondensation] = (ValueRef(NODE_SET, "sc_nsid"),
+                                                   ValueRef(PART_SET, "sc_psid"))
+    table[ci.ControlThermalForming] = (
+        *(ValueRef(CURVE, name, optional=True)
+          for name in ("lcfst", "lcfdt", "a", "b", "c", "d")),
+        NumberRef("lmin", NEGATIVE), NumberRef("lch"))
+    table[ci.ControlThermalSolver] = (NumberRef("eqheat", NEGATIVE), NumberRef("tsf", NEGATIVE))
+    table[ci.ControlThermalTimestep] = (
+        NumberRef("tmin", NEGATIVE), NumberRef("tmax", NEGATIVE), NumberRef("dtemp", NEGATIVE),
+        ValueRef(CURVE, "lcts"))
     table[database.DatabaseFormatKeyword] = ()
     table[database._DatabaseCard1Keyword] = ()      # d3plot / extent option cards
     # Markers and verbatim blocks (``*KEYWORD``, ``*END``, ``$`` comments,

@@ -656,6 +656,17 @@ def _fld_filed_under(deck, keyword, row):
     return L if _negative(deck, row, "lcfld") else RT
 
 
+def _scrap_fall_ordinate(deck, keyword, row):
+    """``*CONTROL_FORMING_SCRAP_FALL`` LCID: a velocity when positive, a
+    displacement when negative (None where the sign cannot be read)."""
+    token = row.get("lcid") if row else None
+    if token is None:
+        token = keyword.values.get("lcid") if hasattr(keyword, "values") else None
+    if token is None:
+        return None
+    return L if _float(deck.resolve(token)) < 0 else V
+
+
 #: Referencing field -> what its curve means. Keyed by canonical keyword name.
 #: A curve reached from a field that is not here is reported as unresolved
 #: rather than converted: a curve is raw numbers, and a wrong guess about its
@@ -1062,6 +1073,26 @@ CURVE_USES: dict[str, dict[str, CurveUse]] = {
     },
     "*DATABASE_BINARY_INTFOR": {
         "lcdt": _curve(T, T, "the output interval vs time"),
+    },
+    # -- forming group (control_forming): curves ------------------------------
+    "*CONTROL_FORMING_INITIAL_THICKNESS": {
+        "lcid": _curve(L, L, "blank thickness vs distance along the vector"),
+    },
+    "*CONTROL_FORMING_ONESTEP": {
+        "lcsdg": _curve(N, N, "plastic strain to failure vs stress triaxiality"),
+    },
+    "*CONTROL_FORMING_ONESTEP_DRAWBEAD": {
+        "lcid": _curve(N, STR, "hardening: stress vs effective plastic strain"),
+    },
+    "*CONTROL_FORMING_SCRAP_FALL": {
+        "lcid": _curve(T, _scrap_fall_ordinate,
+                       "trim steel velocity (displacement if negative) vs time"),
+    },
+    "*CONTROL_FORMING_TEMPLATE": {
+        "lcss": _curve(N, STR, "stress vs effective plastic strain"),
+    },
+    "*CONTROL_FORMING_USER": {
+        "lcss": _curve(N, STR, "stress vs effective plastic strain"),
     },
     # *AIRBAG_SIMPLE_AIRBAG_MODEL's LCID is on card 2, which the parser keeps
     # verbatim rather than modelling -- there is no field here to reach it
@@ -1583,45 +1614,11 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
         "endtim": T, "endcyc": N, "dtmin": N, "endeng": N, "endmas": N,
         "nosol": N,
     },
-    "*CONTROL_TIMESTEP": {
-        "dtinit": T, "tssfac": N, "isdo": N, "tslimt": T, "dt2ms": T,
-        "lctm": ID, "erode": N, "ms1st": N,
-        # card 2: a factor, a curve, a part set, flags and a fraction
-        "dt2msf": N, "dt2mslc": ID, "imscl": ID, "unused_c4": N, "unused_c5": N,
-        "rmscl": N, "emscl": N, "ihdo": N,
-    },
-    "*CONTROL_DYNAMIC_RELAXATION": {
-        "nrcyck": N, "drtol": N, "drfctr": N, "drterm": T, "tssfdr": N,
-        "irelal": N, "edttl": N, "idrflg": N,
-    },
     "*CONTROL_BULK_VISCOSITY": {"q1": N, "q2": N, "type": N, "btype": N,
                                 "tstype": N},
-    "*CONTROL_HOURGLASS": {"ihq": N, "qh": N},
     "*CONTROL_ACCURACY": {name: N for name in
                           ("osu", "inn", "pidosu", "iacc", "exacc", "srtflg")},
-    "*CONTROL_CONTACT": {name: N for name in
-                         ("slsfac", "rwpnal", "islchk", "shlthk", "penopt",
-                          "thkchg", "orien", "enmass", "usrstr", "usrfrc",
-                          "nsbcs", "interm", "xpene", "ssthk", "ecdt",
-                          "tiedprj")},
-    "*CONTROL_ENERGY": {name: N for name in
-                        ("hgen", "rwen", "slnten", "rylen", "irgen")},
-    "*CONTROL_MAT": {"maef": N, "umchk": N, "oldintp": N},
-    "*CONTROL_OUTPUT": {name: N for name in
-                        ("npopt", "neecho", "nrefup", "iaccop", "opifs",
-                         "ipnint", "ikedit", "iflush")},
-    "*CONTROL_SHELL": {name: N for name in
-                       ("wrpang", "esort", "irnxx", "istupd", "theory", "bwc",
-                        "miter", "proj")},
-    "*CONTROL_RIGID": {name: N for name in
-                       ("lmf", "jntf", "orthmd", "partm", "sparse", "metalf", "plotel",
-                        "rbsms")},
-    # PSFAIL limits negative-volume erosion to a part set; T10JTOL is a ratio.
-    "*CONTROL_SOLID": {"psfail": ID, **{name: N for name in
-                       ("esort", "fmatrx", "niptets", "swlocl", "t10jtol", "icoh",
-                        "tet13k")}},
-    "*CONTROL_SOLUTION": {name: N for name in
-                          ("soln", "nlq", "isnan", "lcint", "lcacc", "ncdcf", "nocopy")},
+    "*CONTROL_MAT": {"maef": N, "unused_c2": N, "umchk": N, "oldintp": N},
     "*CONTROL_PARALLEL": {name: N for name in ("ncpu", "numrhs", "const", "para")},
     # UNLENG / UNTIME / UNFORC turn this deck's units into the coupled code's:
     # numbers whose right value follows the unit system -- to be reviewed.
@@ -1630,6 +1627,121 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
                                           ("flipx", "flipy", "flipz", "subcyl")}},
     "*CONTROL_MPP_DECOMPOSITION_TRANSFORMATION": {
         f"v{i}": REVIEW for i in range(1, 10)},       # meaning follows TYPE
+    # -- mpp group (control_mpp) ----------------------------------------------
+    # Ids, flags and cost factors are numbers; FREQ is a time interval when
+    # positive and a count of redecompositions when negative -- to be reviewed.
+    "*CONTROL_MPP_CONTACT_GROUPABLE": {"grp": N},
+    "*CONTROL_MPP_DECOMPOSITION_ADJUST_MTYPE_COST": {
+        "typeid": N, "a": N, "b": N},
+    "*CONTROL_MPP_DECOMPOSITION_ADJUST_PART_COST": {"pid": ID, "a": N, "b": N},
+    "*CONTROL_MPP_DECOMPOSITION_ARRANGE_PARTS": {
+        "id": ID, **{name: N for name in ("type", "nproc", "frstp", "nptot")}},
+    "*CONTROL_MPP_DECOMPOSITION_BAGREF": {f"bagid{i}": ID for i in range(1, 9)},
+    "*CONTROL_MPP_DECOMPOSITION_CONTACT_DISTRIBUTE": {
+        f"id{i}": ID for i in range(1, 6)},
+    "*CONTROL_MPP_DECOMPOSITION_CONTACT_ISOLATE": {f"id{i}": ID for i in range(1, 6)},
+    "*CONTROL_MPP_DECOMPOSITION_DEFORMED_GEOMETRY": {"sph": N},
+    "*CONTROL_MPP_DECOMPOSITION_DISTRIBUTE_ALE_ELEMENTS": {"overlap": N},
+    "*CONTROL_MPP_DECOMPOSITION_ELCOST": {"itype": N},
+    "*CONTROL_MPP_DECOMPOSITION_NUMPROC": {"n": N},
+    "*CONTROL_MPP_DECOMPOSITION_OUTDECOMP": {"type": N},
+    "*CONTROL_MPP_DECOMPOSITION_PARTS_DISTRIBUTE": {f"id{i}": ID for i in range(1, 9)},
+    "*CONTROL_MPP_DECOMPOSITION_PARTSET_DISTRIBUTE": {
+        f"id{i}": ID for i in range(1, 9)},
+    "*CONTROL_MPP_DECOMPOSITION_REDECOMPOSITION": {
+        "freq": REVIEW, "defgeo": N, "weight": N, "remsph": N, "stime": T, "sampt": T},
+    "*CONTROL_MPP_DECOMPOSITION_SCALE_CONTACT_COST": {
+        "sf": N, **{f"id{i}": ID for i in range(1, 16)}},
+    "*CONTROL_MPP_DECOMPOSITION_SCALE_FACTOR_SPH": {"sf": N},
+    "*CONTROL_MPP_REBALANCE": {name: N for name in ("ncycle", "icoor", "icost", "thres")},
+    # DX..EZ are ratios of the box dimensions; ID is -NTOTRF.
+    "*CONTROL_REFINE_MPP_DISTRIBUTION": {
+        "id": ID, **{name: N for name in ("dx", "dy", "dz", "ex", "ey", "ez")}},
+    # -- forming group (control_forming) --------------------------------------
+    # Ids, flags and counts are N / ID; the sheet-metal quantities are lengths
+    # (tool travel, gaps, blank thickness, node coordinates), times and a
+    # velocity / acceleration of the tool. Angles are degrees (N). The vectors
+    # (VX..) are directions, not lengths. Y1/LCID, Y2/CIDT, NSKIP and DT/CYCLE
+    # read as a quantity or a curve id / a count by sign -- to be reviewed.
+    "*CONTROL_FORMING_AUTO_NET": {
+        "idnet": ID, "itype": N, "idv": ID, "idp": ID, "x": L, "y": L, "z": L,
+        "sx": L, "sy": L, "offset": L},
+    "*CONTROL_FORMING_AUTOCHECK": {name: N for name in
+                                   ("icheck", "igd", "ioffset", "ioutput", "ifsharp")},
+    "*CONTROL_FORMING_AUTOPOSITION_PARAMETER": {
+        "pid": ID, "cid": ID, "dir": N, "mpid": ID, "position": N,
+        "premove": L, "thick": L},
+    "*CONTROL_FORMING_BESTFIT": {
+        "ifit": N, "nskip": REVIEW, "gaponly": N, "ifast": N, "ifset": ID,
+        "nsets": ID, "nsett": ID},
+    "*CONTROL_FORMING_HOME_GAP": {
+        "psidu": ID, "psidl": ID, "gap": L, "mvinc": L, "istop": N},
+    "*CONTROL_FORMING_INITIAL_THICKNESS": {
+        "pid": ID, "lcid": ID, "x0": L, "y0": L, "z0": L, "vx": N, "vy": N, "vz": N},
+    "*CONTROL_FORMING_MAXID": {
+        "pid": ID, "maxidn": ID, "maxide": ID, "unused_c4": N, "i2dynain": N},
+    "*CONTROL_FORMING_ONESTEP": {
+        "option": N, "tsclmax": N, "autobd": N, "tsclmin": N, "epsmax": N,
+        "unused_c6": N, "lcsdg": ID, "dmgexp": N},
+    "*CONTROL_FORMING_ONESTEP_AUTO_CONSTRAINT": {
+        "icon": N, "node1": ID, "node2": ID, "node3": ID},
+    "*CONTROL_FORMING_ONESTEP_DRAWBEAD": {
+        "ndset": ID, "lcid": ID, "th": L, "percnt": N},
+    "*CONTROL_FORMING_ONESTEP_FRICTION": {"ndset": ID, "bdton": FRC, "frict": N},
+    "*CONTROL_FORMING_ONESTEP_ORTHO": {"pid": ID, "node1": ID, "node2": ID},
+    "*CONTROL_FORMING_OUTPUT": {
+        "cid": ID, "nout": N, "tbeg": T, "tend": T, "y1_lcid": REVIEW,
+        "y2_cidt": REVIEW, "y3": L, "y4": L},
+    "*CONTROL_FORMING_PARAMETER_READ": {"method": N, "line": N, "begin": N, "end": N},
+    "*CONTROL_FORMING_POSITION": {"pid": ID, "premove": L, "target": ID},
+    "*CONTROL_FORMING_PRE_BENDING": {
+        "pset": ID, "radius": L, "vx": N, "vy": N, "vz": N, "xc": L, "yc": L,
+        "zc": L, "cid": ID},
+    "*CONTROL_FORMING_PROJECTION": {
+        "pidb": ID, "pidt": ID, "gap": L, "nrbst": N, "nrtst": N},
+    "*CONTROL_FORMING_REMOVE_ADAPTIVE_CONSTRAINTS": {"pid": ID},
+    "*CONTROL_FORMING_SCRAP_FALL": {
+        "pid": ID, "vectid": ID, "ndset": ID, "lcid": ID, "depth": L, "dist": L,
+        "idrgd": ID, "ifseed": N, "ndbead": ID, "seedx": L, "seedy": L, "seedz": L,
+        "effset": L, "gap": L, "ipset": ID, "extend": L, "newid": ID},
+    "*CONTROL_FORMING_SHELL_TO_TSHELL": {
+        "pid": ID, "thick": L, "midsf": N, "idsegb": ID, "idsegt": ID},
+    "*CONTROL_FORMING_STONING": {
+        "istone": N, "length": L, "width": L, "step": L, "direct": N, "reverse": N,
+        "method": N, "node1": ID, "node2": ID, "sid": ID, "itype": N,
+        "v1": N, "v2": N, "v3": N},
+    "*CONTROL_FORMING_STRAIN_RATIO_SMOOTH": {"dt_cycle": REVIEW, "weight": N},
+    # E / DENSITY / K are in the unit system UNIT names when AL/FE is given.
+    "*CONTROL_FORMING_TEMPLATE": {
+        "idtemp": N, "blkid": ID, "dieid": ID, "pnch": ID, "bndu": ID, "bndl": ID,
+        "type": N, "prebd": L, "lcss": ID, "r00": N, "r45": N, "r90": N, "e": STR,
+        "density": D, "pr": N, "k": STR, "n": N, "mtyp": N, "unit": N, "thick": L,
+        "gap": L, "fs": N, "patern": N, "vmax": V, "vx": N, "vy": N, "vz": N,
+        "vid": ID, "amax": ACC, "lvlada": N, "sizeada": L, "timsada": N, "d3plt": N},
+    # MOVE_CARDS: rotation (axis, point, angle in degrees), translation, points.
+    "*CONTROL_FORMING_TIPPING": {
+        "pid_sid": ID, "itype": N, "istrain": N, "ifstrss": N, "nmove": N,
+        **{f"v{k}{i}": N for k in range(1, 13) for i in (1, 2, 3)},
+        **{f"{c}0{k}": L for k in range(1, 13) for c in "xyz"},
+        **{f"dista{k}": N for k in range(1, 13)},
+        **{f"d{c}{k}": L for k in range(1, 13) for c in "xyz"},
+        **{f"{c}{k}": L for k in range(1, 7) for c in "xyz"}},
+    "*CONTROL_FORMING_TRAVEL": {
+        "pid": ID, "vid": ID, "travel": L, "target": ID, "gap": L, "phase": N,
+        "follow": ID},
+    "*CONTROL_FORMING_TRIM_MERGE": {"imerge": N, "gapm": L},
+    "*CONTROL_FORMING_TRIM_SOLID_REFINEMENT": {"irefine": N, "ilevel": N},
+    "*CONTROL_FORMING_TRIMMING": {"psid": ID, "unused_c2": N, "ityp": N},
+    "*CONTROL_FORMING_UNFLANGING": {
+        "noption": N, "dvid": ID, "nunbend": N, "stfbend": N, "stfcnt": N,
+        "iflimit": N, "dist": L, "ilinear": N, "nb1": ID, "nb2": ID, "nb3": ID,
+        "charlen": L, "ndouter": ID},
+    "*CONTROL_FORMING_UNFLANGING_OUTPUT": {"thmx": L, "thmn": L, "epsmx": N},
+    "*CONTROL_FORMING_USER": {
+        "blank": ID, "type": N, "thick": L, "r00": N, "r45": N, "r90": N, "unit": N,
+        "lcss": ID, "k": STR, "n": N, "e": STR, "density": D, "pr": N, "fs": N,
+        "mtype": N, "patern": N, "vmax": V, "amax": ACC, "lvlada": N, "sizeada": L,
+        "adatims": N, "d3plt": N, "gap": L},
     "*DATABASE_ABSTAT": {"dt": T, "option1": N, "lcur": ID},
     "*DATABASE_BINARY_D3PLOT": {"dt": T, "lcdt": ID},
     "*DATABASE_BINARY_INTFOR": {"dt": T, "lcdt": ID},
@@ -1706,6 +1818,218 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
         "e0": ENERGY_DENSITY, "v0": N, "unused": N,
     },
 }
+
+
+# --------------------------------------------------------------------------- #
+# *CONTROL_* group "other" (keywords/control.py)
+#
+# Solver settings throughout: flags, counts, factors and ids are dimensionless;
+# what is left is a time, a length, a pressure, a stiffness. A number that is
+# a quantity only on one side of zero (a length, or a curve id when negative)
+# has a resolver, one whose unit follows another field is REVIEW.
+# --------------------------------------------------------------------------- #
+
+def _by_sign(field, positive, negative):
+    """A field that is ``positive`` as written and ``negative`` when below zero."""
+    def resolve(deck, keyword):
+        value = deck.resolve(keyword.values.get(field))
+        return negative if isinstance(value, (int, float)) and value < 0 else positive
+    return resolve
+
+
+def _names(dimension, *names):
+    return dict.fromkeys(names, dimension)
+
+
+def _refine_removal(*extra):
+    """The cards 2 and 3 of the ``*CONTROL_REFINE_*`` keywords (refinement, removal)."""
+    return {
+        **_names(N, "type", "nlvl", "ielout", "ntotrf", "ncycrf", "critrf", "layrf", "maxrm",
+                 "ncycrm", "critrm", *extra),
+        **_names(REVIEW, "valrf", "valrm"),                # the unit follows CRITRF / CRITRM
+        **_names(T, "begrf", "endrf"),
+        "begrm": _by_sign("begrm", T, N), "endrm": T,
+    }
+
+
+FIELD_DIMENSIONS.update({
+    "*CONTROL_2D_REMESHING_REGION": {
+        "ltyp": N, **_names(REVIEW, *(f"par{i}" for i in range(1, 8)))},   # follow LTYP
+    "*CONTROL_ACOUSTIC": {"macdvp": N},
+    "*CONTROL_ACOUSTIC_COUPLING": _names(N, "maccpl", "acecf1", "acecf2", "acecf3", "acecf4"),
+    "*CONTROL_ACOUSTIC_SPECTRAL": _names(N, "maseord", "masehrf", "masekfl", "maseigx",
+                                         "maseplt"),
+    "*CONTROL_ADAPSTEP": {"factin": N, "dfactr": N},
+    "*CONTROL_ADAPTIVE": {
+        **_names(N, "adptol", "adptyp", "maxlvl", "ioflag", "adpd3p", "adpass", "ireflg",
+                 "memory", "orient", "maxel", "adpscl", "adpdam", "dam1", "iadpn90",
+                 "iadpgh", "ncfreq", "iadpcl", "adpctl", "d3trace", "ifsand", "adperr",
+                 "iadpcf", "cnla", "mmm2d", "inmemry",
+                 *(f"unused_c{i}" for i in (1, 2, 3, 4, 5, 7))),
+        **_names(T, "adpfreq", "tbirth", "tdeath", "cbirth", "cdeath"),
+        **_names(ID, "lcadp", "lclvl"),
+        "adpsize": L, "adpene": L,
+        "adpth": _by_sign("adpth", L, N),          # a thickness, or a ratio when negative
+    },
+    "*CONTROL_ADAPTIVE_CURVE": {"idset": ID, "itype": N, "n": N, "smin": L, "itriopt": N},
+    "*CONTROL_AIRBAG": {"ckerr": N},
+    "*CONTROL_ALE": {
+        **_names(N, "dct", "nadv", "meth", "afac", "bfac", "cfac", "dfac", "efac", "aafac",
+                 "vfact", "prit", "ebc", "ncpl", "nbkt", "imascl", "checkr", "beamin",
+                 "mmgpref", "dtmufac", "optimpp", "ialedr", "bndflx", "minmas"),
+        **_names(T, "start", "end"),
+        **_names(STR, "pref", "pdifmx"),             # reference pressure, pressure difference
+        "nsidebc": ID,
+    },
+    "*CONTROL_CHECK_SHELL": {"psid": ID, "ifauto": N, "convex": N, "adpt": N,
+                             "aratio": N, "angle": N, "smin": L},
+    "*CONTROL_COARSEN": {"icoarse": N, "angle": N, "nseed": N, "psid": ID, "smax": L,
+                         **_names(ID, *(f"n{i}" for i in range(1, 9)))},
+    "*CONTROL_CONSTRAINED": _names(N, "sprchk", "sprsmd", "sprsrch"),
+    # TH is a thickness; EDC decays with velocity, VFC is a stress (as VC of *CONTACT).
+    "*CONTROL_CONTACT": {
+        **_names(N, "slsfac", "rwpnal", "islchk", "shlthk", "penopt", "thkchg", "orien",
+                 "enmass", "usrstr", "usrfrc", "nsbcs", "interm", "xpene", "ssthk", "ecdt",
+                 "tiedprj", "sfric", "dfric", "th_sf", "pen_sf", "ptscl", "ignore",
+                 "frceng", "skiprwg", "outseg", "spotstp", "spotdel", "spothin", "dir_tie",
+                 "isym", "nserod", "rwgaps", "rwksf", "icov", "swradf", "ithoff", "shledg",
+                 "pstiff", "ithcnt", "tdcnof", "ftall", "unused_c6", "shltrw", "igactc",
+                 "irevspt", "unused_c2", "cohtiem", "tieopt", "strobj"),
+        "edc": PER_VELOCITY, "vfc": STR, "th": L, "rwgdth": T,
+    },
+    "*CONTROL_CPG": _names(N, "ncpc", "verb", "nslip", "icorr",
+                           *(f"unused_c{i}" for i in (1, 3, 5, 7))),
+    "*CONTROL_CPM": _names(N, "cpmout", "np2p", "ncpmts", "cpmerr", "sffdc", "blkv", "cpmmf",
+                           "p2pmix", "pmis"),
+    # CPUTIM is seconds of machine time, not of the model's time unit.
+    "*CONTROL_CPU": {"cputim": N, "iglst": N},
+    "*CONTROL_DISCRETE_ELEMENT": {
+        **_names(N, "ndamp", "tdamp", "frics", "fricr", "sheark", "cap", "vtk", "vol", "ang",
+                 "ignore", "nbuf", "parallel", "fricd", "ncrb", "tfac", "idesoft", "sofscl",
+                 "iskip", "maxnei", "unused_c3", "unused_c5"),
+        **_names(REVIEW, "normk", "gamma", "cp", "tc"),
+        "gap": L, "lnorm": ID, "lshear": ID, "dc": PER_VELOCITY, "bt": T, "dt": T,
+    },
+    "*CONTROL_DYNAMIC_RELAXATION": {
+        **_names(N, "nrcyck", "drtol", "drfctr", "tssfdr", "irelal", "edttl", "idrflg",
+                 "nc", "np"),
+        "drterm": T, "drpset": ID, "psid": ID, "vecid": ID,
+    },
+    "*CONTROL_EFG": _names(N, "ispline", "idila", "inint", "imlm", "etol", "ideb", "hsort",
+                           "ssort"),
+    "*CONTROL_ENERGY": _names(N, "hgen", "rwen", "slnten", "rylen", "irgen", "maten",
+                              "drlen", "disen"),
+    # CONM / CONL / CONT / CONP turn this deck's units into the library's: they
+    # follow the unit system. The plot scale factors do not.
+    "*CONTROL_EOS_USER_LIBRARY": {
+        **_names(REVIEW, "conm", "conl", "cont", "conp"),
+        **_names(N, "sclr", "sclt", "scle", "sclp")},
+    "*CONTROL_EXPLOSIVE_SHADOW": {"setid": ID},
+    "*CONTROL_HOURGLASS": {"ihq": N, "qh": N},
+    "*CONTROL_LSDA": {"npexcl": N, **_names(ID, *(f"p{i}" for i in range(1, 9)))},
+    "*CONTROL_NONLOCAL": {"mem": N},
+    "*CONTROL_OUTPUT": {
+        **_names(N, "npopt", "neecho", "nrefup", "iaccop", "ipnint", "ikedit", "iflush",
+                 "iprtf", "ierode", "tet10s8", "msgmax", "ipcurv", "ip1dblt", "eocs",
+                 "tolev", "newleg", "frfreq", "minfo", "solsig", "msgflg", "cdetol",
+                 "igeom", "phschng", "demden", "icrfile", "spc2bnd", "penout", "shlsig",
+                 "hisnout", "engout", "insf", "isolsf", "ibsf", "issf", "mlkbag", "kineng",
+                 "isfcnt", "ielogkey", "ielogini", "ielogsol"),
+        **_names(T, "opifs", "gmdt"),                # output intervals
+    },
+    "*CONTROL_PORE_AIR": {"air_rho": D, "air_p": STR, "eterm": T, "anamsg": N, "optapa": N},
+    "*CONTROL_PORE_FLUID": {
+        **_names(N, "atype", "unused_c2", "output", "tmf", "fmin", "fmax", "ftied", "conmax",
+                 "therm", "etflag"),
+        "wtable": L, "pf_rho": D, "grav": ACC, "pf_bulk": STR,
+        "targ": L, "conv": L, "eterm": T,            # heads of water
+    },
+    "*CONTROL_PZELECTRIC": _names(N, "solver", "msgitr", "maxitr", "abstol", "reltol",
+                                  "ndtrfk", "epzmsg"),
+    "*CONTROL_REFERENCE_CONFIGURATION": {"maxiter": N, "method": N, "step": N, "tol": L},
+    "*CONTROL_REFINE_ALE": {
+        **_refine_removal(), "delayrf": T, "delayrm": T,
+        "mmsid": ID, "id": ID, "ibox": ID, "mmsrm": _by_sign("mmsrm", ID, L)},
+    "*CONTROL_REFINE_ALE2D": {
+        **_refine_removal("initrn"), "id": ID, "ibox": ID, "mmsid": ID,
+        "mmsrm": _by_sign("mmsrm", ID, L)},
+    "*CONTROL_REFINE_SHELL": {**_refine_removal(), "id": ID, "ibox": ID},
+    "*CONTROL_REFINE_SOLID": {**_refine_removal(), "id": ID, "ibox": ID},
+    # RMIN < 0: |RMIN| is the curve of the minimum edge length.
+    "*CONTROL_REMESHING": {
+        **_names(N, "vf_loss", "mfrac", "icurv", "segang", "ivt", "iat", "iaat", "iconopt",
+                 "mm", "iat1", "iat2", "iat3"),
+        "rmin": _by_sign("rmin", L, ID), "rmax": L, "dt_min": T, "cid": ID},
+    # The joint stiffness and damping added to all joints: rotary and translational.
+    "*CONTROL_RIGID": {
+        **_names(N, "lmf", "jntf", "orthmd", "partm", "sparse", "metalf", "plotel",
+                 "rbsms", "norbic", "rcvlr2d"),
+        "gjadstf": RSTIF, "gjadvsc": RDMP, "tjadstf": STIF, "tjadvsc": DMP},
+    "*CONTROL_SEGMENTS_IN_ALE_COUPLING": {
+        **_names(N, "rankey", "ncychk", "sym", "ninthk"), "segset": ID, "conthk": L},
+    "*CONTROL_SHELL": _names(N, "wrpang", "esort", "irnxx", "istupd", "theory", "bwc",
+                             "miter", "proj", "rotascl", "intgrd", "lamsht", "cstyp6",
+                             "thshel", "pstupd", "sidt4tu", "cntco", "itsflg", "irquad",
+                             "w_mode", "stretch", "icrq", "nfail1", "nfail4", "psnfail",
+                             "keepcs", "delfr", "drcpsid", "drcprm", "intperr", "drcmth",
+                             "lispsid", "nlocdt", "iswshl"),
+    # PSFAIL limits negative-volume erosion to a part set; T10JTOL is a ratio.
+    "*CONTROL_SOLID": {
+        "psfail": ID,
+        **_names(N, "esort", "fmatrx", "niptets", "swlocl", "t10jtol", "icoh", "tet13k",
+                 *(f"pm{i}" for i in range(1, 11)), "tet13v", "rinrt", "coheqc")},
+    "*CONTROL_SOLUTION": _names(N, "soln", "nlq", "isnan", "lcint", "lcacc", "ncdcf",
+                                "nocopy", "crvp"),
+    "*CONTROL_SPH": {
+        **_names(N, "ncbs", "idim", "nmneigh", "form", "cont", "deriv", "ini", "ishow",
+                 "ierod", "icont", "iavis", "isymp", "ithk", "istab", "ql", "unused_c4",
+                 "sphsort", "ishift"),
+        "boxid": ID, "dt": T, "start": T, "maxv": V},
+    "*CONTROL_SPH_INCOMPRESSIBLE": {
+        **_names(N, "ibndp", "tavg", "tmax", "rol", "ihtc", "imat", "irmv"), "acmp": REVIEW},
+    "*CONTROL_SPOTWELD_BEAM": {
+        **_names(ID, "lct", "lcs", "t_ort", "t_ors", "bmsid", "id_off"),
+        "prtflg": N, "rpbhx": N},
+    "*CONTROL_STAGED_CONSTRUCTION": {
+        **_names(N, "stgs", "stge", "fact", "unused_c6", "dordel", "nopdel", "itime",
+                 "unused_c2", "idynain"),
+        "tstart": T, "accel": ACC},
+    "*CONTROL_START": {"begtim": T},
+    "*CONTROL_STEADY_STATE_ROLLING": {"imass": N, "lcdmu": ID, "lcdmur": ID, "ivel": N,
+                                      "scl_k": N},
+    "*CONTROL_SUBCYCLE_MASS_SCALED_PART": {"pid": ID, "ts": T},
+    "*CONTROL_SUBCYCLE_MASS_SCALED_PART_SET": {"psid": ID, "ts": T},
+    "*CONTROL_TIMESTEP": {
+        "dtinit": T, "tssfac": N, "isdo": N, "tslimt": T, "dt2ms": T,
+        "lctm": ID, "erode": N, "ms1st": N,
+        # card 2: a factor, a curve, a part set, flags and a fraction
+        "dt2msf": N, "dt2mslc": ID, "imscl": ID, "unused_c4": N, "unused_c5": N,
+        "rmscl": N, "emscl": N, "ihdo": N,
+        # card 3: a flag, the user time step, a flag
+        "unused_c1": N, "igado": N, "dtusr": T, "dtdynv": N,
+    },
+    # The scale factors say what the named units are in SI: they follow the unit system.
+    "*CONTROL_UNITS": _names(REVIEW, "length_scale", "time_scale", "mass_scale"),
+})
+
+CURVE_USES.update({
+    "*CONTROL_ADAPTIVE": {
+        "lcadp": _curve(T, T, "the adaptive interval vs time"),
+        "lclvl": _curve(T, N, "the maximum refinement level vs time"),
+        "ireflg": _curve(T, L, "the minimum element size vs time",
+                         only_when=_written_negative),
+    },
+    "*CONTROL_REMESHING": {"rmin": _curve(T, L, "the minimum edge length vs time",
+                                          only_when=_written_negative)},
+    "*CONTROL_SPOTWELD_BEAM": {
+        "lct": _curve(L, N, "the tension scale factor vs shell element size"),
+        "lcs": _curve(L, N, "the shear scale factor vs shell element size"),
+    },
+    "*CONTROL_STEADY_STATE_ROLLING": {
+        "lcdmu": _curve(T, N, "the friction scale factor vs time"),
+        "lcdmur": _curve(T, N, "the friction scale factor vs time (dynamic relaxation)"),
+    },
+})
 
 
 # --------------------------------------------------------------------------- #
@@ -1993,6 +2317,217 @@ FIELD_DIMENSIONS.update({
         **{name: ID for name in ("lcsdg", "lcregd", "lcsoft", "lcsrs",
                                  "lcdlim")},
     },
+})
+
+
+# -- implicit group (control_implicit): implicit, thermal, explicit thermal ------
+def _id_if_negative(field, dim):
+    """A field of ``*CONTROL_`` that is ``dim``, or when negative the id of a curve
+    giving it (the manual's ``LT.0: Curve ID = (-FIELD)``): an id never scales."""
+    def resolve(deck, keyword):
+        value = deck.resolve(keyword.values.get(field))
+        return ID if isinstance(value, (int, float)) and value < 0 else dim
+    return resolve
+
+
+def _length_if_negative(field):
+    """``*CONTROL_IMPLICIT_SOLUTION`` NLNORM: a norm code, or when negative the
+    characteristic length ``|NLNORM|`` that weighs the rotations."""
+    def resolve(deck, keyword):
+        value = deck.resolve(keyword.values.get(field))
+        return L if isinstance(value, (int, float)) and value < 0 else N
+    return resolve
+
+
+def _unused(*columns):
+    """The blank columns a card layout names ``unused_c<n>``."""
+    return {f"unused_c{i}": N for i in columns}
+
+FIELD_DIMENSIONS.update({
+    # Explicit (finite volume) thermal: one row per set. A value that is a curve
+    # id when its TYP field is 1 (DTOUT, CP, Kij) is in the unit of the quantity
+    # otherwise, so the row decides -- to be reviewed.
+    "*CONTROL_EXPLICIT_THERMAL_ALE_COUPLING": {"partset": ID, "mmgset": ID},
+    "*CONTROL_EXPLICIT_THERMAL_BOUNDARY": {"segset": ID, "lcid": ID},
+    "*CONTROL_EXPLICIT_THERMAL_CONTACT": {"partset": ID, "ncycle": N},
+    "*CONTROL_EXPLICIT_THERMAL_INITIAL": {"id": ID, "idtyp": N, "tempini": K},
+    "*CONTROL_EXPLICIT_THERMAL_OUTPUT": {"dtout": REVIEW, "dtoutyp": N, "setid": ID,
+                                         "setyp": N},
+    "*CONTROL_EXPLICIT_THERMAL_PROPERTIES": {
+        "partset": ID, "cp": REVIEW, "cptyp": N, "vecid1": ID, "vecid2": ID, "local": N,
+        **{f"k{ij}": REVIEW for ij in ("xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz")},
+        **{f"k{ij}typ": N for ij in ("xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz")}},
+    "*CONTROL_EXPLICIT_THERMAL_SOLVER": {"partset": ID, "dtfac": N},
+    # CENTER, FMIN ... are frequencies (Hertz); "per time" scales as a rate.
+    "*CONTROL_FREQUENCY_DOMAIN": {"refgeo": N, "mpn": M, "mcf": N},
+    "*CONTROL_IMPLICIT_AUTO": {
+        "iauto": N, "iteopt": N, "itewin": N, "dtmin": T,
+        "dtmax": _id_if_negative("dtmax", T), "dtexp": _id_if_negative("dtexp", T),
+        "kfail": N, "kcycle": N,
+        # Mid-step tolerances: relative norms (HCMIN .. HMMAX), then absolute
+        # nodal and rigid body norms of displacement (translation) and rotation.
+        "hcmin": N, "hcmax": N, "hmmin": N, "hmmax": N, "hntmax": REVIEW,
+        "hnrmax": REVIEW, "hrtmax": REVIEW, "hrrmax": REVIEW},
+    "*CONTROL_IMPLICIT_BUCKLE": {"nmode": N, "bckmth": N},
+    "*CONTROL_IMPLICIT_CONSISTENT_MASS": {"iflag": N},
+    "*CONTROL_IMPLICIT_DYNAMICS": {
+        "imass": N, "gamma": N, "beta": N, "tdybir": T, "tdydth": T, "tdybur": T,
+        "irate": N, "alpha": N, "psid": ID, "angle": N},          # ANGLE in degrees
+    # CENTER, LFTEND, RHTEND, SHFSCL are Hertz (the eigenvalue spectrum for buckling).
+    "*CONTROL_IMPLICIT_EIGENVALUE": {
+        "neig": N, "center": RT, "lflag": N, "lftend": RT, "rflag": N, "rhtend": RT,
+        "eigmth": N, "shfscl": RT,
+        "isolid": N, "ibeam": N, "ishell": N, "itshell": N, "mstres": N, "evdump": N,
+        "mstrscl": N,
+        # Cards 3a - 3e: counts, block sizes, node sets and a vector id; RPARM1 is
+        # a factor, a tolerance or (Fast Lanczos) an eigenvalue -- by EIGMTH.
+        "iparm1": N, "iparm2": N, "iparm3": ID, "iparm4": N, "iparm5": N, "iparm6": ID,
+        "rparm1": REVIEW, "rparm2": N, "rparm4": N, "rotscl": N, "eigmscl": N,
+        **_unused(1, 2, 4, 5, 6, 7)},
+    "*CONTROL_IMPLICIT_FORMING": {
+        "ioption": N, "nsmin": N, "nsmax": N, "birth": T, "death": T, "penchk": N, "dt0": T},
+    "*CONTROL_IMPLICIT_GENERAL": {
+        "imflag": N, "dt0": T, "imform": N, "nsbs": N, "igs": N, "cnstn": N, "form": N,
+        "zero_v": N},
+    # THRESH: the frequency below which a mode is a rigid body mode (Hertz).
+    "*CONTROL_IMPLICIT_INERTIA_RELIEF": {
+        "irflag": N, "thresh": RT, "ircnt": N, "mxmodes": N,
+        **{f"mode{i}": N for i in range(1, 9)}},
+    "*CONTROL_IMPLICIT_JOINTS": {"ispher": N, "irevol": N, "icylin": N},
+    "*CONTROL_IMPLICIT_MODAL_DYNAMIC": {
+        "mdflag": N, "zeta": N, "md_strs": N, "dtout": T, "integ": N, "nsid": ID},
+    "*CONTROL_IMPLICIT_MODAL_DYNAMIC_DAMPING": {
+        **{f"zeta{i}": N for i in range(1, 5)}, **{f"mid{i}": N for i in range(1, 5)},
+        **{f"freq{i}": RT for i in range(1, 5)}},
+    "*CONTROL_IMPLICIT_MODAL_DYNAMIC_MODE": {
+        **{f"mid{i}": N for i in range(1, 9)},
+        **{f"m{i}{end}": N for i in range(1, 5) for end in ("beg", "end")}},
+    "*CONTROL_IMPLICIT_MODES": {
+        "nsidc": ID, "nsida": ID, "neig": N, "ibase": N, "iresvec": N, "istress": N,
+        "id3mode": N},
+    "*CONTROL_IMPLICIT_ORDERING": {"order": N, "nmetis": N, "reuse": N},
+    "*CONTROL_IMPLICIT_RESIDUAL_VECTOR": {"iresvec": N, "neig": N, "iformat": N},
+    # OMEGA / OMEGADR: radians per time unit, or a curve id when negative.
+    "*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS": {
+        "sid": ID, "stype": N, "omega": _id_if_negative("omega", RT), "vid": ID, "nomeg": N,
+        "iref": N, "omegadr": _id_if_negative("omegadr", RT), "istfns": N,
+        **{f"omeg{i}": RT for i in range(1, 9)}},
+    "*CONTROL_IMPLICIT_SOLUTION": {
+        "nsolvr": N, "ilimit": N, "maxref": N, "dctol": N, "ectol": N, "rctol": N,
+        "lstol": N, "abstol": REVIEW,
+        "dnorm": N, "diverg": N, "istif": N, "nlprint": N,
+        "nlnorm": _length_if_negative("nlnorm"), "d3itctl": N, "cpchk": N,
+        # Card 2.1: three ratios, then absolute residuals of nodal force, nodal
+        # moment, rigid body force and rigid body moment.
+        "dmtol": N, "emtol": N, "rmtol": N, "nttol": FRC, "nrtol": MOM, "rttol": FRC,
+        "rrtol": MOM,
+        "arcctl": ID, "arcdir": N, "arclen": N, "arcmth": N, "arcdmp": N, "arcpsi": N,
+        "arcalf": N, "arctim": T,
+        "lsmtd": N, "lsdir": N, "irad": N, "srad": L, "awgt": N, "sred": N, "kssize": N,
+        **_unused(4)},
+    "*CONTROL_IMPLICIT_SOLVER": {
+        "lsolvr": N, "lprint": N, "negev": N, "order": N, "drcm": N, "drcprm": N,
+        "autospc": N, "autotol": N,
+        "lcpack": N, "mtxdmp": N, "iparm1": N, "rparm1": N, "rparm2": N, "rparm4": N,
+        "rparm5": N,
+        "emxdmp": N, "rdcmem": N, "absmem": N, "isingle": N, "iblropt": N, "ispd": N,
+        "memlvl": N, **_unused(6)},
+    "*CONTROL_IMPLICIT_SSD_DIRECT": {
+        "issflg": N, "fmin": RT, "fmax": RT, "nfreq": N, "loss": N, "fspace": N,
+        "fractn": N},
+    "*CONTROL_IMPLICIT_STABILIZATION": {"ias": N, "scale": N, "tstart": T, "tend": T},
+    "*CONTROL_IMPLICIT_STATIC_CONDENSATION": {"sc_flag": N, "sc_nsid": ID, "sc_psid": ID},
+    "*CONTROL_IMPLICIT_TERMINATION": {
+        "deltau": N, "delta1": N, "ketol": NRG, "ietol": NRG, "tetol": NRG, "nstep": N,
+        "abstol": L},
+    "*CONTROL_THERMAL_EIGENVALUE": {"neig": N},
+    # The same K .. ALGO of a thermal contact (see *CONTACT_..._THERMAL), and LMIN
+    # is a curve id when negative.
+    "*CONTROL_THERMAL_FORMING": {
+        "its": T, "ptype": N, "tsf": N, "thshel": N, "ithoff": N, "solver": N, "fwork": N,
+        "k": NRG / (T * L * K), "frad": NRG / (T * A * K ** 4), "h0": NRG / (T * A * K),
+        "lmin": _id_if_negative("lmin", L), "lmax": L, "ftosa": N, "bc_flg": N, "algo": N,
+        "lcfst": ID, "lcfdt": ID, "formula": N, "a": ID, "b": ID, "c": ID, "d": ID, "lch": ID},
+    # TOL: a tolerance on the temperature, and a temperature is the same number in
+    # every unit system of this package.
+    "*CONTROL_THERMAL_NONLINEAR": {
+        "refmax": N, "tol": K, "dcp": N, "lumpbc": N, "thlstl": N, "nlthpr": N,
+        "phchpn": N},
+    # SBC (the Stefan-Boltzmann constant, negative: smooth the view factors) is an
+    # energy per time, area and temperature to the fourth, as FRAD of a contact.
+    # ABSTOL is a 2-norm of a thermal residual: to be reviewed.
+    "*CONTROL_THERMAL_SOLVER": {
+        "atype": N, "ptype": N, "solver": N, "gpt": N, "eqheat": N, "fwork": N,
+        "sbc": NRG / (T * A * K ** 4),
+        "msglvl": N, "maxitr": N, "abstol": REVIEW, "reltol": N, "omega": N, "tsf": N,
+        "ninner": N, "nouter": N,
+        "mxdmp": N, "dtvf": T, "varden": N, "ncycl": N, **_unused(4, 6, 7)},
+    "*CONTROL_THERMAL_TIMESTEP": {
+        "ts": N, "tip": N, "its": T, "tmin": _id_if_negative("tmin", T),
+        "tmax": _id_if_negative("tmax", T), "dtemp": _id_if_negative("dtemp", K),
+        "tscp": N, "lcts": ID},
+})
+
+# The curves of the implicit group: a field that is a curve id when negative says
+# what the curve holds (all are functions of time unless said otherwise).
+CURVE_USES.update({
+    "*CONTROL_EXPLICIT_THERMAL_BOUNDARY": {"lcid": _curve(T, K, "temperature vs time")},
+    "*CONTROL_IMPLICIT_AUTO": {
+        "iauto": _curve(T, T, "time step size vs time",
+                      only_when=_written_negative),
+        "dtmax": _curve(T, T, "maximum time step size vs time",
+                      only_when=_written_negative),
+        "dtexp": _curve(T, T, "explicit interval vs time",
+                      only_when=_written_negative)},
+    "*CONTROL_IMPLICIT_BUCKLE": {"nmode": _curve(T, N, "number of buckling modes vs time",
+                      only_when=_written_negative)},
+    "*CONTROL_IMPLICIT_DYNAMICS": {"imass": _curve(T, N, "dynamic effects (0 to 1) vs time",
+                      only_when=_written_negative)},
+    "*CONTROL_IMPLICIT_EIGENVALUE": {"neig": _curve(T, N, "number of eigenvalues vs time",
+                      only_when=_written_negative)},
+    "*CONTROL_IMPLICIT_GENERAL": {"imflag": _curve(T, N, "analysis type vs time",
+                      only_when=_written_negative)},
+    "*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS": {
+        "omega": _curve(T, RT, "rotating speed vs time",
+                      only_when=_written_negative),
+        "omegadr": _curve(T, RT, "rotating speed in dynamic relaxation vs time",
+                      only_when=_written_negative)},
+    "*CONTROL_IMPLICIT_SOLUTION": {
+        "ilimit": _curve(T, N, "reformation limit vs time",
+                      only_when=_written_negative),
+        "dctol": _curve(T, N, "displacement tolerance vs time",
+                      only_when=_written_negative),
+        "ectol": _curve(T, N, "energy tolerance vs time",
+                      only_when=_written_negative),
+        "rctol": _curve(T, N, "residual tolerance vs time",
+                      only_when=_written_negative),
+        "istif": _curve(T, N, "steps between reformations vs time",
+                      only_when=_written_negative)},
+    "*CONTROL_IMPLICIT_SSD_DIRECT": {
+        "fspace": _curve(N, RT, "active frequency vs frequency number",
+                      only_when=_written_negative)},
+    "*CONTROL_IMPLICIT_STABILIZATION": {"scale": _curve(T, N, "stabilization scale vs time",
+                      only_when=_written_negative)},
+    "*CONTROL_THERMAL_FORMING": {
+        "lcfst": _curve(K, N, "static friction scale vs temperature"),
+        "lcfdt": _curve(K, N, "dynamic friction scale vs temperature"),
+        "lmin": _curve(T, L, "minimum gap vs time",
+                      only_when=_written_negative),
+        "lch": _curve(_contact_lch_abscissa, NRG / (T * A * K),
+                      "heat transfer coefficient vs time (vs temperature if negative)")},
+    "*CONTROL_THERMAL_SOLVER": {
+        "eqheat": _curve(T, N, "mechanical equivalent of heat vs time",
+                      only_when=_written_negative),
+        "tsf": _curve(T, N, "thermal speedup factor vs time",
+                      only_when=_written_negative)},
+    "*CONTROL_THERMAL_TIMESTEP": {
+        "tmin": _curve(T, T, "minimum thermal time step vs time",
+                      only_when=_written_negative),
+        "tmax": _curve(T, T, "maximum thermal time step vs time",
+                      only_when=_written_negative),
+        "dtemp": _curve(T, K, "maximum temperature change vs time",
+                      only_when=_written_negative),
+        "lcts": _curve(T, T, "thermal time step vs time")},
 })
 
 

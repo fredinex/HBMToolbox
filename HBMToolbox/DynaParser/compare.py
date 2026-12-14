@@ -405,10 +405,12 @@ def _field_view(keyword, *, collections: bool = False) -> dict:
     skip = _SKIP_ATTRS if collections else _SKIP_ATTRS | _apart(keyword).keys()
     view: dict = {}
     for attr, value in vars(keyword).items():
-        if attr in skip:
+        if attr in skip or attr.startswith("_"):
             continue
-        schema = _card_schema(type(keyword)) if attr == "cards" and isinstance(value, Cards) \
-            else None
+        schema = None
+        if attr == "cards" and isinstance(value, Cards):
+            own = getattr(keyword, "compare_schema", None)
+            schema = own() if own is not None else _card_schema(type(keyword))
         if schema:
             _flatten_named(attr, value, schema, view)
         else:

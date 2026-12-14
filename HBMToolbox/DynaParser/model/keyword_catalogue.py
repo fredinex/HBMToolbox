@@ -562,6 +562,7 @@ def _card_fields(classes) -> list[str]:
         cards = (active({}, getattr(cls, "keyword", "")) if active is not None
                  else list(getattr(cls, "CARDS", None) or [])
                  or [c for c in (getattr(cls, "CARD1", None),) if c is not None])
+        cards = cards or list(getattr(cls, "ROW_CARDS", None) or [])
         if cards:
             return [f.name for f in cards[0].fields if not f.name.startswith("_")]
     return []

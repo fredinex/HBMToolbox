@@ -110,11 +110,95 @@
    "vdc": 0.0,
    "vsf": 1.0
   },
+  "*CONTROL_2D_REMESHING_REGION": {
+   "par1": 0.0,
+   "par2": 0.0,
+   "par3": 0.0,
+   "par4": 0.0,
+   "par5": 0.0,
+   "par6": 0.0,
+   "par7": 0.0
+  },
   "*CONTROL_ACCURACY": {
    "exacc": 0.0,
    "iacc": 0,
    "osu": 0,
    "srtflg": 0
+  },
+  "*CONTROL_ACOUSTIC": {
+   "macdvp": 0
+  },
+  "*CONTROL_ACOUSTIC_COUPLING": {
+   "acecf1": 1.5,
+   "acecf2": 0.79,
+   "acecf3": 0.5,
+   "acecf4": 0.95,
+   "maccpl": 3
+  },
+  "*CONTROL_ADAPSTEP": {
+   "dfactr": 0.01,
+   "factin": 1.0
+  },
+  "*CONTROL_ADAPTIVE": {
+   "adpass": 0,
+   "adpd3p": 0,
+   "adpdam": 0,
+   "adpene": 0.0,
+   "adperr": 0,
+   "adpscl": 0.0,
+   "adptol": 1e+20,
+   "adptyp": 1,
+   "cbirth": 0.0,
+   "cdeath": 1e+20,
+   "cnla": 110.0,
+   "d3trace": 0,
+   "iadpcf": 0,
+   "iadpcl": 1,
+   "iadpgh": 0,
+   "iadpn90": 0,
+   "ifsand": 0,
+   "inmemry": 0,
+   "ioflag": 0,
+   "ireflg": 0,
+   "lcadp": 0,
+   "lclvl": 0,
+   "maxlvl": 3,
+   "mmm2d": 0,
+   "orient": 0,
+   "tbirth": 0.0,
+   "tdeath": 1e+20
+  },
+  "*CONTROL_AIRBAG": {
+   "ckerr": 0
+  },
+  "*CONTROL_ALE": {
+   "aafac": 1.0,
+   "afac": 0.0,
+   "beamin": 0.0,
+   "bfac": 0.0,
+   "bndflx": 0,
+   "cfac": 0.0,
+   "checkr": 0.0,
+   "dct": 1,
+   "dfac": 0.0,
+   "dtmufac": 0.0,
+   "ebc": 0,
+   "efac": 0.0,
+   "end": 1e+20,
+   "ialedr": 0,
+   "imascl": 0,
+   "meth": 2,
+   "minmas": 1e-05,
+   "mmgpref": 0,
+   "nadv": 1,
+   "nbkt": 50,
+   "ncpl": 1,
+   "optimpp": 0,
+   "pdifmx": 0.0,
+   "pref": 0.0,
+   "prit": 0,
+   "start": 0.0,
+   "vfact": 1e-06
   },
   "*CONTROL_BULK_VISCOSITY": {
    "btype": 0,
@@ -123,20 +207,82 @@
    "tstype": 0,
    "type": 1
   },
+  "*CONTROL_CHECK_SHELL": {
+   "adpt": 1,
+   "angle": 150.0,
+   "aratio": 0.25,
+   "convex": 1,
+   "ifauto": 0,
+   "psid": 0,
+   "smin": 0.0
+  },
+  "*CONTROL_COARSEN": {
+   "icoarse": 0,
+   "n1": 0,
+   "n2": 0,
+   "n3": 0,
+   "n4": 0,
+   "n5": 0,
+   "n6": 0,
+   "n7": 0,
+   "n8": 0,
+   "nseed": 0,
+   "psid": 0,
+   "smax": 0
+  },
+  "*CONTROL_CONSTRAINED": {
+   "sprchk": 0,
+   "sprsmd": 0,
+   "sprsrch": 0
+  },
   "*CONTROL_CONTACT": {
+   "cohtiem": 0,
+   "dfric": 0.0,
+   "dir_tie": 0,
    "ecdt": 0,
+   "edc": 0.0,
    "enmass": 0,
+   "frceng": 0,
+   "ftall": 0,
+   "icov": 0,
+   "igactc": 0,
+   "ignore": 0,
    "interm": 0,
+   "irevspt": 0,
    "islchk": 1,
+   "isym": 0,
+   "ithcnt": 0,
+   "ithoff": 0,
+   "nserod": 0,
    "orien": 1,
+   "outseg": 0,
+   "pen_sf": 0.0,
    "penopt": 1,
+   "pstiff": 0,
+   "ptscl": 1.0,
+   "rwgaps": 1,
+   "rwgdth": 0.0,
+   "rwksf": 1.0,
+   "sfric": 0.0,
+   "shledg": 0,
    "shlthk": 0,
+   "shltrw": 0.0,
+   "skiprwg": 0,
    "slsfac": 0.1,
+   "spotdel": 0,
+   "spotstp": 0,
    "ssthk": 0,
+   "strobj": 0,
+   "swradf": 0.0,
+   "tdcnof": 0,
+   "th": 0.0,
+   "th_sf": 0.0,
    "thkchg": 0,
    "tiedprj": 0,
+   "tieopt": 0,
    "usrfrc": 0,
    "usrstr": 0,
+   "vfc": 0.0,
    "xpene": 4.0
   },
   "*CONTROL_COUPLING": {
@@ -149,28 +295,447 @@
    "unleng": 1.0,
    "untime": 1.0
   },
+  "*CONTROL_CPG": {
+   "icorr": 1,
+   "ncpc": 5,
+   "nslip": 0,
+   "verb": 0
+  },
+  "*CONTROL_CPM": {
+   "blkv": 0,
+   "cpmerr": 0,
+   "cpmmf": 0,
+   "cpmout": 11,
+   "ncpmts": 0,
+   "np2p": 5,
+   "p2pmix": 0,
+   "pmis": 0,
+   "sffdc": 1.0
+  },
+  "*CONTROL_DISCRETE_ELEMENT": {
+   "ang": 0.0,
+   "bt": 0.0,
+   "cap": 0,
+   "cp": 0.0,
+   "dc": 0,
+   "dt": 1e+20,
+   "fricr": 0.0,
+   "frics": 0.0,
+   "gamma": 0.0,
+   "gap": 0.0,
+   "idesoft": 0,
+   "ignore": 0,
+   "iskip": 0,
+   "lnorm": 0,
+   "lshear": 0,
+   "maxnei": 20,
+   "nbuf": 6,
+   "ncrb": 0,
+   "ndamp": 0.0,
+   "normk": 0.01,
+   "parallel": 0,
+   "sofscl": 0.1,
+   "tc": 0.0,
+   "tdamp": 0.0,
+   "tfac": 0.0,
+   "vol": 0.0,
+   "vtk": 0
+  },
   "*CONTROL_DYNAMIC_RELAXATION": {
    "drfctr": 0.995,
    "drtol": 0.001,
    "edttl": 0.04,
    "idrflg": 0,
    "irelal": 0,
+   "nc": 100,
+   "np": 0,
    "nrcyck": 250
   },
+  "*CONTROL_EFG": {
+   "etol": 0.0001,
+   "ideb": 0,
+   "idila": 0,
+   "imlm": 0,
+   "inint": 12,
+   "ispline": 0,
+   "ssort": 0
+  },
   "*CONTROL_ENERGY": {
+   "disen": 1,
+   "drlen": 1,
    "hgen": 1,
    "irgen": 2,
+   "maten": 1,
    "rwen": 2,
    "rylen": 1,
    "slnten": 1
   },
+  "*CONTROL_EOS_USER_LIBRARY": {
+   "conl": 1.0,
+   "conm": 1.0,
+   "conp": 100.0,
+   "cont": 1.0,
+   "scle": 1.0,
+   "sclp": 1.0,
+   "sclr": 1.0,
+   "sclt": 1.0
+  },
+  "*CONTROL_EXPLICIT_THERMAL_CONTACT": {
+   "ncycle": 1
+  },
+  "*CONTROL_EXPLICIT_THERMAL_INITIAL": {
+   "tempini": 0.0
+  },
+  "*CONTROL_EXPLICIT_THERMAL_OUTPUT": {
+   "dtoutyp": 0,
+   "setid": 0,
+   "setyp": 0
+  },
+  "*CONTROL_EXPLICIT_THERMAL_PROPERTIES": {
+   "cptyp": 0,
+   "kxx": 0.0,
+   "kxxtyp": 0,
+   "kxy": 0.0,
+   "kxytyp": 0,
+   "kxz": 0.0,
+   "kxztyp": 0,
+   "kyx": 0.0,
+   "kyxtyp": 0,
+   "kyy": 0.0,
+   "kyytyp": 0,
+   "kyz": 0.0,
+   "kyztyp": 0,
+   "kzx": 0.0,
+   "kzxtyp": 0,
+   "kzy": 0.0,
+   "kzytyp": 0,
+   "kzz": 0.0,
+   "kzztyp": 0,
+   "local": 0,
+   "vecid1": 0,
+   "vecid2": 0
+  },
+  "*CONTROL_EXPLICIT_THERMAL_SOLVER": {
+   "dtfac": 1.0
+  },
+  "*CONTROL_FORMING_AUTOCHECK": {
+   "icheck": 0,
+   "ifsharp": 0,
+   "ioffset": 0
+  },
+  "*CONTROL_FORMING_AUTOPOSITION_PARAMETER": {
+   "position": 0,
+   "premove": 0.0,
+   "thick": 0.0
+  },
+  "*CONTROL_FORMING_AUTO_NET": {
+   "offset": 0.0,
+   "sx": 0.0,
+   "sy": 0.0
+  },
+  "*CONTROL_FORMING_BESTFIT": {
+   "gaponly": 0,
+   "ifast": 1,
+   "ifit": 0,
+   "ifset": 0,
+   "nskip": -3
+  },
+  "*CONTROL_FORMING_HOME_GAP": {
+   "istop": 0
+  },
+  "*CONTROL_FORMING_MAXID": {
+   "i2dynain": 0
+  },
+  "*CONTROL_FORMING_ONESTEP": {
+   "autobd": 0.0,
+   "epsmax": 1.0,
+   "option": 6,
+   "tsclmax": 0.0,
+   "tsclmin": 0.0
+  },
+  "*CONTROL_FORMING_SHELL_TO_TSHELL": {
+   "midsf": 0
+  },
+  "*CONTROL_FORMING_STONING": {
+   "direct": 0.0,
+   "length": 0.0,
+   "method": 0,
+   "node1": 0,
+   "node2": 0,
+   "reverse": 0,
+   "step": 0.0,
+   "v1": 0.0,
+   "v2": 0.0,
+   "v3": 0.0,
+   "width": 0.0
+  },
+  "*CONTROL_FORMING_TEMPLATE": {
+   "amax": 1000000.0,
+   "d3plt": 10,
+   "fs": 0.1,
+   "lvlada": 1,
+   "mtyp": 37,
+   "patern": 1,
+   "prebd": 0.0,
+   "timsada": 20,
+   "type": 0,
+   "unit": 1,
+   "vx": 0,
+   "vy": 0,
+   "vz": -1
+  },
+  "*CONTROL_FORMING_TIPPING": {
+   "x1": 0.0,
+   "x2": 0.0,
+   "x3": 0.0,
+   "x4": 0.0,
+   "x5": 0.0,
+   "x6": 0.0,
+   "y1": 0.0,
+   "y2": 0.0,
+   "y3": 0.0,
+   "y4": 0.0,
+   "y5": 0.0,
+   "y6": 0.0,
+   "z1": 0.0,
+   "z2": 0.0,
+   "z3": 0.0,
+   "z4": 0.0,
+   "z5": 0.0,
+   "z6": 0.0
+  },
+  "*CONTROL_FORMING_TRIMMING": {
+   "ityp": 0
+  },
+  "*CONTROL_FORMING_TRIM_MERGE": {
+   "gapm": 0.0,
+   "imerge": 1
+  },
+  "*CONTROL_FORMING_TRIM_SOLID_REFINEMENT": {
+   "ilevel": 0,
+   "irefine": 1
+  },
+  "*CONTROL_FORMING_UNFLANGING": {
+   "charlen": 150.0,
+   "ilinear": 2
+  },
+  "*CONTROL_FORMING_USER": {
+   "adatims": 0,
+   "amax": 500000.0,
+   "d3plt": 10,
+   "fs": 0.1,
+   "lvlada": 0,
+   "mtype": 37,
+   "patern": 1,
+   "sizeada": 0,
+   "vmax": 1000.0
+  },
+  "*CONTROL_FREQUENCY_DOMAIN": {
+   "mcf": 0,
+   "mpn": 0.0,
+   "refgeo": 0
+  },
   "*CONTROL_HOURGLASS": {
    "qh": 0.1
+  },
+  "*CONTROL_IMPLICIT_BUCKLE": {
+   "nmode": 0
+  },
+  "*CONTROL_IMPLICIT_CONSISTENT_MASS": {
+   "iflag": 0
+  },
+  "*CONTROL_IMPLICIT_DYNAMICS": {
+   "alpha": 0.0,
+   "angle": 90.0,
+   "beta": 0.25,
+   "gamma": 0.5,
+   "imass": 0,
+   "irate": 0,
+   "tdybir": 0.0,
+   "tdybur": 1e+28,
+   "tdydth": 1e+28
+  },
+  "*CONTROL_IMPLICIT_EIGENVALUE": {
+   "center": 0.0,
+   "eigmscl": 0,
+   "eigmth": 2,
+   "evdump": 0,
+   "ibeam": 0,
+   "iparm6": 0,
+   "ishell": 0,
+   "isolid": 0,
+   "itshell": 0,
+   "lflag": 0,
+   "mstres": 0,
+   "mstrscl": 0.001,
+   "rflag": 0,
+   "rotscl": 0.001,
+   "rparm4": 0.0,
+   "shfscl": 0.0
+  },
+  "*CONTROL_IMPLICIT_FORMING": {
+   "birth": 0.0,
+   "death": 1e+20,
+   "ioption": 1,
+   "nsmax": 2,
+   "penchk": 0.0
+  },
+  "*CONTROL_IMPLICIT_GENERAL": {
+   "cnstn": 0,
+   "form": 0,
+   "igs": 2,
+   "imflag": 0,
+   "imform": 2,
+   "nsbs": 1,
+   "zero_v": 0
+  },
+  "*CONTROL_IMPLICIT_INERTIA_RELIEF": {
+   "ircnt": 0,
+   "irflag": 0,
+   "mxmodes": 100,
+   "thresh": 0.1
+  },
+  "*CONTROL_IMPLICIT_JOINTS": {
+   "icylin": 1,
+   "irevol": 1,
+   "ispher": 1
+  },
+  "*CONTROL_IMPLICIT_MODAL_DYNAMIC": {
+   "dtout": 0,
+   "integ": 1,
+   "md_strs": 0,
+   "mdflag": 0,
+   "zeta": 0.0
+  },
+  "*CONTROL_IMPLICIT_MODES": {
+   "ibase": 0,
+   "id3mode": 0,
+   "iresvec": 0,
+   "istress": 0,
+   "neig": 0
+  },
+  "*CONTROL_IMPLICIT_ORDERING": {
+   "nmetis": 0,
+   "order": 0,
+   "reuse": 0
+  },
+  "*CONTROL_IMPLICIT_RESIDUAL_VECTOR": {
+   "iformat": 0,
+   "iresvec": 0,
+   "neig": 0
+  },
+  "*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS": {
+   "iref": 0,
+   "istfns": 3,
+   "nomeg": 0,
+   "omegadr": 0.0,
+   "stype": 0
+  },
+  "*CONTROL_IMPLICIT_SOLUTION": {
+   "abstol": 1e-10,
+   "arcalf": 0.0,
+   "arcctl": 0,
+   "arcdmp": 2,
+   "arclen": 0.0,
+   "arcmth": 1,
+   "arcpsi": 0.0,
+   "arctim": 0.0,
+   "awgt": 0.0,
+   "cpchk": 0,
+   "d3itctl": 0,
+   "dctol": 0.001,
+   "diverg": 1,
+   "dmtol": 0.0,
+   "dnorm": 2,
+   "ectol": 0.01,
+   "emtol": 0.0,
+   "ilimit": 11,
+   "irad": 0.0,
+   "istif": 1,
+   "kssize": 10,
+   "lsdir": 2,
+   "lsmtd": 4,
+   "lstol": 0.9,
+   "maxref": 15,
+   "nlnorm": 2,
+   "nlprint": 0,
+   "nrtol": 0.0,
+   "nsolvr": 12,
+   "nttol": 0.0,
+   "rctol": 10000000000.0,
+   "rmtol": 0.0,
+   "rrtol": 0.0,
+   "rttol": 0.0,
+   "srad": 0.0,
+   "sred": 0.0
+  },
+  "*CONTROL_IMPLICIT_SOLVER": {
+   "autospc": 1,
+   "drcm": 4,
+   "emxdmp": 0,
+   "iblropt": 0,
+   "isingle": 0,
+   "ispd": 0,
+   "lcpack": 2,
+   "lprint": 0,
+   "lsolvr": 7,
+   "memlvl": 0,
+   "mtxdmp": 0,
+   "negev": 2,
+   "order": 0,
+   "rdcmem": 0.85,
+   "rparm1": 1e-12,
+   "rparm2": 1e-08,
+   "rparm4": 240.0,
+   "rparm5": 0.0
+  },
+  "*CONTROL_IMPLICIT_SSD_DIRECT": {
+   "fractn": 1,
+   "fspace": 0,
+   "issflg": 0,
+   "loss": 0.0,
+   "nfreq": 1
+  },
+  "*CONTROL_IMPLICIT_STABILIZATION": {
+   "ias": 2,
+   "scale": 1.0
+  },
+  "*CONTROL_IMPLICIT_TERMINATION": {
+   "abstol": 0.0,
+   "delta1": 0.0,
+   "deltau": 0.0,
+   "ietol": 0.0,
+   "ketol": 0.0,
+   "nstep": 3,
+   "tetol": 0.0
+  },
+  "*CONTROL_LSDA": {
+   "npexcl": 0
   },
   "*CONTROL_MAT": {
    "maef": 0,
    "oldintp": 0,
    "umchk": 0
+  },
+  "*CONTROL_MPP_DECOMPOSITION_ADJUST_MTYPE_COST": {
+   "a": 1.0,
+   "b": 0.0
+  },
+  "*CONTROL_MPP_DECOMPOSITION_ADJUST_PART_COST": {
+   "a": 1.0,
+   "b": 0.0
+  },
+  "*CONTROL_MPP_DECOMPOSITION_ARRANGE_PARTS": {
+   "nptot": 0
+  },
+  "*CONTROL_MPP_DECOMPOSITION_DEFORMED_GEOMETRY": {
+   "sph": 0
+  },
+  "*CONTROL_MPP_DECOMPOSITION_REDECOMPOSITION": {
+   "defgeo": 1,
+   "remsph": 0,
+   "stime": 0.0,
+   "weight": 1.0
   },
   "*CONTROL_MPP_DECOMPOSITION_TRANSFORMATION": {
    "v1": 0.0,
@@ -183,15 +748,54 @@
    "v8": 0.0,
    "v9": 0.0
   },
+  "*CONTROL_MPP_REBALANCE": {
+   "icoor": 0,
+   "icost": 0,
+   "thres": 1
+  },
   "*CONTROL_OUTPUT": {
+   "cdetol": 10.0,
+   "demden": 0,
+   "engout": 0,
+   "eocs": 0,
+   "frfreq": 1,
+   "gmdt": 0.0,
+   "hisnout": 0,
    "iaccop": 0,
+   "ibsf": 0,
+   "icrfile": 0,
+   "ielogini": 0,
+   "ielogkey": 0,
+   "ielogsol": 0,
+   "ierode": 0,
    "iflush": 5000,
+   "igeom": 1,
    "ikedit": 100,
+   "insf": 0,
+   "ip1dblt": 0,
+   "ipcurv": 0,
    "ipnint": 0,
+   "iprtf": 0,
+   "isfcnt": 1,
+   "isolsf": 0,
+   "issf": 0,
+   "kineng": 0,
+   "minfo": 0,
+   "mlkbag": 0,
+   "msgflg": 0,
+   "msgmax": 50,
    "neecho": 0,
+   "newleg": 0,
    "npopt": 0,
    "nrefup": 0,
-   "opifs": 0.0
+   "opifs": 0.0,
+   "penout": 0,
+   "phschng": 0,
+   "shlsig": 0,
+   "solsig": 0,
+   "spc2bnd": 0,
+   "tet10s8": 2,
+   "tolev": 2
   },
   "*CONTROL_PARALLEL": {
    "const": 2,
@@ -199,37 +803,199 @@
    "numrhs": 0,
    "para": 0
   },
+  "*CONTROL_PORE_AIR": {
+   "anamsg": 0,
+   "optapa": 0
+  },
+  "*CONTROL_PORE_FLUID": {
+   "conmax": 1e+20,
+   "conv": 0.0001,
+   "eterm": 0.0,
+   "etflag": 0,
+   "fmax": 0.0,
+   "fmin": 0.0,
+   "ftied": 0.0,
+   "therm": 0.0
+  },
+  "*CONTROL_PZELECTRIC": {
+   "abstol": 1e-20,
+   "epzmsg": 0,
+   "maxitr": 500,
+   "msgitr": 0,
+   "ndtrfk": 1,
+   "reltol": 1e-10,
+   "solver": 11
+  },
+  "*CONTROL_REFERENCE_CONFIGURATION": {
+   "method": 0,
+   "step": 1.0,
+   "tol": 0.0
+  },
+  "*CONTROL_REFINE_ALE": {
+   "begrf": 0.0,
+   "begrm": 0.0,
+   "critrf": 0,
+   "critrm": 0,
+   "delayrf": 0.0,
+   "delayrm": 0.0,
+   "endrf": 0.0,
+   "endrm": 0.0,
+   "ibox": 0,
+   "ielout": 0,
+   "layrf": 0,
+   "maxrm": 0,
+   "mmsid": 0,
+   "mmsrm": 0,
+   "ncycrf": 0.0,
+   "ncycrm": 0.0,
+   "nlvl": 1,
+   "ntotrf": 0,
+   "type": 0,
+   "valrf": 0.0,
+   "valrm": 0.0
+  },
+  "*CONTROL_REFINE_ALE2D": {
+   "begrf": 0.0,
+   "begrm": 0.0,
+   "critrf": 0,
+   "critrm": 0,
+   "endrf": 0.0,
+   "endrm": 0.0,
+   "ibox": 0,
+   "ielout": 0,
+   "initrn": 0,
+   "layrf": 0,
+   "maxrm": 0,
+   "mmsid": 0,
+   "mmsrm": 0,
+   "ncycrf": 0.0,
+   "ncycrm": 0.0,
+   "nlvl": 1,
+   "ntotrf": 0,
+   "type": 0,
+   "valrf": 0.0,
+   "valrm": 0.0
+  },
+  "*CONTROL_REFINE_MPP_DISTRIBUTION": {
+   "dx": 0.0,
+   "dy": 0.0,
+   "dz": 0.0,
+   "ex": 1.0,
+   "ey": 1.0,
+   "ez": 1.0
+  },
+  "*CONTROL_REFINE_SHELL": {
+   "begrf": 0.0,
+   "begrm": 0.0,
+   "critrf": 0,
+   "critrm": 0,
+   "endrf": 0.0,
+   "endrm": 0.0,
+   "ibox": 0,
+   "ielout": 0,
+   "layrf": 0,
+   "maxrm": 0,
+   "ncycrf": 0.0,
+   "ncycrm": 0.0,
+   "nlvl": 1,
+   "ntotrf": 0,
+   "type": 0,
+   "valrf": 0.0,
+   "valrm": 0.0
+  },
+  "*CONTROL_REFINE_SOLID": {
+   "begrf": 0.0,
+   "begrm": 0.0,
+   "critrf": 0,
+   "critrm": 0,
+   "endrf": 0.0,
+   "endrm": 0.0,
+   "ibox": 0,
+   "ielout": 0,
+   "layrf": 0,
+   "maxrm": 0,
+   "ncycrf": 0.0,
+   "ncycrm": 0.0,
+   "nlvl": 1,
+   "ntotrf": 0,
+   "type": 0,
+   "valrf": 0.0,
+   "valrm": 0.0
+  },
+  "*CONTROL_REMESHING": {
+   "cid": 0,
+   "dt_min": 0.0,
+   "iaat": 0,
+   "iat": 0,
+   "iat1": 1e+20,
+   "iat2": 1e+20,
+   "iat3": 1e+20,
+   "iconopt": 0,
+   "icurv": 4,
+   "ivt": 1,
+   "mfrac": 0.0,
+   "mm": 0,
+   "segang": 0.0,
+   "vf_loss": 1.0
+  },
   "*CONTROL_RIGID": {
+   "gjadstf": 0.0,
+   "gjadvsc": 0.0,
    "jntf": 0,
    "lmf": 0,
    "metalf": 0,
+   "norbic": 0,
    "orthmd": 0,
    "partm": 0,
    "plotel": 0,
    "rbsms": 0,
-   "sparse": 0
+   "rcvlr2d": 0,
+   "sparse": 0,
+   "tjadstf": 0.0,
+   "tjadvsc": 0.0
+  },
+  "*CONTROL_SEGMENTS_IN_ALE_COUPLING": {
+   "conthk": 0.0,
+   "ncychk": 10,
+   "ninthk": 0,
+   "rankey": 0,
+   "segset": 0,
+   "sym": 0
   },
   "*CONTROL_SHELL": {
    "bwc": 2,
+   "cstyp6": 1,
+   "drcmth": 0,
    "esort": 0,
+   "intgrd": 0,
    "irnxx": -1,
    "istupd": 0,
+   "iswshl": 0,
+   "lamsht": 0,
+   "lispsid": 0,
    "miter": 1,
+   "nlocdt": 0,
    "proj": 0,
+   "rotascl": 1.0,
    "theory": 2,
+   "thshel": 0,
    "wrpang": 20.0
   },
   "*CONTROL_SOLID": {
+   "coheqc": 0,
    "esort": 0,
    "fmatrx": 0,
    "icoh": 0,
    "niptets": 4,
    "psfail": 0,
+   "rinrt": 0,
    "swlocl": 1,
    "t10jtol": 0.0,
-   "tet13k": 0
+   "tet13k": 0,
+   "tet13v": 0
   },
   "*CONTROL_SOLUTION": {
+   "crvp": 0,
    "isnan": 0,
    "lcacc": 0,
    "lcint": 100,
@@ -237,6 +1003,57 @@
    "nlq": 0,
    "nocopy": 0,
    "soln": 0
+  },
+  "*CONTROL_SPH": {
+   "boxid": 0,
+   "cont": 0,
+   "deriv": 0,
+   "dt": 1e+20,
+   "form": 0,
+   "iavis": 0,
+   "icont": 0,
+   "ierod": 0,
+   "ini": 0,
+   "ishift": 0,
+   "ishow": 0,
+   "istab": 0,
+   "isymp": 100,
+   "ithk": 0,
+   "maxv": 1000000000000000.0,
+   "ncbs": 1,
+   "nmneigh": 150,
+   "ql": 0.01,
+   "sphsort": 0,
+   "start": 0.0
+  },
+  "*CONTROL_SPH_INCOMPRESSIBLE": {
+   "acmp": 0.0,
+   "ibndp": 0,
+   "ihtc": 0,
+   "imat": 0,
+   "irmv": 0,
+   "rol": 1e+20,
+   "tavg": 0.01,
+   "tmax": 1e+20
+  },
+  "*CONTROL_SPOTWELD_BEAM": {
+   "bmsid": 0,
+   "id_off": 0,
+   "lcs": 0,
+   "lct": 0,
+   "prtflg": 0,
+   "rpbhx": 0,
+   "t_ors": 0,
+   "t_ort": 0
+  },
+  "*CONTROL_START": {
+   "begtim": 0.0
+  },
+  "*CONTROL_STEADY_STATE_ROLLING": {
+   "imass": 0,
+   "ivel": 0,
+   "lcdmu": 0,
+   "lcdmur": 0
   },
   "*CONTROL_TERMINATION": {
    "dtmin": 0.0,
@@ -246,10 +1063,61 @@
    "endtim": 0.0,
    "nosol": 0
   },
+  "*CONTROL_THERMAL_EIGENVALUE": {
+   "neig": 0
+  },
+  "*CONTROL_THERMAL_FORMING": {
+   "a": 0,
+   "algo": 0,
+   "b": 0,
+   "bc_flg": 0,
+   "c": 0,
+   "d": 0,
+   "formula": 0,
+   "ftosa": 0.5,
+   "fwork": 1.0,
+   "ithoff": 0,
+   "lcfdt": 0,
+   "lcfst": 0,
+   "lch": 0,
+   "ptype": 0,
+   "solver": 3,
+   "thshel": 0,
+   "tsf": 1.0
+  },
+  "*CONTROL_THERMAL_SOLVER": {
+   "abstol": 1e-10,
+   "atype": 0,
+   "dtvf": 0.0,
+   "eqheat": 1.0,
+   "fwork": 1.0,
+   "gpt": 8,
+   "msglvl": 0,
+   "mxdmp": 0,
+   "ncycl": 1,
+   "ninner": 100,
+   "nouter": 100,
+   "ptype": 0,
+   "reltol": 1e-06,
+   "sbc": 0.0,
+   "varden": 0
+  },
+  "*CONTROL_THERMAL_TIMESTEP": {
+   "dtemp": 1.0,
+   "lcts": 0,
+   "tip": 1.0,
+   "tmax": 0.0,
+   "tmin": 0.0,
+   "ts": 0,
+   "tscp": 0.5
+  },
   "*CONTROL_TIMESTEP": {
    "dt2ms": 0.0,
+   "dtdynv": 0,
+   "dtusr": 0.0,
    "emscl": 0.0,
    "erode": 0,
+   "igado": 0,
    "ihdo": 0,
    "imscl": 0,
    "isdo": 0,
@@ -257,6 +1125,11 @@
    "ms1st": 0,
    "rmscl": 0.0,
    "tslimt": 0.0
+  },
+  "*CONTROL_UNITS": {
+   "length_scale": 1.0,
+   "mass_scale": 1.0,
+   "time_scale": 1.0
   },
   "*DAMPING_GLOBAL": {
    "lcid": 0,
@@ -1440,35 +2313,50 @@
  },
  "manual": {
   "extracted": "2026-12-14",
-  "fields": 1177,
-  "keywords": 130,
+  "fields": 1884,
+  "keywords": 213,
   "sources": [
    "LS-DYNA_Manual_Vol_II_R16.pdf",
    "LS-DYNA_Manual_Vol_I_R16.pdf"
   ],
   "statistics": {
-   "  of them conditional on a value (taken)": 51,
+   "  of them conditional on a value (taken)": 84,
    "default stated by the variable list": 168,
-   "dropped: same field, different defaults on several cards": 1,
-   "field default not a plain number": 25,
-   "matched cards": 320,
-   "mismatched: no card of ours has these fields": 237,
+   "dropped: same field, different defaults on several cards": 7,
+   "field default not a plain number": 54,
+   "matched cards": 539,
+   "mismatched: no card of ours has these fields": 239,
    "skipped: ambiguous alignment": 24,
    "skipped: ambiguous alignment (variable/type rows differ)": 52,
    "skipped: card not in the Card Summary": 32,
    "skipped: contact card of a single contact type": 20,
-   "skipped: keyword not supported": 4510,
+   "skipped: keyword not supported": 4289,
    "skipped: no Variable/Type rows": 7,
    "skipped: no keyword in page header (restart data etc.)": 44,
    "tables": 3880,
-   "unmatched cards": 3401
+   "unmatched cards": 3182
   },
   "version": "R16",
-  "zero_means_default_fields": 3
+  "zero_means_default_fields": 10
  },
  "zero_means_default": {
+  "*CONTROL_ALE": [
+   "vfact"
+  ],
   "*CONTROL_CONTACT": [
    "slsfac"
+  ],
+  "*CONTROL_PZELECTRIC": [
+   "abstol",
+   "reltol"
+  ],
+  "*CONTROL_THERMAL_FORMING": [
+   "fwork"
+  ],
+  "*CONTROL_THERMAL_SOLVER": [
+   "abstol",
+   "fwork",
+   "reltol"
   ],
   "*DEFINE_CURVE": [
    "sfa",

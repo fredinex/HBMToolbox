@@ -40,7 +40,8 @@ def test_flag_only_control_keywords() -> None:
 
 
 def test_control_mat_fields() -> None:
-    src = "*KEYWORD\n*CONTROL_MAT\n         1         0         1\n*END\n"
+    # the manual's card: MAEF, a blank column, UMCHK, OLDINTP
+    src = "*KEYWORD\n*CONTROL_MAT\n         1                   0         1\n*END\n"
     deck = DynaParser.read_string(src)
     assert deck.unsupported_names == []
     cm = deck.filter("*CONTROL_MAT")[0]

@@ -66,6 +66,8 @@ EXPORT_ORDER: list[str] = [
     "*CONTROL_SOLUTION",
     "*CONTROL_TERMINATION",
     "*CONTROL_TIMESTEP",
+    # every other *CONTROL_ keyword, after the ones named above
+    "*CONTROL_*",
     "*DATABASE_ABSTAT",
     "*DATABASE_BNDOUT",
     "*DATABASE_CURVOUT",

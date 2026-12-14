@@ -655,7 +655,9 @@ def test_every_curve_field_says_what_its_curve_holds() -> None:
     """
     # LC* fields that name no curve: *CONTROL_SOLUTION's LCINT is the number of
     # points a curve is discretised into (default 100), LCACC a flag for that.
-    not_curves = {("*CONTROL_SOLUTION", "lcint"), ("*CONTROL_SOLUTION", "lcacc")}
+    # *CONTROL_IMPLICIT_SOLVER's LCPACK is the matrix assembly package.
+    not_curves = {("*CONTROL_SOLUTION", "lcint"), ("*CONTROL_SOLUTION", "lcacc"),
+                  ("*CONTROL_IMPLICIT_SOLVER", "lcpack")}
     gaps = {}
     for keyword, table in FIELD_DIMENSIONS.items():
         uses = CURVE_USES.get(keyword, {})
