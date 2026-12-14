@@ -96,6 +96,19 @@ def test_what_is_no_size_or_no_closed_surface_is_refused(backend):
         tetmesh.remesh_surface(points, tri, 2, max_seconds=0, backend=backend)
 
 
+def test_remeshing_rejects_empty_triangles_bad_indices_and_nonfinite_points(backend):
+    points = np.vstack([np.zeros(3), np.eye(3)])
+    tri = np.array([(0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2)])
+    with pytest.raises(ValueError, match="no triangles"):
+        tetmesh.remesh_surface(points, tri[:0], 1, backend=backend)
+    for bad_index in (-1, len(points)):
+        with pytest.raises(ValueError, match="names a point"):
+            tetmesh.remesh_surface(points, np.where(tri == 3, bad_index, tri), 1, backend=backend)
+    points[3, 2] = np.inf
+    with pytest.raises(ValueError, match="must be finite"):
+        tetmesh.remesh_surface(points, tri, 1, backend=backend)
+
+
 def test_both_backends_agree_on_a_body():
     """A body with rounded and flat parts, remeshed by both: alike in what matters."""
     body = bm.extrude(bm.section_face({"tube": [40, 24]}, 4), 30, 7)

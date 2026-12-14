@@ -54,6 +54,30 @@ def test_holes_are_left_out_and_must_lie_inside():
         bm.fill_outline(bm.rectangle(100, 60), 5, [bm.circle(20, (98, 30))])
 
 
+@pytest.mark.parametrize("offset", [1e6, 1e12])
+def test_translated_outline_keeps_its_edges_and_hole(offset):
+    outline = bm.rectangle(8, 4, (offset, offset))
+    hole = bm.rectangle(2, 2, (offset + 2, offset + 1))
+    face = bm.fill_outline(np.vstack([outline, outline[:1]]), 1, [hole])
+    assert face.area == pytest.approx(28)
+    np.testing.assert_array_equal(face.points.min(axis=0), [offset, offset])
+    solid = bm.extrude(face, [offset, offset + 3]).check()
+    assert solid.ok, solid.text()
+    assert solid.volume == pytest.approx(84)
+
+
+def test_translated_patch_still_requires_matching_corners():
+    offset = 1e8
+    bottom = offset + np.array([[0, 0], [5, 0]])
+    top = bottom + [0, 5]
+    left = offset + np.array([[0, 0], [0, 5]])
+    right = left + [5, 0]
+    assert bm.patch(bottom, top, left, right).area == pytest.approx(25)
+    left[0, 1] += 1
+    with pytest.raises(ValueError, match="do not meet"):
+        bm.patch(bottom, top, left, right)
+
+
 @pytest.mark.parametrize("bad, why", [
     ([(0, 0), (1, 0)], "three points"), ([(0, 0), (1, 0), (2, 0)], "encloses nothing"),
     ([(0, 0), (10, 10), (10, 0), (0, 12)], "could not be meshed|holes leave")])

@@ -117,8 +117,14 @@ def remesh_surface(points, tri, size: float, *, feature_angle: float = 40.0,
     rs = _backend(backend)
     points = np.asarray(points, dtype=float).reshape(-1, 3)
     tri = np.asarray(tri, dtype=np.int64).reshape(-1, 3)
+    if not len(tri):
+        raise ValueError("the surface has no triangles")
     used, tri = np.unique(tri, return_inverse=True)
+    if used[0] < 0 or used[-1] >= len(points):
+        raise ValueError("a triangle names a point that is not there")
     points, tri = points[used], tri.reshape(-1, 3)
+    if not np.isfinite(points).all():
+        raise ValueError("surface points must be finite")
     given = _volume(points, tri)
     centre = points.mean(axis=0)
     if rs is not None:

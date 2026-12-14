@@ -128,6 +128,16 @@ def test_the_same_input_gives_the_same_mesh():
     assert np.array_equal(a.mesh.points, b.mesh.points)
 
 
+def test_empty_cuts_use_the_regular_grid():
+    points, tri = sphere(8, 16)
+    a = gm.compute_body(points, tri, 1.2)
+    b = gm.compute_body(points, tri, 1.2, cuts=iter([]), methods={})
+    np.testing.assert_array_equal(a.mesh.cells, b.mesh.cells)
+    np.testing.assert_array_equal(a.mesh.points, b.mesh.points)
+    with pytest.raises(gm.GridMeshError, match="region methods need cuts"):
+        gm.compute_body(points, tri, 1.2, cuts=[], methods={1: "overlay"})
+
+
 def test_the_winding_does_not_matter_and_a_rotated_grid_works():
     points, tri = sphere(8, 16)
     flipped = gm.compute_body(points, tri[:, ::-1], 1.2)

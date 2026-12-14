@@ -860,6 +860,8 @@ def overlapping_tets(points, tets, *, chunk: int = 200_000) -> np.ndarray:
     A mesh with a few tets far larger than the rest makes many grid entries
     for those tets; that costs memory, not correctness.
     """
+    if chunk <= 0:
+        raise ValueError("chunk must be positive")
     points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     tets = np.asarray(tets, dtype=np.int64).reshape(-1, 4)
     m = len(tets)
@@ -901,39 +903,56 @@ def overlapping_tets(points, tets, *, chunk: int = 200_000) -> np.ndarray:
     key = sorted_unique(np.concatenate(found))
     a, b = key // m, key % m
     a, b = np.minimum(a, b), np.maximum(a, b)
-    near = ((lo[a] <= hi[b]) & (lo[b] <= hi[a])).all(axis=1)
+    near = ((lo[a] < hi[b]) & (lo[b] < hi[a])).all(axis=1)
     a, b = a[near], b[near]
-    tol = 64.0 * _EPS * scale
     keep = np.empty(len(a), bool)
     for s in range(0, len(a), chunk):
-        keep[s:s + chunk] = _sat_overlap(p[a[s:s + chunk]], p[b[s:s + chunk]], tol)
+        keep[s:s + chunk] = _sat_overlap(p[a[s:s + chunk]], p[b[s:s + chunk]])
     return np.stack([a[keep], b[keep]], axis=1)
 
 
-def _sat_overlap(pa: np.ndarray, pb: np.ndarray, tol: float) -> np.ndarray:
-    """Whether tet pairs ``pa[i]``, ``pb[i]`` overlap in volume (SAT)."""
-    axes = []
+def _sat_axes(pa: np.ndarray, pb: np.ndarray):
+    """Yield the face normals and the edge cross products one at a time."""
     for p in (pa, pb):
         for i, j, k in _FACES:
-            axes.append(np.cross(p[:, j] - p[:, i], p[:, k] - p[:, i]))
+            yield np.cross(p[:, j] - p[:, i], p[:, k] - p[:, i])
     edges_a = [pa[:, j] - pa[:, i] for i, j in _FACE_EDGES]
     edges_b = [pb[:, j] - pb[:, i] for i, j in _FACE_EDGES]
     for ea in edges_a:
         for eb in edges_b:
-            axes.append(np.cross(ea, eb))
+            yield np.cross(ea, eb)
+
+
+def _sat_overlap(pa: np.ndarray, pb: np.ndarray) -> np.ndarray:
+    """Whether tet pairs ``pa[i]``, ``pb[i]`` overlap in volume (SAT)."""
+    # Derive axes from each tet at its own scale, so a small tet's normals
+    # remain usable when the other tet is much larger.
+    local_tets = []
+    for p in (pa, pb):
+        local = p - p[:, :1]
+        size = np.abs(local).max(axis=(1, 2), keepdims=True)
+        local_tets.append(local / np.where(size > 0, size, 1.0))
+    origin = pa[:, :1]
+    pa, pb = pa - origin, pb - origin
+    hi = np.maximum(pa.max(axis=1), pb.max(axis=1))
+    lo = np.minimum(pa.min(axis=1), pb.min(axis=1))
+    ext = (hi - lo).max(axis=1)
+    scale = np.where(ext > 0, ext, 1.0)[:, None, None]
+    pa, pb = pa / scale, pb / scale
     overlap = np.ones(len(pa), bool)
-    both = np.concatenate([pa, pb], axis=1)
-    ext = np.maximum((both.max(axis=1) - both.min(axis=1)).max(axis=1), 1e-300)
-    for ax in axes:
+    tol = 64.0 * _EPS
+    for ax in _sat_axes(*local_tets):
         norm = np.linalg.norm(ax, axis=1)
         # An axis from parallel edges is (nearly) zero: it says nothing.
-        ok = norm > 1e-10 * ext ** 2
+        ok = norm > 1e-10
         ax = ax / np.where(ok, norm, 1.0)[:, None]
         ra = np.einsum("ijk,ik->ij", pa, ax)
         rb = np.einsum("ijk,ik->ij", pb, ax)
         apart = ((ra.max(axis=1) <= rb.min(axis=1) + tol)
                  | (rb.max(axis=1) <= ra.min(axis=1) + tol))
         overlap &= ~(apart & ok)
+        if not overlap.any():
+            break
     return overlap
 
 

@@ -346,13 +346,16 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
     """
     engine = _Engine(backend) if sweep_ends is None else None
     with reporting(progress):
-        if cuts is not None:
+        cuts = tuple(cuts) if cuts is not None else ()
+        if cuts:
             from ._regions import mesh_regions
 
             if sweep_ends is not None:
                 raise GridMeshError("give either sweep_ends or cuts")
             return mesh_regions(points, triangles, size, cuts, methods, smooth=smooth,
                                 shape=shape, max_seconds=max_seconds, engine=engine)
+        if methods:
+            raise GridMeshError("region methods need cuts")
         return _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges,
                      shape, thin, retry, max_seconds, engine, sweep_ends)
 
@@ -360,17 +363,10 @@ def compute_body(points, triangles, size: float, *, inside=None, frame="principa
 def _body(points, triangles, size, inside, frame, origin, margin, smooth, wedges, shape, thin,
           retry, max_seconds, engine=None, sweep_ends=None) -> GridMesh:
     t0 = time.perf_counter()
-    points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
-    triangles = np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
     size = float(size)
     if not np.isfinite(size) or size <= 0:
         raise GridMeshError("the size is to be positive and finite")
-    triangles = _oriented(points, triangles)
-    used = np.zeros(len(points), dtype=bool)
-    used[triangles] = True
-    if not used.all():
-        points = points[used]
-        triangles = (np.cumsum(used) - 1)[triangles]
+    points, triangles = _closed_surface(points, triangles)
     if sweep_ends is not None:
         return _sweep(points, triangles, size, sweep_ends, t0)
     rot = _frame(points, triangles, frame)
@@ -884,8 +880,7 @@ def cut_regions(points, triangles, cuts) -> list[CutRegion]:
     before meshing."""
     from ._regions import split
 
-    points = np.asarray(points, dtype=float).reshape(-1, 3)
-    triangles = _oriented(points, np.asarray(triangles, dtype=np.int64).reshape(-1, 3))
+    points, triangles = _closed_surface(points, triangles)
     regions, _ = split(points, triangles, cuts)
     return [CutRegion(tuple(sorted(r.cuts)), r.points, r.triangles) for r in regions]
 
@@ -932,6 +927,18 @@ def _second_moments(points, triangles):
     return total, centre + ref, m - total * np.outer(centre, centre)
 
 
+def _closed_surface(points, triangles) -> tuple[np.ndarray, np.ndarray]:
+    """Validate winding and compact a closed hull for geometric calculations."""
+    points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+    triangles = _oriented(points, np.asarray(triangles, dtype=np.int64).reshape(-1, 3))
+    used = np.zeros(len(points), dtype=bool)
+    used[triangles] = True
+    if not used.all():
+        points = points[used]
+        triangles = (np.cumsum(used) - 1)[triangles]
+    return points, triangles
+
+
 def _oriented(points, triangles) -> np.ndarray:
     """The triangles, wound outward; ``GridMeshError`` when an edge is not shared by exactly
     two, or the winding is not consistent."""
@@ -943,14 +950,17 @@ def _oriented(points, triangles) -> np.ndarray:
     lo, hi = directed.min(axis=1), directed.max(axis=1)
     n = int(len(points))
     key = lo * n + hi
-    uniq, counts = np.unique(key, return_counts=True)
-    if (counts != 2).any():
-        bad = uniq[counts != 2][:5]
+    order = np.argsort(key, kind="stable")
+    keys = key[order]
+    starts = np.r_[0, np.flatnonzero(keys[1:] != keys[:-1]) + 1]
+    counts = np.diff(starts, append=len(keys))
+    invalid = counts != 2
+    if invalid.any():
+        bad = keys[starts[invalid][:5]]
         edges = ", ".join(f"{k // n}-{k % n}" for k in bad)
-        raise GridMeshError(f"the surface is not closed: {int((counts != 2).sum())} edge(s) "
+        raise GridMeshError(f"the surface is not closed: {int(invalid.sum())} edge(s) "
                             f"are not shared by two triangles (points {edges})")
     forward = directed[:, 0] < directed[:, 1]
-    order = np.argsort(key, kind="stable")
     f = forward[order].reshape(-1, 2)
     if (f[:, 0] == f[:, 1]).any():
         raise GridMeshError("the triangles are not wound consistently")

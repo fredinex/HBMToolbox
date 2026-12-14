@@ -305,16 +305,20 @@ def patch(bottom, top, left, right) -> FaceMesh:
     bottom, top, left, right = (np.asarray(c, dtype=float) for c in (bottom, top, left, right))
     if len(bottom) != len(top) or len(left) != len(right):
         raise ValueError("opposite curves of a patch need equally many points")
+    origin = bottom[0].copy()
+    bottom, top, left, right = (curve - origin for curve in (bottom, top, left, right))
+    span = np.ptp(np.concatenate([bottom, top, left, right]), axis=0)
+    tolerance = 1e-8 + 8 * np.finfo(float).eps * span
     ends = ((bottom[0], left[0]), (bottom[-1], right[0]), (top[0], left[-1]),
             (top[-1], right[-1]))
-    if any(not np.allclose(a, b) for a, b in ends):
+    if any(not (np.abs(a - b) <= tolerance).all() for a, b in ends):
         raise ValueError("the curves of a patch do not meet at its corners")
     u = np.linspace(0, 1, len(bottom))[:, None, None]
     v = np.linspace(0, 1, len(left))[None, :, None]
     return _structured((1 - v) * bottom[:, None] + v * top[:, None]
                        + (1 - u) * left[None] + u * right[None]
                        - (1 - u) * (1 - v) * bottom[0] - u * (1 - v) * bottom[-1]
-                       - (1 - u) * v * top[0] - u * v * top[-1])
+                       - (1 - u) * v * top[0] - u * v * top[-1] + origin)
 
 
 def ring(inner, outer, layers: int) -> FaceMesh:
@@ -341,8 +345,10 @@ def fill_outline(outline, size: float, holes=()) -> FaceMesh:
     size = float(size)
     if not size > 0:
         raise ValueError("size must be positive")
-    loops = [_divided(_loop(outline), size)]
-    loops += [_divided(_loop(h), size)[::-1] for h in holes]       # the body on the left
+    boundary = _loop(outline)
+    origin = boundary[0]
+    loops = [_divided(boundary - origin, size)]
+    loops += [_divided(_loop(h) - origin, size)[::-1] for h in holes]  # body on the left
     want = sum(_area(lp) for lp in loops)
     for hole in loops[1:]:
         if not _inside(hole, loops[:1]).all():
@@ -372,6 +378,7 @@ def fill_outline(outline, size: float, holes=()) -> FaceMesh:
     mesh = FaceMesh(points[used], faces.reshape(-1, 4))
     if not math.isclose(mesh.area, want, rel_tol=1e-6):
         raise ValueError("the outline could not be meshed: does it cross itself or a hole?")
+    mesh.points += origin
     if len(cKDTree(mesh.points).query_pairs(1e-6 * size)):
         raise ValueError("the outline touches itself or a hole")
     return mesh
@@ -668,12 +675,10 @@ def _volumes(points, cells) -> np.ndarray:
     if not len(cells):
         return np.zeros(0)
     faces, owner = _solid_faces(cells + 1, with_owner=True)
-    tri = faces[:, 2] == faces[:, 3]
     p = points[faces - 1] - points[cells[:, 0]][owner][:, None]
-    mid = np.where(tri[:, None], p[:, :3].mean(axis=1), p.mean(axis=1))
-    parts = np.zeros(len(faces))
-    for k in range(4):
-        parts += np.einsum("ij,ij->i", mid, np.cross(p[:, k], p[:, (k + 1) % 4]))
+    # The sum of the four triangle normals is the cross product of the
+    # diagonals. Any point in the plane gives the same result for a triangle.
+    parts = np.einsum("ij,ij->i", p.mean(axis=1), _face_normals(p))
     return np.bincount(owner, weights=parts / 6, minlength=len(cells))
 
 
@@ -743,7 +748,8 @@ def _cross(u, v):
 
 
 def _area(loop) -> float:
-    return float(_cross(loop, np.roll(loop, -1, 0)).sum() / 2)
+    local = loop[1:] - loop[0]
+    return float(_cross(local[:-1], local[1:]).sum() / 2)
 
 
 def _face_areas(points, faces) -> np.ndarray:
@@ -754,9 +760,11 @@ def _face_areas(points, faces) -> np.ndarray:
 def _loop(outline) -> np.ndarray:
     """A clean counter-clockwise loop."""
     loop = np.asarray(outline, dtype=float).reshape(-1, 2)
-    if len(loop) > 1 and np.allclose(loop[0], loop[-1]):
-        loop = loop[:-1]
     if len(loop) < 3 or not np.isfinite(loop).all():
+        raise ValueError("an outline needs three points or more")
+    if (np.abs(loop[0] - loop[-1]) <= 1e-8 + 8 * np.finfo(float).eps * np.ptp(loop, axis=0)).all():
+        loop = loop[:-1]
+    if len(loop) < 3:
         raise ValueError("an outline needs three points or more")
     if (np.linalg.norm(np.roll(loop, -1, 0) - loop, axis=1) == 0).any():
         raise ValueError("an outline repeats a point")

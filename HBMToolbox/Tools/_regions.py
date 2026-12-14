@@ -323,8 +323,7 @@ def mesh_regions(points, triangles, size, cuts, methods=None, *, smooth=60, shap
     from .tetmesh._clock import phase
 
     t0 = time.perf_counter()
-    points = np.asarray(points, dtype=float).reshape(-1, 3)
-    triangles = gm._oriented(points, np.asarray(triangles, dtype=np.int64).reshape(-1, 3))
+    points, triangles = gm._closed_surface(points, triangles)
     size = float(size)
     phase("Cutting the body into regions")
     regions, done = split(points, triangles, cuts)
@@ -449,10 +448,9 @@ def across(points, triangles, point) -> tuple[np.ndarray, np.ndarray]:
     the middle of it the plane of the smallest section that goes round that middle, in
     any direction, is taken, and then turned a little more and moved through its section's
     centre while that makes the section smaller."""
-    from .gridmesh import _oriented
+    from .gridmesh import _closed_surface
 
-    points = np.asarray(points, dtype=float).reshape(-1, 3)
-    triangles = _oriented(points, np.asarray(triangles, dtype=np.int64).reshape(-1, 3))
+    points, triangles = _closed_surface(points, triangles)
     region = Region(points, triangles, np.zeros(len(triangles), dtype=np.int64))
     edges = _edges(triangles)
     middle = _middle(points, triangles, np.asarray(point, dtype=float))

@@ -54,6 +54,7 @@ def bulb_ends():
 def test_a_body_meshed_by_regions_shares_the_nodes_on_its_cuts():
     points, triangles, _ = bulb_ends()
     cuts = [((0, 0, 21.0), (0, 0, 1)), ((0, 0, 39.0), (0, 0, 1))]
+    points = np.vstack([points, [1e13, 1e13, 1e13]])
     result = gm.compute_body(points, triangles, 1.5, cuts=cuts)
     report = result.report
     assert result.ok, report.text()
@@ -81,6 +82,14 @@ def test_the_regions_of_the_cuts_before_meshing():
     assert middle[:, 2].max() == pytest.approx(45.0, abs=1e-6)
 
 
+def test_unused_points_do_not_affect_a_cut():
+    points = np.vstack([np.zeros(3), np.eye(3), [1e13, 1e13, 1e13]])
+    triangles = [(0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2)]
+    regions = gm.cut_regions(points, triangles, [((0, 0, 0.25), (0, 0, 1))])
+    assert len(regions) == 2 and all(closed(r) for r in regions)
+    assert sum(gm._signed_volume(r.points, r.triangles) for r in regions) == pytest.approx(1 / 6)
+
+
 def test_region_methods_and_their_limits():
     points, triangles, _ = bulb_ends()
     one = [((0, 0, 30.0), (0, 0, 1))]
@@ -98,6 +107,7 @@ def test_a_cut_across_the_body_at_a_surface_point():
     points, triangles, _ = tube(lambda s: 3.0 + 0.5 * s, length=40.0)
     triangles = gm._oriented(points, triangles)
     surface_point = points[np.argmin(np.abs(points[:, 2] - 20) + np.abs(points[:, 1]))]
+    points = np.vstack([points, [1e13, 1e13, 1e13]])
     centre, normal = gm.cut_across(points, triangles, surface_point)
     assert abs(normal[2]) > np.cos(np.radians(1.5))             # across the tube
     assert np.linalg.norm(centre[:2]) < 0.1                     # at its axis

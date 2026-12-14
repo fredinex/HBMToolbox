@@ -210,6 +210,28 @@ def test_overlap_search():
     assert pairs == [[0, 1]]
 
 
+@pytest.mark.parametrize("offset", [0.0, 1e15])
+def test_overlap_search_uses_local_coordinates_and_tolerance(offset):
+    tet = np.vstack([np.zeros(3), np.eye(3)])
+    points = np.vstack([tet, tet + 0.125, tet + 1e15]) + offset
+    tets = np.arange(12).reshape(3, 4)
+    assert overlapping_tets(points, tets, chunk=1).tolist() == [[0, 1]]
+
+
+@pytest.mark.parametrize("chunk", [0, -1])
+def test_overlap_search_requires_a_positive_chunk(chunk):
+    with pytest.raises(ValueError, match="chunk must be positive"):
+        overlapping_tets([], [], chunk=chunk)
+
+
+def test_overlap_search_considers_normals_from_a_much_smaller_tet():
+    a = np.vstack([np.zeros(3), np.eye(3)])
+    b = np.array([[3, -1, -2.01], [-2.01, 3, -1], [-1, -2.01, 3], [-2, -2, -2]])
+    b = b / [1, 2, 3] * 1e-6
+    # Their bounding boxes overlap, but x + 2y + 3z = 0 separates them.
+    assert overlapping_tets(np.vstack([a, b]), np.arange(8).reshape(2, 4)).size == 0
+
+
 # --------------------------------------------------------------------------
 # free and constrained tets (the plan's rule for what the fixed hull forces)
 # --------------------------------------------------------------------------
