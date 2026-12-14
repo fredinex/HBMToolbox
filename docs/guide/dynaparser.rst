@@ -256,8 +256,8 @@ The parser targets the keywords an occupant / HBM crash model uses. By family:
 - **Solution & output** -- ``*CONTROL_*`` (termination, timestep, contact,
   hourglass, dynamic relaxation, ...), ``*DATABASE_*`` (ASCII, binary, history,
   cross-section, extent), ``*DAMPING_*`` (``_GLOBAL``, ``_PART_STIFFNESS``,
-  ``_PART_MASS`` with its direction card under FLAG = 1), ``*SENSOR_DEFINE_FORCE``,
-  ``*SENSOR_SWITCH`` and the ``*TERMINATION_SENSOR`` it ends a run with,
+  ``_PART_MASS`` with its direction card under FLAG = 1), ``*SENSOR_*`` (see :ref:`sensor-keywords`),
+  the ``*TERMINATION_SENSOR`` a run ends with,
   ``*DEFINE_ELEMENT_DEATH_*`` (solid, shell, beam, thick shell, each with
   ``_SET``), ``*LOAD_BODY_GENERALIZED`` (+ ``_SET_NODE`` / ``_SET_PART``),
   ``*INITIAL_VELOCITY_GENERATION_START_TIME`` and
@@ -1547,3 +1547,43 @@ the middle of a *list* keyword (``*NODE``, ``*ELEMENT_*``, a set's member list),
 where LS-DYNA reads the blank as the end of the list and silently drops every
 record after it. A blank *card* inside a fixed-card keyword (a material, section,
 ...) is left alone -- there it legitimately means "use the defaults".
+
+
+.. _sensor-keywords:
+
+Sensors
+-------
+
+The whole ``*SENSOR_`` family of LS-DYNA R16 is read, edited and written, each
+with the ``_TITLE`` option: ``*SENSOR_CONTROL`` (card 1 by ``TYPE``),
+``*SENSOR_DEFINE_CALC-MATH``, ``_ELEMENT`` (+ ``_SET``, ``_UPDATE``), ``_FORCE``,
+``_FUNCTION`` (any number of sensors, ``SENS1`` negative = the count), ``_MISC``
+(``I0``..``I5`` by ``MTYPE``), ``_NODE`` (+ ``_SET``, ``_UPDATE``),
+``*SENSOR_SWITCH``, ``*SENSOR_SWITCH_CALC-LOGIC`` (``+`` continuation cards) and
+``*SENSOR_SWITCH_SHELL_TO_VENT`` (+ ``_ID``, up to 15 optional cards). Several
+definitions in one block are separate keywords; a blank ``SETOPT`` card is kept,
+and an element set sensor read without one is written under a keyword line of
+its own, since in a block of several LS-DYNA wants the card of each.
+
+Sensors share one id space (``sensor``), switches another (``sensor_switch``),
+controls have their own kind (``sensor_control``). ``CALC-MATH`` inputs and
+``CALC-LOGIC`` switches keep their sign through a renumbering. A control's
+``TYPEID`` follows its ``TYPE`` (``CONTACT`` a contact, ``AIRBAG`` an airbag,
+``ELESET`` a set chosen by ``ESTYP``, ``CURVE`` a curve, ...); the types that
+name no numbered entity (``FUNCTION``, ``EM``, ``SPC``, ``PRESC-MOT``,
+``PRESC-ORI``, ``CONSTRL``, ``M PRESSURE``, ``PZBC``, ``BPWPN``) are left alone.
+``SENSOR(cntlid)`` in a curve function counts as a reference to the control.
+:meth:`~HBMToolbox.DynaParser.model.deck.Deck.reduce` keeps a control whose target
+is kept, with its switches and sensors.
+
+Drop-down values of a field are in ``FIELD_CHOICES`` of the class and
+``field_choices(field, values)`` (``MISC`` ``I0`` depends on ``MTYPE``).
+
+:func:`~HBMToolbox.Tools.sensors.read_sensor_network` reads the chain into
+dataclasses and :meth:`~HBMToolbox.Tools.sensors.SensorNetwork.text` writes it
+readably (``switch 103 = (11 or 12 or 13) and (14 or 15)``);
+:class:`~HBMToolbox.Tools.sensors.SensorCheck` finds undefined sensors,
+switches, controls and functions, cycles, a negative ``SWIT1``, an unknown
+``CALC``, a wrong ``FUNCTION`` sensor count, set sensors of different sets
+combined, ``SETOPT`` misuse and duplicate ids. :class:`~HBMToolbox.Tools.change.ChangeCheck`
+runs it as the ``sensors`` audit.

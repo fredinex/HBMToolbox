@@ -1401,6 +1401,9 @@
    "shrf": 1.0,
    "tshear": 0
   },
+  "*SENSOR_SWITCH_SHELL_TO_VENT": {
+   "c23": 0.7
+  },
   "*SET_NODE": {
    "da1": 0.0,
    "da2": 0.0,
@@ -1436,29 +1439,29 @@
   }
  },
  "manual": {
-  "extracted": "2026-12-11",
-  "fields": 1176,
-  "keywords": 129,
+  "extracted": "2026-12-14",
+  "fields": 1177,
+  "keywords": 130,
   "sources": [
    "LS-DYNA_Manual_Vol_II_R16.pdf",
    "LS-DYNA_Manual_Vol_I_R16.pdf"
   ],
   "statistics": {
-   "  of them conditional on a value (taken)": 47,
+   "  of them conditional on a value (taken)": 51,
    "default stated by the variable list": 168,
    "dropped: same field, different defaults on several cards": 1,
    "field default not a plain number": 25,
-   "matched cards": 302,
-   "mismatched: no card of ours has these fields": 235,
+   "matched cards": 320,
+   "mismatched: no card of ours has these fields": 237,
    "skipped: ambiguous alignment": 24,
    "skipped: ambiguous alignment (variable/type rows differ)": 52,
    "skipped: card not in the Card Summary": 32,
    "skipped: contact card of a single contact type": 20,
-   "skipped: keyword not supported": 4530,
+   "skipped: keyword not supported": 4510,
    "skipped: no Variable/Type rows": 7,
    "skipped: no keyword in page header (restart data etc.)": 44,
    "tables": 3880,
-   "unmatched cards": 3419
+   "unmatched cards": 3401
   },
   "version": "R16",
   "zero_means_default_fields": 3

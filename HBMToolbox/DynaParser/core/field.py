@@ -288,3 +288,39 @@ class Field:
         if self.ftype is int or self.ftype is number:
             return 0
         return None
+
+
+#: A column that reads as a number: an integer, a real, or a Fortran real
+#: without its ``E`` (``1.0-3``).
+_NUMERIC_TOKEN = re.compile(r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+|[+-]\d+)?$")
+
+
+class Word(Field):
+    """A column that holds a word or a number -- the manual's ``A/I``, ``I/A``, ``A/F``.
+
+    A token written as a whole number is read (and written back) as an ``int``,
+    one written as a real as a ``float``, anything else as the text it is: a
+    sensor's ``LAYER`` is ``TOP`` or the number of an integration point, a
+    miscellaneous sensor's ``I1`` a node id or a component word. A text value is
+    written left-justified and a number right-justified, so a deck comes back as
+    it was written. A ``&parameter`` stays a :class:`ParameterRef`.
+
+    Examples
+    --------
+    >>> Word("layer").parse("       TOP"), Word("layer").parse("         3")
+    ('TOP', 3)
+    >>> Word("defcv").parse("LASTSTEP"), Word("defcv").parse("     0.5")
+    ('LASTSTEP', 0.5)
+    >>> Word("layer").format("TOP"), Word("layer").format(3)
+    ('TOP       ', '         3')
+    """
+
+    def __init__(self, name: str, width: int = 10,
+                 default: object = None, doc: str = "") -> None:
+        super().__init__(name, str, width, default, doc)
+
+    def parse(self, raw: str) -> object:
+        value = super().parse(raw)
+        if isinstance(value, str) and _NUMERIC_TOKEN.match(value):
+            return int(value) if _INT_TOKEN.match(value) else parse_float(value)
+        return value

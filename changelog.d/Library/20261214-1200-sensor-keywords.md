@@ -1,0 +1,3 @@
+- Full `*SENSOR_*` support (R16): `*SENSOR_CONTROL`, `*SENSOR_DEFINE_CALC-MATH` / `_ELEMENT` / `_FORCE` / `_FUNCTION` / `_MISC` / `_NODE` (with `_SET`, `_UPDATE`), `*SENSOR_SWITCH`, `*SENSOR_SWITCH_CALC-LOGIC`, `*SENSOR_SWITCH_SHELL_TO_VENT`, each with `_TITLE`; several definitions per block, drop-down values via `field_choices`.
+- New id kind `sensor_control`; sensor, switch, control target, element, node, misc and vent ids are declared, so renumbering, reduce and validation follow them; `SENSOR(id)` in curve functions names a control.
+- `Tools.read_sensor_network` / `SensorNetwork.text` / `SensorCheck` read the sensor logic as text and check it; `ChangeCheck` gets a `sensors` audit.

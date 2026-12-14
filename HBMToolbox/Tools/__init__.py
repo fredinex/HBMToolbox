@@ -17,6 +17,7 @@ held by two rigid bodies), :class:`MaterialAudit` for material curves that fold
 back or stop short of the run's strain rates and card values a unit mistake put
 out of range, :class:`CardCountCheck` for definitions whose
 value-derived card count :mod:`~HBMToolbox.DynaParser` doubted while reading,
+:class:`SensorCheck` for the ``*SENSOR_*`` network (:func:`read_sensor_network` reads it),
 :class:`SolverHealth` for reading a finished run's
 ``glstat`` / ``matsum`` and saying whether it looks sound, and
 :class:`PrimerColor` for converting Oasys PRIMER ``$PR_PART_COL`` part-colour
@@ -141,6 +142,7 @@ from .report import CheckReport, Skip
 from .rigidbody import Mechanism, RigidBodySolver, SolveResult
 from .runner import RunResult, Workspace
 from .sandbox import Sandbox, SandboxError
+from .sensors import SensorCheck, SensorNetwork, SensorReport, read_sensor_network
 from .smoother import MeshSmoother
 from .smoothing import (
     SmoothingFit,
@@ -177,6 +179,7 @@ __all__ = ["__version__", "Binout", "expand_family", "api_reference", "api_help"
            "NodeEquivalencer", "EquivalenceReport",
            "MeshQuality", "QualityReport", "QualityIssue", "CheckReport", "Skip",
            "CardCountCheck", "CardCountReport", "CardCountDoubt",
+           "SensorCheck", "SensorReport", "SensorNetwork", "read_sensor_network",
            "SolverHealth", "HealthReport", "HealthIssue", "HealthLimits",
            "PartCurves", "PART_CURVES",
            "ShellThickness", "ThicknessScaling", "scale_shell_thickness", "section_thickness",

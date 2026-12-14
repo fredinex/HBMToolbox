@@ -284,6 +284,20 @@ class _FunctionTextKeyword(Keyword):
                 refs.append(int(token))
         return refs
 
+    #: A ``SENSOR(n)`` control reference: ``n`` is the ``*SENSOR_CONTROL`` id
+    #: (``SENSORD(`` is the sensor value and does not match).
+    _CONTROL_REF = re.compile(r"\bSENSOR\s*\(\s*(&\w+|\d+)", re.IGNORECASE)
+
+    @property
+    def control_refs(self) -> list[object]:
+        """``*SENSOR_CONTROL`` ids referenced via ``SENSOR(n)`` in the function text.
+
+        Each ``n`` is an ``int`` or, for a ``&name`` form, a
+        :class:`ParameterRef`. The function text itself is never evaluated.
+        """
+        return [ParameterRef(name=t[1:], raw=t) if t.startswith("&") else int(t)
+                for t in self._CONTROL_REF.findall(self.function)]
+
     @classmethod
     def from_block(cls, keyword_line, name, body_lines):
         title, data = split_titled(name, body_lines, cls.HAS_TITLE_OPTION)

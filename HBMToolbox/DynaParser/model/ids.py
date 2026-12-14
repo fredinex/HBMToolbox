@@ -58,6 +58,7 @@ Examples
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -93,6 +94,9 @@ SENSOR = "sensor"
 #: A ``*SENSOR_SWITCH`` id (SWITID): what ``*TERMINATION_SENSOR`` and a
 #: retractor's load limiter name. Numbered apart from the sensors it watches.
 SENSOR_SWITCH = "sensor_switch"
+#: A ``*SENSOR_CONTROL`` id (CNTLID): what ``SENSOR(cntlid)`` in a
+#: ``*DEFINE_CURVE_FUNCTION`` names. Numbered apart from sensors and switches.
+SENSOR_CONTROL = "sensor_control"
 CROSS_SECTION = "cross_section"
 NODE_SET = "node_set"
 PART_SET = "part_set"
@@ -148,7 +152,7 @@ SET_KINDS = frozenset({NODE_SET, PART_SET, SHELL_SET, SOLID_SET, BEAM_SET,
 #: (:data:`~HBMToolbox.DynaParser.keywords.include.OFFSET_KINDS`).
 ALL_KINDS = frozenset({
     NODE, ELEMENT, PART, MATERIAL, SECTION, CURVE, COORDINATE, TRANSFORM,
-    VECTOR, BOX, EOS, HOURGLASS, SEATBELT, SENSOR, SENSOR_SWITCH, CROSS_SECTION,
+    VECTOR, BOX, EOS, HOURGLASS, SEATBELT, SENSOR, SENSOR_SWITCH, SENSOR_CONTROL, CROSS_SECTION,
     WELD, JOINT, JOINT_STIFFNESS,
     CONSTRAINT, FRICTION, RIGIDWALL, SWITCH_SET, PULLEY, PRELOAD, INTEGRATION,
     AIRBAG, CONTACT, SD_ORIENTATION,
@@ -170,6 +174,7 @@ DEFINING_KEYWORDS: dict[str, tuple[str, ...]] = {
     VECTOR: ("*DEFINE_VECTOR",), BOX: ("*DEFINE_BOX",), EOS: ("*EOS",),
     HOURGLASS: ("*HOURGLASS",), SEATBELT: ("*ELEMENT_SEATBELT",),
     SENSOR: ("*SENSOR",), SENSOR_SWITCH: ("*SENSOR_SWITCH",),
+    SENSOR_CONTROL: ("*SENSOR_CONTROL",),
     CROSS_SECTION: ("*DATABASE_CROSS_SECTION",),
     NODE_SET: ("*SET_NODE",), PART_SET: ("*SET_PART",),
     SHELL_SET: ("*SET_SHELL",), SOLID_SET: ("*SET_SOLID",),
@@ -1174,6 +1179,99 @@ class DynaPosNodesRef(IdRef):
         return f"{kw.name} {self.name}"
 
 
+@dataclass(frozen=True)
+class PrefixedTextIdRef(TextIdRef):
+    """An id written in a character field after a letter: ``F1000``.
+
+    ``*SENSOR_DEFINE_ELEMENT``'s COMP names a ``*DEFINE_FUNCTION`` as ``F`` and
+    its id. Any other word (``XX``, ``VM``) names nothing; a rewritten id is
+    written back with its prefix.
+    """
+
+    prefix: str = "F"
+
+    def read_one(self, kw):
+        values = getattr(kw, "values", None)
+        raw = values.get(self.name) if isinstance(values, Mapping) else None
+        if isinstance(raw, str):
+            raw = raw.strip()
+            head, rest = raw[:len(self.prefix)], raw[len(self.prefix):]
+            if head.upper() == self.prefix.upper() and rest.isascii() and rest.isdigit():
+                return int(rest)
+        return None
+
+    def write_one(self, kw, value: int) -> None:
+        kw.values[self.name] = f"{self.prefix}{value}"
+
+
+@dataclass(frozen=True)
+class PatternRef(IdRef):
+    """Every field whose name matches ``pattern``, each an id of ``kind``.
+
+    For a keyword that grows fields with its cards (``*SENSOR_SWITCH_CALC-LOGIC``
+    adds ``SWIT8`` .. on continuation cards). Resolved per keyword in
+    :func:`refs_for`; a blank field names nothing.
+    """
+
+    kind: str
+    pattern: str
+    role: str = REFERENCES
+    signed: bool = False
+
+    def expand(self, kw) -> list[IdRef]:
+        values = getattr(kw, "values", None)
+        if not isinstance(values, Mapping):
+            return []
+        return [ValueRef(self.kind, name, self.role, signed=self.signed, optional=True)
+                for name in values if re.fullmatch(self.pattern, name)]
+
+    def read(self, kw):                       # pragma: no cover - always expanded
+        raise NotImplementedError("PatternRef is expanded by refs_for()")
+
+    def label(self, kw) -> str:               # pragma: no cover - always expanded
+        return f"{kw.name} {self.pattern}"
+
+
+#: What a :class:`ComputedRef` chooser answers when the kind cannot be told.
+UNDECIDED = "undecided"
+
+
+@dataclass(frozen=True)
+class ComputedRef(IdRef):
+    """An id whose kind a function of the keyword's other values chooses.
+
+    ``choose(kw)`` returns a kind, ``None`` for a value that names nothing this
+    registry numbers (a type with no kind of its own, a flag), or
+    :data:`UNDECIDED` where the cards do not say -- reported as a gap, as an
+    unrecognised code is for :class:`CodedRef`. A blank or zero field names
+    nothing. ``signed``: the sign is not part of the id (a negative ELEMID).
+    """
+
+    name: str
+    choose: object
+    why: str = "the kind of this id depends on values this registry cannot read"
+    kind: str = PART
+    role: str = REFERENCES
+    signed: bool = False
+
+    def expand(self, kw) -> list[IdRef]:
+        values = getattr(kw, "values", None)
+        if not isinstance(values, Mapping) or not values.get(self.name):
+            return []
+        kind = self.choose(kw)
+        if kind is None:
+            return []
+        if kind == UNDECIDED:
+            return [UnknownRef(self.kind, self.name, self.why)]
+        return [ValueRef(kind, self.name, self.role, signed=self.signed, optional=True)]
+
+    def read(self, kw):                       # pragma: no cover - always expanded
+        raise NotImplementedError("ComputedRef is expanded by refs_for()")
+
+    def label(self, kw) -> str:               # pragma: no cover - always expanded
+        return f"{kw.name} {self.name}"
+
+
 # -- when a value-or-curve field names a curve -------------------------------
 #: A curve or table id field. The sign is an option of the curve rather than a
 #: switch between readings (a negative LCSR asks for a binary search, a negative
@@ -1693,6 +1791,99 @@ def _material_curves(mat) -> dict[type, tuple[NumberRef, ...]]:
     }
 
 
+# -- the *SENSOR_* ids ---------------------------------------------------------
+#: ``*SENSOR_CONTROL`` TYPE -> the kind its TYPEID names. ``None``: it names
+#: nothing (``FUNCTION``: the value ``SENSOR(cntlid)`` takes when off; ``EM``) or
+#: names something this registry has no kind for -- listed in
+#: :data:`CONTROL_TARGET_UNNUMBERED`. ``ELESET`` follows its ESTYP instead
+#: (:data:`ELEMENT_SET_KINDS`). A boundary condition, a moving pressure, a
+#: constrained-local or a pore-pressure boundary has no id of its own here; a
+#: ``*LOAD_SEGMENT_SET`` is taken by the segment set it loads.
+CONTROL_TARGET_KINDS: dict[str, str | None] = {
+    "AIRBAG": AIRBAG, "BAGVENTPOP": AIRBAG, "CPM": AIRBAG,
+    "BELTPRET": SEATBELT, "BELTRETRA": SEATBELT, "BELTSLIP": SEATBELT,
+    "CONTACT": CONTACT, "CONTACT2D": CONTACT,
+    "CNRB": PART,                       # the nodal rigid body is numbered as a part
+    "DEF2RIG": SWITCH_SET, "JOINT": JOINT, "JOINTSTIF": JOINT_STIFFNESS,
+    "LOADTHM": NODE_SET, "POREAIR": PART, "RWALL": RIGIDWALL, "SPOTWELD": WELD,
+    "CURVE": CURVE, "PRESSURE": SEGMENT_SET,
+    "EM": None, "FUNCTION": None,
+    "CONSTRL": None, "M PRESSURE": None, "PZBC": None, "SPC": None, "BPWPN": None,
+    "PRESC-MOT": None, "PRESC-ORI": None,
+}
+#: The TYPEs of :data:`CONTROL_TARGET_KINDS` whose id is real but has no kind here.
+CONTROL_TARGET_UNNUMBERED = frozenset({"CONSTRL", "M PRESSURE", "PZBC", "SPC", "BPWPN",
+                                       "PRESC-MOT", "PRESC-ORI"})
+#: Element type word (ESTYP, ``*SENSOR_DEFINE_MISC`` I0, ETYPE) -> the kind of
+#: its element set. Thick shells and seat belt elements have none.
+ELEMENT_SET_KINDS: dict[str, str] = {
+    "BEAM": BEAM_SET, "DISC": DISCRETE_SET, "DISC-ELE": DISCRETE_SET,
+    "SHELL": SHELL_SET, "SOLID": SOLID_SET,
+}
+_ELEMENT_WORDS = frozenset({*ELEMENT_SET_KINDS, "TSHELL", "SEATBELT"})
+#: ``*SENSOR_DEFINE_MISC`` MTYPE -> the kind of I1 (ANGLE: I1 .. I4). BNDOUT
+#: (a prescribed motion) and ICVOL (a control volume) have none here; NFAILE
+#: follows I0.
+MISC_TARGET_KINDS: dict[str, str | None] = {
+    "ANGLE": NODE, "CURVE": CURVE, "CVBAG": AIRBAG, "MATSUM": PART_SET,
+    "RETRACTOR": SEATBELT, "SLIPRING": SEATBELT, "RIGIDBODY": PART,
+    "BNDOUT": None, "ICVOL": None, "TIME": None,
+}
+
+
+def _word(kw, name: str) -> str:
+    value = kw.values.get(name)
+    return value.strip().upper() if isinstance(value, str) else ""
+
+
+def _control_target(kw):
+    word = _word(kw, "type")
+    if word == "ELESET":
+        estyp = _word(kw, "estyp")
+        return ELEMENT_SET_KINDS.get(estyp, None if estyp in _ELEMENT_WORDS else UNDECIDED)
+    if word in CONTROL_TARGET_KINDS:
+        return CONTROL_TARGET_KINDS[word]
+    return UNDECIDED
+
+
+def _is_set(kw) -> bool:
+    return "SET" in kw.name.upper().split("_")
+
+
+def _element_sensor_target(kw):
+    if not _is_set(kw):
+        return ELEMENT
+    etype = _word(kw, "etype")
+    return ELEMENT_SET_KINDS.get(etype, None if etype in _ELEMENT_WORDS else UNDECIDED)
+
+
+def _node_sensor_node1(kw):
+    return NODE_SET if _is_set(kw) else NODE
+
+
+def _node_sensor_node2(kw):
+    # With SET and SETOPT, NODE2 is a node set of NODE1's length; without
+    # SETOPT it may be a node or a node set and the card does not say which --
+    # a gap, reported, rather than a guess.
+    if not _is_set(kw):
+        return NODE
+    return NODE_SET if _word(kw, "setopt") else UNDECIDED
+
+
+def _misc_target(index: int):
+    def choose(kw):
+        word = _word(kw, "mtype")
+        if word == "ANGLE":
+            return NODE if 1 <= index <= 4 else None
+        if index != 1:
+            return None
+        if word == "NFAILE":
+            etype = _word(kw, "i0")
+            return ELEMENT_SET_KINDS.get(etype, None if etype in _ELEMENT_WORDS else UNDECIDED)
+        return MISC_TARGET_KINDS.get(word, UNDECIDED if word else None)
+    return choose
+
+
 def _rigid_local_constraints(kw) -> bool:
     """``*MAT_RIGID`` CON1 is a coordinate system id for CMO < 0.
 
@@ -2082,7 +2273,56 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
                    default=ELEMENT),
         ValueRef(BOX, "boxid"), ValueRef(COORDINATE, "cid"))
     table[sensor.SensorSwitchKeyword] = (ValueRef(SENSOR_SWITCH, "switid", DEFINES),
-                                         ValueRef(SENSOR, "sensid"))
+                                         ValueRef(SENSOR, "sensid"),
+                                         # no kind numbers *DEFINE_FILTER: FILTRID is not followed
+                                         )
+    # *SENSOR_DEFINE_*: one sensor id space. DTUPD of the UPDATE card is the
+    # update interval, or the curve giving it when negative (the field is absent
+    # without the option, hence NumberRef).
+    update_curve = NumberRef("dtupd", NEGATIVE)
+    table[sensor.SensorDefineCalcMathKeyword] = (
+        ValueRef(SENSOR, "sensid", DEFINES),
+        *(ValueRef(SENSOR, f"sens{i}", signed=True) for i in range(1, 7)),
+        update_curve)
+    table[sensor.SensorDefineFunctionKeyword] = (
+        ValueRef(SENSOR, "sensid", DEFINES), ValueRef(CURVE, "func"),
+        # SENS1 < 0 is the number of sensors, not an id.
+        SignedRef("sens1", positive=SENSOR),
+        *(ValueRef(SENSOR, f"sens{i}", optional=True) for i in range(2, 23)),
+        update_curve)
+    table[sensor.SensorDefineElementKeyword] = (
+        ValueRef(SENSOR, "sensid", DEFINES),
+        ComputedRef("elemid", _element_sensor_target, signed=True,
+                    why="ETYPE is not a word this registry knows"),
+        PrefixedTextIdRef(CURVE, "comp", prefix="F"),
+        update_curve)
+    table[sensor.SensorDefineNodeKeyword] = (
+        ValueRef(SENSOR, "sensid", DEFINES),
+        ComputedRef("node1", _node_sensor_node1, signed=True),
+        ComputedRef("node2", _node_sensor_node2, kind=NODE_SET,
+                    why="NODE2 of a node-set sensor without SETOPT is a node or a "
+                        "node set, and the card does not say which"),
+        ValueRef(VECTOR, "vid"), ValueRef(COORDINATE, "crd"),
+        update_curve)
+    table[sensor.SensorDefineMiscKeyword] = (
+        ValueRef(SENSOR, "sensid", DEFINES),
+        *(ComputedRef(f"i{i}", _misc_target(i), why="MTYPE / I0 is not a word this "
+                                                    "registry knows") for i in range(1, 5)),
+        update_curve)
+    table[sensor.SensorSwitchCalcLogicKeyword] = (
+        ValueRef(SENSOR_SWITCH, "switid", DEFINES),
+        # positive: AND, negative: OR -- the id is the magnitude
+        PatternRef(SENSOR_SWITCH, r"swit\d+", signed=True))
+    table[sensor.SensorSwitchShellToVentKeyword] = (
+        CodedRef("id", "itype", ((0, PART), (1, PART_SET)), blank=0),
+        NumberRef("c23", NEGATIVE),
+        *(ValueRef(SHELL_SET, f"ssid{i}", optional=True) for i in range(1, 16)),
+        *(NumberRef(f"c23v{i}", NEGATIVE) for i in range(1, 16)))
+    table[sensor.SensorControlKeyword] = (
+        ValueRef(SENSOR_CONTROL, "cntlid", DEFINES),
+        ComputedRef("typeid", _control_target,
+                    why="TYPE (or ESTYP) is not a word this registry knows"),
+        *(ValueRef(SENSOR_SWITCH, f"swit{i}") for i in range(1, 8)))
     table[termination.TerminationSensorKeyword] = (ValueRef(SENSOR_SWITCH, "switid"),)
     # A negative STIME is |STIME| as a *SENSOR_SWITCH id; positive, a time.
     table[initial.InitialVelocityGenerationStartTimeKeyword] = (
@@ -2097,7 +2337,8 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
         CodedRef("typeid", "ftype", CodedRef.FORCE_SENSOR_TARGET, kind=SENSOR,
                  default=CodedRef.IGNORED),
         ValueRef(COORDINATE, "crd"),
-        TextIdRef(VECTOR, "vid"))
+        TextIdRef(VECTOR, "vid"),
+        NumberRef("dtupd", NEGATIVE))
 
     table[database.DatabaseAsciiKeyword] = (ValueRef(CURVE, "lcur"),)
     # ``*DATABASE_HISTORY_*``: the entity ids are the block's whole payload. Which

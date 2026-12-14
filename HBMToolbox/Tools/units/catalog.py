@@ -1655,6 +1655,17 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
     "*TERMINATION_SENSOR": {},
     "*HOURGLASS": {"qm": N, "q1": N, "q2": N, "qb": N, "qw": N},
     "*SENSOR_DEFINE_FORCE": {"birth": T, "death": T, "dtupd": T},
+    "*SENSOR_DEFINE_CALC-MATH": {"birth": T, "death": T, "dtupd": T},
+    "*SENSOR_DEFINE_FUNCTION": {"birth": T, "death": T, "dtupd": T},
+    "*SENSOR_DEFINE_MISC": {"birth": T, "death": T, "dtupd": T},
+    "*SENSOR_DEFINE_NODE": {"birth": T, "death": T, "dtupd": T},
+    # SF and PWR shape the sensed value: [SF * value] ** PWR, no unit of their own.
+    "*SENSOR_DEFINE_ELEMENT": {"birth": T, "death": T, "dtupd": T, "sf": N, "pwr": N},
+    # C23 / C23V: a vent coefficient (a curve id when negative); AMAX an area.
+    "*SENSOR_SWITCH_SHELL_TO_VENT": {
+        "c23": N, "amax": AREA,
+        **{f"ftime{i}": T for i in range(1, 16)},
+        **{f"c23v{i}": N for i in range(1, 16)}},
     "*AIRBAG_SIMPLE_AIRBAG_MODEL": {
         # Card 1.
         "vsca": N, "psca": N, "vini": VOL, "mwd": NRG, "spsf": N,

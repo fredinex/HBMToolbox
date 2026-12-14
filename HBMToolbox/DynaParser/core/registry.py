@@ -268,7 +268,17 @@ EXPORT_ORDER: list[str] = [
     "*AIRBAG_SIMPLE_AIRBAG_MODEL",
     "*AIRBAG_REFERENCE_GEOMETRY",
     "*AIRBAG_SHELL_REFERENCE_GEOMETRY",
+    # The sensor network: what is measured, combined, switched, controlled.
+    "*SENSOR_DEFINE_NODE",
+    "*SENSOR_DEFINE_ELEMENT",
     "*SENSOR_DEFINE_FORCE",
+    "*SENSOR_DEFINE_MISC",
+    "*SENSOR_DEFINE_CALC-MATH",
+    "*SENSOR_DEFINE_FUNCTION",
+    "*SENSOR_SWITCH",
+    "*SENSOR_SWITCH_CALC-LOGIC",
+    "*SENSOR_SWITCH_SHELL_TO_VENT",
+    "*SENSOR_CONTROL",
     # commented-out keyword blocks are grouped just before the terminator
     "*COMMENT",
     "*END",

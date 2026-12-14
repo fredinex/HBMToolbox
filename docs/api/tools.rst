@@ -67,6 +67,9 @@ What a check did not look at
 .. automodule:: HBMToolbox.Tools.report
    :members: CheckReport, Skip
 
+.. automodule:: HBMToolbox.Tools.sensors
+   :members:
+
 Mesh quality and penetration
 ----------------------------
 

@@ -539,6 +539,12 @@ TOPICS: tuple[Topic, ...] = (
             "material values",
             ("Tools.ConnectionAudit", "Tools.MaterialAudit"),
         ),
+        Entry(
+            "Read the *SENSOR network (controls, switches, sensors) as text; "
+            "find missing ids, cycles and bad logic",
+            ("Tools.read_sensor_network", "Tools.SensorNetwork.text", "Tools.SensorCheck"),
+            example="print(Tools.read_sensor_network(deck).text())",
+        ),
     )),
 )
 

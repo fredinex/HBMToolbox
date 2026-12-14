@@ -88,7 +88,7 @@ def _field_name(name) -> str:
 CATEGORIES = ("geometry", "nodes", "connectivity", "elements", "element parts",
               "element options", "thickness", "section", "material", "parts",
               "renumbered", "contacts", "constraints", "sets", "curves", "parameters",
-              "control", "other")
+              "sensors", "control", "other")
 
 _NODE_FIELDS = re.compile(r"^n\d+$")
 _THICKNESS_FIELDS = re.compile(r"^(values\.)?(t[1-4]|thic\d+|thick?|nloc)$")
@@ -462,7 +462,7 @@ class ChangeCheck:
         off, ``rel`` takes its place.
     audits : iterable of str, optional
         Run exactly these (``"validation"``, ``"quality"``, ``"penetration"``,
-        ``"connections"``, ``"materials"``, ``"mass"``) instead of deciding
+        ``"connections"``, ``"materials"``, ``"sensors"``, ``"mass"``) instead of deciding
         from the change; validation always runs with any of them. An empty
         one (``audits=()``) compares only: nothing is audited, and the report
         is not a verdict.
@@ -720,7 +720,7 @@ class ChangeCheck:
 
     #: The audits whose result on *before* does not depend on the change asked about
     #: (quality looks at the changed parts only, so it is run each time).
-    _WHOLE_MODEL = ("validation", "penetration", "connections", "materials")
+    _WHOLE_MODEL = ("validation", "penetration", "connections", "materials", "sensors")
 
     def _focus_points(self) -> np.ndarray:
         """Where the moved nodes were and are: ``(2 K, 3)``."""
@@ -765,6 +765,8 @@ class ChangeCheck:
             wanted["penetration"] = "geometry, thickness or contacts changed"
         if cats & {"contacts", "constraints", "sets", "geometry", "renumbered"}:
             wanted["connections"] = "contacts, constraints, sets or geometry changed"
+        if "sensors" in cats:
+            wanted["sensors"] = "sensors changed"
         if cats & {"material", "curves"}:
             wanted["materials"] = "materials or curves changed"
         if (cats & {"thickness", "material", "section", "geometry", "elements", "parts"}
@@ -780,6 +782,7 @@ class ChangeCheck:
             MeshQuality,
             PenetrationChecker,
         )
+        from .sensors import SensorCheck
 
         runs = {
             "validation": ("whole model",
@@ -791,12 +794,14 @@ class ChangeCheck:
             "penetration_after": lambda before: PenetrationChecker(self.after).run(
                 focus=self._focus_points(), baseline=before),
             "connections": ("whole model", lambda d: ConnectionAudit(d).run()),
+            "sensors": ("whole model", lambda d: SensorCheck(d).run()),
             "materials": ("whole model", lambda d: MaterialAudit(
                 d, units=self.units if d is self.before else self.units_after).run()),
         }
         focused = (self.baseline is not None and bool(self._moved)
                    and all(_position_only(d) for d in report.differences))
-        for name in ("validation", "quality", "penetration", "connections", "materials"):
+        for name in ("validation", "quality", "penetration", "connections", "materials",
+                     "sensors"):
             if name not in wanted:
                 # Elements came or changed but no part to audit them was found (and
                 # no removed part explains it): an audit that should have run, said.
@@ -1175,6 +1180,8 @@ def _categories(diffs) -> list[str]:
             cats.add("curves")
         elif family.startswith("*PARAMETER") or family.startswith("parameter"):
             cats.add("parameters")
+        elif family.startswith("*SENSOR"):
+            cats.add("sensors")
         elif family.startswith(("*CONTROL", "*DATABASE")):
             cats.add("control")
         else:

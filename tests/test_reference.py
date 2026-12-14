@@ -110,7 +110,9 @@ def test_reference_fits_its_budget():
     # their signatures and examples)
     # 29 800 until Tools.blockmesh.bridge / add_shells (+500: two names, their signatures,
     # a clause of the note)
-    assert len(text) < 30_400
+    # 30 900 until Tools.read_sensor_network / SensorCheck (+400: one entry, three names,
+    # their signatures and an example)
+    assert len(text) < 30_900
     assert text.startswith("# HBMToolbox")
     for topic in ref.TOPICS:
         assert f"## {topic.title}" in text

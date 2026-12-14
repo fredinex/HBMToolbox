@@ -129,7 +129,7 @@ _BINDING_KINDS = {
 #: naming a part it does not bind to is not a reason to keep the part.
 _RESOURCE_KINDS = frozenset({
     ids.COORDINATE, ids.TRANSFORM, ids.VECTOR, ids.BOX, ids.FRICTION,
-    ids.INTEGRATION, ids.SENSOR, ids.SECTION, ids.MATERIAL, ids.HOURGLASS,
+    ids.INTEGRATION, ids.SENSOR, ids.SENSOR_SWITCH, ids.SECTION, ids.MATERIAL, ids.HOURGLASS,
     ids.EOS,
 })
 
@@ -528,6 +528,7 @@ class ModelReducer:
         self._downstream(kept_parts, kept_elems, kept_nodes)
         self._upstream(whole_parts, kept_elems, kept_nodes)
         self._sensors()
+        self._sensor_controls()
         self._coordinate_systems()
         self._resources()
         self._parameters()
@@ -951,6 +952,49 @@ class ModelReducer:
         for kw in self.deck.keywords:
             if (kw.name.upper().startswith("*SENSOR_DEFINE")
                     and self.graph._resolve_id(getattr(kw, "values", {}).get("sensid")) in wanted):
+                self._keep(kw)
+
+    def _sensor_controls(self) -> None:
+        """Keep the ``*SENSOR_CONTROL`` of what is kept, with its switch network.
+
+        A control is kept when the entity it controls is kept (a contact, a rigid
+        wall, an airbag, a part ...: its TYPEID, read off the id registry) or a
+        kept curve function reads it as ``SENSOR(cntlid)``. Its switches, the
+        logic over them and the sensors they watch follow as resources
+        (:meth:`_resources`), so the controlled feature keeps working.
+        """
+        controls = [kw for kw in self.deck.keywords
+                    if kw.name.upper().startswith("*SENSOR_CONTROL")]
+        if not controls:
+            return
+        wanted = {cid for kw in self._kept.values()
+                  if isinstance(kw, DefineCurveFunctionKeyword)
+                  for ref in kw.control_refs
+                  if (cid := self.graph._resolve_id(ref)) is not None}
+        targets: dict[int, list[tuple[str, int]]] = {}
+        for kw in controls:
+            for ref in ids.refs_for(kw) or ():
+                if (ref.role != ids.REFERENCES or ref.kind == ids.SENSOR_SWITCH
+                        or isinstance(ref, ids.UnknownRef)):
+                    continue
+                values, _rows = self.graph._reference_ids(kw, ref)
+                if values is not None:
+                    targets.setdefault(id(kw), []).extend((ref.kind, int(v)) for v in values)
+        needed = {pair for pairs in targets.values() for pair in pairs}
+        defined: set[tuple[str, int]] = set()
+        if needed:
+            kinds = {kind for kind, _ in needed}
+            for kw in self._kept.values():
+                for ref in ids.refs_for(kw) or ():
+                    if ref.role != ids.DEFINES or ref.kind not in kinds \
+                            or isinstance(ref, ids.UnknownRef):
+                        continue
+                    values, _rows = self.graph._reference_ids(kw, ref)
+                    if values is not None:
+                        defined.update((ref.kind, int(v)) for v in values)
+        for kw in controls:
+            cid = self.graph._resolve_id(kw.values.get("cntlid"))
+            if cid in wanted or any(pair in defined for pair in targets.get(id(kw), ())):
                 self._keep(kw)
 
     # -- coordinate systems -----------------------------------------------
