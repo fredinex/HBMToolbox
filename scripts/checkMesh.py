@@ -153,6 +153,8 @@ if __name__ == "__main__":
                           "(pip install pyHBMToolbox[tools])")
             raise SystemExit(2) from None
         print(pen.summary())
+        for pair in pen.coincident_solids[:args.worst]:
+            print(f"    {pair}")
         for p in pen.worst(args.worst):
             print(f"    {p}")
         for x in sorted(pen.intersections, key=lambda x: x.diagonal)[:args.worst]:

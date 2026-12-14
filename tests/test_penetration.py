@@ -1237,6 +1237,12 @@ _FOCUS_CASES = {
     "beam moved": (_beam_over_quad(), [11], (0.5, 0.0, 0.2)),
     "crossing plates": (_crossing_plates(-0.3), [5, 6, 7, 8], (0.0, 0.0, 0.8)),
     "crossing plates, a far corner": (_crossing_plates(-0.3), [3], (0.0, 0.0, 0.01)),
+    # The far corner moves outside the small cube's local search. Its eight
+    # shallow penetrations still lie in the enclosing skin's bounding box.
+    "far corner of enclosing solid": (_solids(
+        _cube(1, 1, 1, (0, 0, 0), 10), _cube(11, 2, 2, (0.04, 0.04, 0.04), 0.03),
+        _cube(21, 3, 1, (30, 0, 0), 0.1), _cube(31, 4, 1, (40, 0, 0), 0.1),
+        contact=_PART_TO_PART), [7], (0.1, 0, 0)),
     "enclosed solid moves": (_solids(*_CUBES, contact=_PART_TO_PART),
                              list(range(11, 19)), (0.0, 0.0, 1.0)),
     "enclosing solid moves": (_solids(*_CUBES, contact=_PART_TO_PART),
@@ -1405,6 +1411,45 @@ def test_a_contact_without_offsets_still_finds_crossed_shells() -> None:
     assert PenetrationChecker(deck).run().intersections
 
 
+def test_node_tolerance_is_applied_before_picking_the_deepest_facet() -> None:
+    # Node 1 sees a thick and a thin sheet. The larger depth (0.0008)
+    # falls below its own tolerance (0.001), the smaller clears 0.00055.
+    text = _same_name_contacts().split("*CONTACT")[0] + """*SET_PART_LIST
+        10
+         7         8
+*CONTACT_AUTOMATIC_ONE_WAY_SURFACE_TO_SURFACE
+         5        10         3         2
+*END
+"""
+    deck = read_string(text)
+    for start, z in [(11, 0.9992), (21, -0.5493)]:
+        ids = np.arange(start, start + 4)
+        xyz = deck.graph.node_coordinates_of(ids).copy()
+        xyz[:, 2] = z
+        deck.geometry.overlay(ids, xyz)
+    checker = PenetrationChecker(deck)
+    assert checker.run(rel_tol=0).worst(1)[0].depth == pytest.approx(0.0008)
+    hit, = checker.run().penetrations
+    assert hit.node == 1 and hit.depth == pytest.approx(0.0007)
+
+
+def test_edge_tolerance_is_applied_before_picking_the_deepest_pair() -> None:
+    # The horizontal beam has one crossing beam above it and a thinner one below.
+    nodes = {1: (-2, 0, 0), 2: (2, 0, 0), 3: (0, -2, 0.9992), 4: (0, 2, 0.9992),
+             5: (0, -2, -0.5493), 6: (0, 2, -0.5493)}
+    text = _deck(nodes, beams=((1, 2, 1, 2), (2, 2, 3, 4), (3, 3, 5, 6)),
+                 contact=_GENERAL).replace("beamB\n         3         2", """beamB
+         3         3""").replace("*MAT_ELASTIC", """*SECTION_BEAM
+         3         2
+      0.01
+*MAT_ELASTIC""")
+    checker = PenetrationChecker(read_string(text))
+    hits = {p.edge: p for p in checker.run().penetrations}
+    assert hits[1, 2].depth == pytest.approx(0.0007)
+    assert hits[1, 2].against == (5, 6)
+    assert (3, 4) not in hits
+
+
 @pytest.mark.parametrize("unit", [1.0, 1e-3])
 def test_a_penetration_below_a_thousandth_of_the_contact_thickness_is_rounding(unit) -> None:
     # t = 1.0 on both: the surfaces touch at a gap of 1.0. 0.9995 is 0.05 % in,
@@ -1527,3 +1572,84 @@ def test_progress_is_told_each_contact_and_can_stop_the_check() -> None:
 
     with pytest.raises(Stop):
         PenetrationChecker(read_string(text)).run(progress=stop)
+
+
+@pytest.mark.parametrize("contact", [_PART_TO_PART, _GLOBAL])
+def test_coincident_solids_with_distinct_nodes_are_reported(contact) -> None:
+    a = _cube(1, 1, 1, (0, 0, 0))
+    nodes, _ = _cube(11, 2, 2, (0, 0, 0))
+    # Rotate the second element's connectivity about its vertical axis.
+    element = f"{2:8d}{2:8d}" + "".join(f"{n:8d}" for n in (12, 13, 14, 11, 16, 17, 18, 15))
+    checker = PenetrationChecker(read_string(_solids(a, (nodes, element + "\n"), contact=contact)))
+    report = checker.run()
+    assert report.contacts_checked == 1 and report.complete and not report.ok
+    assert not report.penetrations and not report.intersections
+    [hit] = report.coincident_solids
+    assert hit.contact_index == 0
+    assert hit.elements == (1, 2) and hit.parts == (1, 2)
+    assert hit.nodes == (tuple(range(1, 9)), tuple(range(11, 19)))
+    assert "1 coincident solid pair" in report.summary()
+    assert checker.run_parts([1]).ok
+    for report in (checker.run_parts([2], [1]), checker.run_parts([1, 2])):
+        [hit] = report.coincident_solids
+        assert set(hit.elements) == {1, 2} and hit.contact_index == -1
+
+
+def test_coincident_elements_in_one_part() -> None:
+    deck = read_string(_solids(_cube(1, 1, 1, (0, 0, 0)), _cube(11, 2, 1, (0, 0, 0)),
+                               contact=_GLOBAL))
+    [hit] = PenetrationChecker(deck).run_parts([1]).coincident_solids
+    assert hit.elements == (1, 2) and hit.parts == (1, 1)
+
+
+def test_coincident_solid_results_follow_node_edits() -> None:
+    deck = read_string(_solids(_cube(1, 1, 1, (0, 0, 0)), _cube(11, 2, 2, (0, 0, 0)),
+                               contact=_PART_TO_PART))
+    checker = PenetrationChecker(deck)
+    original = checker.run()
+    assert len(original.coincident_solids) == 1
+    nodes = np.arange(11, 19)
+    before = deck.graph.node_coordinates_of(nodes)
+    after = before + [0.0, 0.0, 1.0]
+    focus = np.vstack((before, after))
+    deck.geometry.overlay(nodes, after)
+    touching = checker.run(focus=focus, baseline=original)
+    assert touching.ok
+    deck.geometry.overlay(nodes, before)
+    restored = checker.run(focus=focus, baseline=touching)
+    assert restored.coincident_solids == original.coincident_solids
+
+
+@pytest.mark.parametrize("coincident", [True, False])
+def test_tetrahedra_with_equal_bounds_are_compared_by_faces(coincident) -> None:
+    def tet(first, eid, nodes):
+        text, _ = _cube(first, eid, eid, (0, 0, 0))
+        conn = "".join(f"{first + n:8d}" for n in (*nodes, *([nodes[-1]] * 4)))
+        return text, f"{eid:8d}{eid:8d}{conn}\n"
+
+    a = (0, 2, 5, 7)
+    b = a if coincident else (1, 3, 4, 6)
+    deck = read_string(_solids(tet(1, 1, a), tet(11, 2, b), contact=_PART_TO_PART))
+    assert bool(PenetrationChecker(deck).run().coincident_solids) is coincident
+
+
+def test_new_coincident_solids_fail_change_and_morph_checks() -> None:
+    from HBMToolbox.Tools.change import ChangeCheck
+    from HBMToolbox.Tools.morph import _contact_change, _touching
+
+    def model(z):
+        return read_string(_solids(_cube(1, 1, 1, (0, 0, 0)), _cube(11, 2, 2, (0, 0, z)),
+                                   contact=_PART_TO_PART))
+
+    before, after = model(1), model(0)
+    report = ChangeCheck(before, after, audits=["penetration"]).run()
+    audit = next(a for a in report.audits if a.name == "penetration")
+    pair, = audit.new
+    assert pair.elements == (1, 2)
+    nodes = np.arange(11, 19)
+    start, end = (d.graph.node_coordinates_of(nodes) for d in (before, after))
+    old = _touching(before, nodes, start)
+    new = _touching(after, nodes, np.vstack([start, end]))
+    change = _contact_change(old, new)
+    assert not change.ok and change.coincident_solids == [pair]
+    assert _contact_change(new, new).ok

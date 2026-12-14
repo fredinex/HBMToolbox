@@ -111,6 +111,7 @@ from ._faces import (  # noqa: F401 -- re-exported, tests and callers import the
     _quads_under_triangles,
     _row_keys,
     _solid_faces,
+    solid_corners,
 )
 from .kriging import (
     KrigingControlPoints,
@@ -670,6 +671,23 @@ class Intersection:
 
 
 @dataclass(frozen=True)
+class CoincidentSolid:
+    """Two distinct solid elements that occupy the same volume."""
+
+    contact: str
+    elements: tuple[int, int]
+    parts: tuple[int, int]
+    nodes: tuple[tuple[int, ...], tuple[int, ...]]
+    contact_index: int = -1
+
+    def __str__(self) -> str:
+        a, b = self.elements
+        pa, pb = self.parts
+        return (f"contact {self.contact!r}: solid {a} (part {pa}) coincides "
+                f"with solid {b} (part {pb})")
+
+
+@dataclass(frozen=True)
 class Limited:
     """A contact that was checked geometrically, but whose formulation has rules this
     check does not apply (see :attr:`PenetrationReport.limited`)."""
@@ -702,6 +720,7 @@ class PenetrationReport(CheckReport):
     #: is what could not be measured at all: ``complete`` stays "every contact was
     #: measured", and :attr:`rules_complete` is the other question.
     limited: list[Limited] = field(default_factory=list)
+    coincident_solids: list[CoincidentSolid] = field(default_factory=list)
 
     @property
     def rules_complete(self) -> bool:
@@ -716,9 +735,8 @@ class PenetrationReport(CheckReport):
 
     @property
     def ok(self) -> bool:
-        """True if nothing penetrates and nothing crosses (which is not "no contact
-        penetrates" unless :attr:`~.CheckReport.complete` too)."""
-        return not self.penetrations and not self.intersections
+        """True if there are no penetrations, crossings or coincident solids."""
+        return not (self.penetrations or self.intersections or self.coincident_solids)
 
     def worst(self, n: int = 10) -> list[Penetration]:
         """The ``n`` deepest penetrations."""
@@ -744,6 +762,8 @@ class PenetrationReport(CheckReport):
         if len(self.intersections) > elements:
             found.append(f"{len(self.intersections) - elements} more via "
                          "triangulation diagonal(s)")
+        if self.coincident_solids:
+            found.append(f"{len(self.coincident_solids)} coincident solid pair(s)")
         return header + " -- " + ", ".join(found) + self._limits()
 
     def _limits(self) -> str:
@@ -802,11 +822,11 @@ class PenetrationChecker:
 
         ``focus`` and ``baseline`` check a deck that differs from the one
         ``baseline`` was made of **only in where some nodes are**: ``focus`` is
-        those nodes' coordinates, before and after (``(K, 3)``). A node's result
-        can then change only if it moved or a moved node came within reach of it
-        -- the contact's largest thickness plus its largest facet, the farthest a
-        facet that decides a penetration can be. Those nodes are measured; every
-        other node's result is ``baseline``'s. What is counted as unresolved is
+        those nodes' coordinates, before and after (``(K, 3)``).
+        The checker remeasures nearby nodes and possible occupants of a moved
+        closed skin, retaining the other nodal findings from ``baseline``.
+        Coincident solid pairs are recomputed from current coordinates.
+        What is counted as unresolved is
         counted over every node, as in a full run. On a body model it is the
         difference between measuring the whole global contact and a patch.
 
@@ -820,6 +840,7 @@ class PenetrationChecker:
         self._focus = None
         self._measured: dict[int, set] = {}
         self._hot: dict[int, np.ndarray] = {}      # see _intersections()
+        self._solid_sides = []
         self._ident = -1
         if focus is not None and baseline is not None:
             focus = np.asarray(focus, dtype=float).reshape(-1, 3)
@@ -842,6 +863,7 @@ class PenetrationChecker:
                 progress(done, len(todo), name)
             self._ident = ordinal
             self._check_contact(_Card(kw, self.graph), name, report, tol, neighbor_rings)
+        self._check_coincident_solids(report)
         if progress is not None:
             progress(len(todo), len(todo), "")
         if self._focus is not None:
@@ -909,11 +931,13 @@ class PenetrationChecker:
         self._focus = None
         self._measured = {}
         self._hot = {}
+        self._solid_sides = []
         self._ident = -1
         name = "+".join(map(str, a)) + " <-> " + "+".join(map(str, b if b else a))
         card = _PairCard(a, b, thickness)
         report = PenetrationReport()
         self._check_contact(card, name, report, tol, neighbor_rings)
+        self._check_coincident_solids(report)
         return report
 
     def contacts_between(self, parts_a, parts_b=None) -> list[ContactKeyword]:
@@ -987,6 +1011,7 @@ class PenetrationChecker:
                                 shared_rings=neighbor_rings)
             s_parts = self._side_parts(kw["ssid"], kw["sstyp"])
             m_parts = self._side_parts(kw["msid"], kw["mstyp"])
+            self._record_solid_sides(name, s_parts, m_parts)
             hot = self._hot_nodes(s_surf, m_surf)
             self._intersections(self._crossing_edges(s_surf, s_parts), m_surf,
                                 name, report, hot)
@@ -1007,17 +1032,16 @@ class PenetrationChecker:
                 report.skip(name, "no facets on a side")
                 return
             report.contacts_checked += 1
-            self._note_limits(kw, name, report, self._side_parts(
-                kw["ssid"], kw["sstyp"], all_parts))
+            parts = self._side_parts(kw["ssid"], kw["sstyp"], all_parts)
+            self._note_limits(kw, name, report, parts)
             thk = (kw["sst"], kw["sfst"])
             if edges != "edges only":
                 self._direction(nodes, surf, name, thk, thk, tol, report,
                                 rings=neighbor_rings)
-            self._intersections(self._crossing_edges(
-                surf, self._side_parts(kw["ssid"], kw["sstyp"], all_parts)),
-                surf, name, report, self._hot_nodes(surf))
+                self._record_solid_sides(name, parts, parts)
+            self._intersections(self._crossing_edges(surf, parts), surf, name, report,
+                                self._hot_nodes(surf))
             if edges is not None:
-                parts = self._side_parts(kw["ssid"], kw["sstyp"], all_parts)
                 if parts is None:
                     report.skip(name, "edges of a side not given by parts")
                 else:
@@ -1025,6 +1049,97 @@ class PenetrationChecker:
                                 interior="INTERIOR" in kw.name.upper(),
                                 edges_only=edges == "edges only",
                                 rings=neighbor_rings)
+
+    def _record_solid_sides(self, name, parts_a, parts_b) -> None:
+        """Register part-based sides with solid contact facets."""
+        a = {p for p in parts_a or () if len(self._skins.get(p, _NO_SURFACE))}
+        b = a if parts_a is parts_b else {
+            p for p in parts_b or () if len(self._skins.get(p, _NO_SURFACE))}
+        if a and b:
+            self._solid_sides.append((name, self._ident, a, b))
+
+    def _check_coincident_solids(self, report: PenetrationReport) -> None:
+        """Check exact element coincidence on contacts defined by parts."""
+        if not self._solid_sides:
+            return
+        parts = sorted_unique([pid for _, _, a, b in self._solid_sides
+                               for side in (a, b) for pid in side])
+        conn, ids, pids = [], [], []
+        for kw in self.deck.keywords:
+            if not isinstance(kw, _VOLUME_ELEMENTS) or not len(kw.table):
+                continue
+            owner = np.asarray(kw.table.column("pid"), dtype=np.int64)
+            rows = np.flatnonzero(in_sorted(owner, parts))
+            if len(rows):
+                conn.append(solid_corners(kw.rows_connectivity(rows)))
+                ids.append(kw.ids[rows])
+                pids.append(owner[rows])
+        if sum(map(len, conn)) < 2:
+            return
+        conn, ids, pids = map(np.concatenate, (conn, ids, pids))
+        nodes = sorted_unique(conn.ravel())
+        xyz = self.graph.node_coordinates_of(nodes, missing="nan")
+
+        # Equal bounds are necessary for coincident elements. Sort the bounds
+        # once across the eligible parts, then compare actual faces only among
+        # elements with equal bounds.
+        bounds = np.empty((len(conn), 6))
+        for start in range(0, len(conn), _SELF_NODE_BATCH):
+            block = conn[start:start + _SELF_NODE_BATCH]
+            corners = np.where(block != 0, block, block[:, :1])
+            points = xyz[np.searchsorted(nodes, corners)]
+            bounds[start:start + len(block), :3] = points.min(axis=1)
+            bounds[start:start + len(block), 3:] = points.max(axis=1)
+        order = np.lexsort(bounds.T)
+        ordered = bounds[order]
+        same = (ordered[1:] == ordered[:-1]).all(axis=1)
+        starts = np.flatnonzero(same & ~np.r_[False, same[:-1]])
+        stops = 2 + np.flatnonzero(same & ~np.r_[same[1:], False])
+
+        for start, stop in zip(starts, stops, strict=True):
+            matches = {}
+            for row in order[start:stop]:
+                key = self._solid_geometry_key(conn[row], nodes, xyz, bounds[row])
+                if key is not None:
+                    matches.setdefault(key, []).append(row)
+            for rows in matches.values():
+                for a, b in itertools.combinations(rows, 2):
+                    for name, ordinal, side_a, side_b in self._solid_sides:
+                        if pids[a] in side_a and pids[b] in side_b:
+                            pair = a, b
+                        elif pids[b] in side_a and pids[a] in side_b:
+                            pair = b, a
+                        else:
+                            continue
+                        report.coincident_solids.append(CoincidentSolid(
+                            name, tuple(int(ids[r]) for r in pair),
+                            tuple(int(pids[r]) for r in pair),
+                            tuple(tuple(sorted({int(n) for n in conn[r] if n}))
+                                  for r in pair), ordinal))
+
+    @staticmethod
+    def _solid_geometry_key(conn, nodes, xyz, bounds):
+        """A corner-face key independent of node IDs, rotation and winding."""
+        scale = np.max(bounds[3:] - bounds[:3])
+        if not np.isfinite(scale) or scale <= 0.0:
+            return None
+        faces = _compact(_solid_faces(conn[None, :]))
+        if not len(faces):
+            return None
+        coords = xyz[np.searchsorted(nodes, faces)]
+        shifted = (coords - bounds[:3]) / scale
+        a, b, c, d = shifted.transpose(1, 0, 2)
+        volume6 = np.sum(a * (np.cross(b, c) + np.cross(c, d)))
+        if abs(volume6) <= np.finfo(float).eps * len(faces):
+            return None
+
+        key = []
+        for face, points in zip(faces, coords, strict=True):
+            vertices = [tuple(p) for p in points[:3 if face[3] == face[2] else 4]]
+            start = vertices.index(min(vertices))
+            vertices = tuple(vertices[start:] + vertices[:start])
+            key.append(min(vertices, (vertices[0], *vertices[:0:-1])))
+        return tuple(sorted(key))
 
     def _note_limits(self, kw, name: str, report, parts) -> None:
         for reason in self._limits_of(kw, parts):
@@ -1452,13 +1567,9 @@ class PenetrationChecker:
             found.append(self._edge_facet(P, Q, radius, e_row, xyz, t_row, t_facet, near))
         edge, depth, gap, s_at, other_t, against = (
             np.concatenate(column) for column in zip(*found, strict=True))
-        order = np.lexsort((-depth, edge))
-        first = np.ones(len(order), dtype=bool)
-        first[1:] = edge[order][1:] != edge[order][:-1]
-        for j in order[first]:
+        half = radius[edge] + 0.5 * other_t
+        for j in self._deepest(edge, depth, half, tol):
             k = int(edge[j])
-            if depth[j] <= max(tol, self._rel * (radius[k] + 0.5 * other_t[j])):
-                continue
             a, b = (int(n) for n in ends[k])
             report.penetrations.append(Penetration(
                 name, a if s_at[j] < 0.5 else b, float(depth[j]), float(gap[j]),
@@ -1922,14 +2033,23 @@ class PenetrationChecker:
         widest = np.max([radius for _i, _t, radius in searches], axis=0)
         # Focused: a node whose candidate facets no moved node reached keeps its result.
         sel = self._near_focus(pts, widest + reach_max)
+        skins = []
+        if len(solid):
+            closed = solid[surface.closed_mask()[solid]]
+            if len(closed):
+                closed = closed[np.argsort(surface.part[closed], kind="stable")]
+                starts = np.flatnonzero(np.diff(surface.part[closed])) + 1
+                skins = np.split(closed, starts)
+                if self._focus is not None and self._focus is not False:
+                    self._include_moved_skins(sel, skins, tri_idx, xyz, nrow, pts)
         self._record(node_ids[sel])
-        everyone = (node_ids, nrow, pts, t_n)
+        all_ids = node_ids
         if not sel.all():
             node_ids, nrow, pts, t_n = node_ids[sel], nrow[sel], pts[sel], t_n[sel]
             searches = [(index, tree, radius[sel]) for index, tree, radius in searches]
         ring = rings
         if ring is None and shared_rings is not None and in_sorted(
-                everyone[0], sorted_unique(tri)).any():
+                all_ids, sorted_unique(tri)).any():
             ring = shared_rings                  # only then is any node on both sides
         patch = (self._patch_reach(tri_idx, len(surf_nodes), ring)
                  if ring is not None else None)
@@ -1971,12 +2091,32 @@ class PenetrationChecker:
             self._report_pairs(pair_node, pair_facet, group, blocked, pts, A, B, C,
                                normal, surface.solid, t_n, t_facet,
                                inside_reach, node_ids, name, tol, report, tri)
-        if surface.solid.any() and (surface.closed_mask() & surface.solid).any():
-            self._containment(surface, tri_idx, xyz, (A, B, C, centroid, reach),
-                              (node_ids, nrow, pts, t_n), everyone, patch, inside_reach,
+        if skins and len(node_ids):
+            self._containment(skins, tri_idx, xyz, (A, B, C, centroid, reach),
+                              (node_ids, nrow, pts, t_n), patch, inside_reach,
                               name, tol, report, first_found, tri)
 
-    def _containment(self, surface, tri_idx, xyz, facets, current, everyone, patch,
+    def _include_moved_skins(self, sel, skins, tri_idx, xyz, nrow, pts):
+        """Recheck all potential occupants of a moved skin, including its old extent.
+
+        The deep containment pass alone cannot replace a baseline finding. A
+        node can be shallow, or its deepest hit can belong to another part.
+        Select it before the local search so both passes see the same nodes.
+        """
+        moved = self._moved(xyz)
+        low, high = self._focus.data.min(0), self._focus.data.max(0)
+        for rows in skins:
+            corners = tri_idx[rows].ravel()
+            if not moved[corners].any():
+                continue
+            vertices = xyz[corners]
+            lo = np.minimum(low, vertices.min(0))
+            hi = np.maximum(high, vertices.max(0))
+            on_skin = np.zeros(len(xyz), dtype=bool)
+            on_skin[corners] = True
+            sel |= ((pts >= lo) & (pts <= hi)).all(axis=1) & ~on_skin[nrow]
+
+    def _containment(self, skins, tri_idx, xyz, facets, current, patch,
                      inside_reach, name, tol, report, first_found, tris) -> None:
         """Nodes inside a closed solid skin, deeper than the search of :meth:`_direction`
         looks (``inside_reach`` below the surface): reported with the depth from
@@ -1992,31 +2132,18 @@ class PenetrationChecker:
         is asked of every node, not only those near a moved one.
         """
         A, B, C, centroid, reach = facets
-        closed = np.flatnonzero(surface.closed_mask() & surface.solid)
-        order = np.argsort(surface.part[closed], kind="stable")
-        closed = closed[order]
-        parts, start = np.unique(surface.part[closed], return_index=True)
-        deepest: dict[int, tuple] = {}              # node row -> (depth, gap, facet)
-        for rows in np.split(closed, start[1:]):
+        ids, nrow, pts, t_n = current
+        deepest: dict[int, tuple] = {}              # node id -> (depth, gap, facet, thickness)
+        for rows in skins:
             corners = tri_idx[rows]
-            hot = (self._focus is not None and self._focus is not False
-                   and bool(self._moved(xyz[corners.ravel()]).any()))
-            ids, nrow, pts, t_n = everyone if hot else current
-            if not len(ids):
-                continue
             low = np.minimum.reduce([A[rows].min(0), B[rows].min(0), C[rows].min(0)])
             high = np.maximum.reduce([A[rows].max(0), B[rows].max(0), C[rows].max(0)])
-            if hot:                                  # where it was, too
-                low, high = (np.minimum(low, self._focus.data.min(0)),
-                             np.maximum(high, self._focus.data.max(0)))
             on_skin = np.zeros(len(xyz), dtype=bool)
             on_skin[corners.ravel()] = True
             cand = np.flatnonzero(((pts >= low) & (pts <= high)).all(axis=1)
                                   & ~on_skin[nrow])
             if not len(cand):
                 continue
-            if hot:
-                self._record(ids[cand])
             inside = cand[_inside_closed(pts[cand], A[rows], B[rows], C[rows])]
             if not len(inside):
                 continue
@@ -2177,6 +2304,20 @@ class PenetrationChecker:
             hit |= np.asarray(patch[rows, facet_nodes[:, c]]).ravel()
         return hit
 
+    def _deepest(self, entity, depth, half, tol):
+        """Indices of the deepest qualifying pair per node or edge.
+
+        Each pair has its own tolerance. A greater absolute depth against a
+        thicker surface can be within tolerance and must not hide another hit.
+        """
+        valid = np.flatnonzero(depth > np.maximum(tol, self._rel * half))
+        if not len(valid):
+            return valid
+        order = valid[np.lexsort((-depth[valid], entity[valid]))]
+        first = np.ones(len(order), dtype=bool)
+        first[1:] = entity[order[1:]] != entity[order[:-1]]
+        return order[first]
+
     def _report_pairs(self, pair_node, pair_facet, group, blocked, pts, A, B, C, normal,
                       solid, t_n, t_facet, inside_reach, node_ids, name, tol,
                       report, tris) -> None:
@@ -2221,12 +2362,7 @@ class PenetrationChecker:
             depth[inside] = half[inside] + gap[inside]
             signed[inside] = -gap[inside]
 
-        # deepest facet per node: sort by (node, -depth) and take each node's first
-        order = np.lexsort((-depth, pair_node))
-        first = np.ones(len(order), dtype=bool)
-        first[1:] = pair_node[order][1:] != pair_node[order][:-1]
-        best = order[first]
-        for j in best[depth[best] > np.maximum(tol, self._rel * half[best])]:
+        for j in self._deepest(pair_node, depth, half, tol):
             k = int(pair_node[j])
             report.penetrations.append(Penetration(
                 name, int(node_ids[k]), float(depth[j]), float(signed[j]),

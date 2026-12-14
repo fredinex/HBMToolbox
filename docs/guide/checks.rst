@@ -341,6 +341,12 @@ deck's ``*CONTACT_`` keywords, which tells apart untitled contacts of one kind a
 is the same in a copy of the deck -- the focused re-check uses it to merge with its
 baseline.
 
+For contact sides defined by parts, ``report.coincident_solids`` lists pairs of
+solid elements with exactly matching geometry. Such a pair makes ``report.ok``
+false even when every corner lies on the other element's boundary. The checker
+reports the element and part IDs separately because there is no nodal penetration
+depth to report. Sharing just a face does not count.
+
 Two parts against each other
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -400,7 +406,8 @@ What is and is not checked
   as rounding or a just-touching surface. A body model is built with its surfaces
   *at* the contact distance, so without the relative part every rounded coordinate
   there is a finding (2148 of 3904 on THUMS AM50 v4.1); 0.1 % of the contact
-  thickness means the same in any unit system. ``rel_tol=0`` leaves ``tol`` alone.
+  thickness means the same in any unit system. The checker applies these limits
+  to each pair before choosing the deepest hit per node or edge. ``rel_tol=0`` leaves ``tol`` alone.
 
 **Solids** take part with the free faces of their elements, at a contact
 thickness of zero (``SST`` / ``MST`` are "only for contact with shell elements").

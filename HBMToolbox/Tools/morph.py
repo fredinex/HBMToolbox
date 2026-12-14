@@ -105,8 +105,8 @@ class ContactChange:
     struck has a kriged node. ``new`` are the penetrations among those that were
     not there before, ``deeper`` the ones that were and have gone deeper than the
     checker's own tolerance, ``crossed`` the edge intersections that were not
-    there. ``before`` and ``after`` count everything that touches them
-    (penetrations, crossed edges), for the report.
+    there. ``coincident_solids`` lists new coincident element pairs touching a
+    kriged node. ``before`` and ``after`` count penetrations and crossed edges.
     """
 
     new: list = field(default_factory=list)
@@ -114,10 +114,11 @@ class ContactChange:
     crossed: list = field(default_factory=list)
     before: tuple[int, int] = (0, 0)
     after: tuple[int, int] = (0, 0)
+    coincident_solids: list = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
-        return not (self.new or self.deeper or self.crossed)
+        return not (self.new or self.deeper or self.crossed or self.coincident_solids)
 
     def summary(self) -> str:
         counts = (f"{self.before[0]} -> {self.after[0]} penetration(s), "
@@ -127,7 +128,8 @@ class ContactChange:
             return f"contact check: nothing new ({counts})"
         found = [f"{len(x)} {what}" for x, what in (
             (self.new, "new penetration(s)"), (self.deeper, "deeper"),
-            (self.crossed, "new crossed edge(s)")) if x]
+            (self.crossed, "new crossed edge(s)"),
+            (self.coincident_solids, "new coincident solid pair(s)")) if x]
         deepest = max((p.depth for p in (*self.new, *self.deeper)), default=None)
         return ("CONTACTS VIOLATED: " + ", ".join(found)
                 + ("" if deepest is None else f", deepest {deepest:.4g}")
@@ -370,9 +372,9 @@ def morph_to_target(deck, target, groups, *, use_tied: bool = False,
 _DEEPER_REL, _DEEPER_TOL = 1e-3, 1e-6
 
 
-def _touching(deck, nodes: np.ndarray, focus: np.ndarray) -> tuple[dict, dict]:
-    """``(penetrations, crossed edges)`` of the deck's contacts that ``nodes`` (sorted
-    ids) take part in, measured round ``focus`` (their coordinates), each by a key
+def _touching(deck, nodes: np.ndarray, focus: np.ndarray) -> tuple[dict, dict, dict]:
+    """Penetrations, crossed edges and coincident solids touching ``nodes`` (sorted
+    ids), measured round ``focus`` (their coordinates), each by a key
     that is the same before and after a morph."""
     from .._arrays import in_sorted
     from .penetration import PenetrationChecker, PenetrationReport
@@ -391,7 +393,9 @@ def _touching(deck, nodes: np.ndarray, focus: np.ndarray) -> tuple[dict, dict]:
             pens[key] = p
     crossed = {(x.contact_index, x.edge, x.facet): x for x in found.intersections
                if touches(*x.edge, *x.facet)}
-    return pens, crossed
+    coincident = {(x.contact_index, x.elements): x for x in found.coincident_solids
+                  if touches(*x.nodes[0], *x.nodes[1])}
+    return pens, crossed, coincident
 
 
 def _contact_change(before, after, *, tol: float = 0.0, graph=None) -> ContactChange:
@@ -400,8 +404,8 @@ def _contact_change(before, after, *, tol: float = 0.0, graph=None) -> ContactCh
     deeper than ``tol``, and an edge crossing a facet with an end no farther than
     ``tol`` from its plane, are a touch within the enforcement's own tolerance,
     not a new finding."""
-    pens0, crossed0 = before
-    pens1, crossed1 = after
+    pens0, crossed0, coincident0 = before
+    pens1, crossed1, coincident1 = after
     if tol > 0.0:
         pens1 = {k: p for k, p in pens1.items() if p.depth > tol}
         crossed1 = {k: x for k, x in crossed1.items() if _clear_by(x, graph, tol)}
@@ -415,6 +419,7 @@ def _contact_change(before, after, *, tol: float = 0.0, graph=None) -> ContactCh
                 _DEEPER_TOL,
                 _DEEPER_REL * 0.5 * (pen.slave_thickness + pen.master_thickness)):
             change.deeper.append(pen)
+    change.coincident_solids = [x for k, x in coincident1.items() if k not in coincident0]
     change.crossed = [x for key, x in crossed1.items() if key not in crossed0]
     for found in (change.new, change.deeper):
         found.sort(key=lambda p: -p.depth)

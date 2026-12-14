@@ -132,6 +132,8 @@ def main(argv: list[str] | None = None) -> int:
 
         report = PenetrationChecker(deck).run()
         print(f"  {report.summary()}")
+        for pair in report.coincident_solids[:5]:
+            print(f"    {pair}")
         for pen in report.worst(5):
             print(f"    {pen}")
         for crossing in sorted(report.intersections, key=lambda x: x.diagonal)[:5]:

@@ -924,6 +924,7 @@ class _Validation:
 _KEY_FIELDS = {
     "QualityIssue": ("kind", "element"),
     "Penetration": ("contact", "node", "edge"),
+    "CoincidentSolid": ("contact_index", "elements"),
     "Intersection": ("contact", "edge", "facet"),
     "ConnectionIssue": ("kind", "where"),
     "MaterialIssue": ("kind", "where"),
@@ -935,8 +936,8 @@ _KEY_FIELDS = {
 def _findings(report) -> list:
     for attr in ("issues", "penetrations"):
         if hasattr(report, attr):
-            # a penetration report also carries its edge intersections
-            return list(getattr(report, attr)) + list(getattr(report, "intersections", ()))
+            return [*getattr(report, attr), *getattr(report, "intersections", ()),
+                    *getattr(report, "coincident_solids", ())]
     return []
 
 

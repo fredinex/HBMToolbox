@@ -169,7 +169,8 @@ def test_a_penetration_that_was_there_and_did_not_grow_is_not_new():
     key = lambda p: (p.contact_index, p.node, p.edge)        # noqa: E731
     was = [pen(1, 0.30), pen(2, 0.30), pen(3, 0.30)]
     now = [pen(1, 0.30), pen(2, 0.3005), pen(3, 0.50), pen(4, 0.10)]
-    change = _contact_change(({key(p): p for p in was}, {}), ({key(p): p for p in now}, {}))
+    change = _contact_change(({key(p): p for p in was}, {}, {}),
+                             ({key(p): p for p in now}, {}, {}))
     assert [p.node for p in change.new] == [4]
     assert [p.node for p in change.deeper] == [3]            # 2 grew by under 0.1 %
     assert change.before == (3, 0) and change.after == (4, 0)
