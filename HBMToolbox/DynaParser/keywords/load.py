@@ -37,7 +37,8 @@ class LoadBodyKeyword(CardKeyword):
 
     Card: ``LCID, SF, LCIDDR, XC, YC, ZC, CID``. The option in the name selects the
     global direction (X/Y/Z translational, RX/RY/RZ rotational); the card layout is
-    the same for all. (The ``VECTOR`` option adds a second card and is not handled.)
+    the same for all. ``*LOAD_BODY_VECTOR`` takes the direction from a second card,
+    ``V1, V2, V3`` (the body force acts along the negative of that vector).
 
     Examples
     --------
@@ -53,7 +54,7 @@ class LoadBodyKeyword(CardKeyword):
     #: LCID is the curve the load follows; the load has no id of its own.
     identity_fields = ()
     aliases = ["*LOAD_BODY_Y", "*LOAD_BODY_Z",
-               "*LOAD_BODY_RX", "*LOAD_BODY_RY", "*LOAD_BODY_RZ"]
+               "*LOAD_BODY_RX", "*LOAD_BODY_RY", "*LOAD_BODY_RZ", "*LOAD_BODY_VECTOR"]
     CARDS = [
         Card(
             Field("lcid", int, 10),
@@ -65,6 +66,13 @@ class LoadBodyKeyword(CardKeyword):
             Field("cid", int, 10),
         )
     ]
+    #: The ``*LOAD_BODY_VECTOR`` card: the direction vector.
+    VECTOR_CARD = Card(Field("v1", float, 10), Field("v2", float, 10),
+                       Field("v3", float, 10))
+
+    @classmethod
+    def _cards_for(cls, name: str) -> list[Card]:
+        return [*cls.CARDS, cls.VECTOR_CARD] if name.upper().endswith("_VECTOR") else cls.CARDS
 
 
 @register

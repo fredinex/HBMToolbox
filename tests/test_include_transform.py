@@ -117,13 +117,14 @@ def _offset_model(root: Path, offsets: str) -> Path:
         "    TRANSL      10.0       0.0       0.0\n"
         "*INCLUDE_TRANSFORM\npart.k\n"
         f"{offsets}\n"
-        "\n       0.0       0.0       0.0\n         7\n*END\n",
+        "       0.0       0.0       0.0\n         7\n*END\n",
         encoding="utf-8")
     return master
 
 
 _ALL_OFFSETS = ("      1000      2000      3000      4000      5000      6000"
-                "      7000      8000")
+                "      7000\n"
+                "      8000")
 
 
 def test_id_offsets_are_applied_on_read(tmp_path: Path) -> None:
@@ -142,7 +143,7 @@ def test_id_offsets_are_applied_on_read(tmp_path: Path) -> None:
 
 
 _NO_OFFSETS = ("         0         0         0         0         0         0"
-               "         0         0")
+               "         0\n         0")
 
 
 def test_an_offset_deck_resolves_what_the_plain_one_did(tmp_path: Path) -> None:
@@ -226,7 +227,7 @@ def test_a_parameter_in_an_offset_field_is_reported(tmp_path: Path) -> None:
     # Arithmetic cannot touch a &parameter, so that one field is not applied --
     # and is said so rather than passed over.
     source = _offset_model(tmp_path, "     &noff      2000         0         0"
-                                     "         0         0         0         0")
+                                     "         0         0         0\n         0")
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         deck = DynaParser.read(source)
@@ -1174,3 +1175,19 @@ def test_a_node_added_to_a_transformed_include_is_written_back(tmp_path: Path) -
                            deck.graph.node_coordinates(nid))
     assert back.graph.node_coordinates(2).tolist() == [25.0, 1.0, 0.0]
 
+
+
+def test_idroff_prefix_suffix_and_fctchg_sit_on_their_own_cards() -> None:
+    # R16: card 2b.2 is IDROFF (two columns wide), PREFIX, SUFFIX; FCTCHG ends 2b.3.
+    from HBMToolbox.DynaParser.keywords.include import IncludeTransformKeyword
+
+    kw = IncludeTransformKeyword.from_block(
+        "*INCLUDE_TRANSFORM", "*INCLUDE_TRANSFORM",
+        ["part.k",
+         "         1         2         3         4         5         6         7",
+         "                  99       pre       suf",
+         "       1.0       1.0       1.0      CtoK         1       0.5",
+         "         7"])
+    assert kw.values["idroff"] == 99
+    assert (kw.values["prefix"], kw.values["suffix"]) == ("pre", "suf")
+    assert kw.values["fctchg"] == 0.5 and kw.tranid == 7

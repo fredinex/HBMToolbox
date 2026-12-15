@@ -620,7 +620,7 @@ class MatFabric(MaterialKeyword):
     value-conditional (look-back on Card 3):
 
     * Card 4 (L, R, C1, C2, C3) -- present if FVOPT < 0
-    * Card 7 (LCA..RL) -- present if FORM in {4, 14, -14}
+    * Card 7 (LCA..RL) -- present if FORM in {4, 14, -14, 24}
     * Card 8 (LCAA..TCOAT) -- present if FORM = -14
 
     Card 3's fields 2-3 are named FLC/FAC (they are X2/X3 for an alternate
@@ -637,7 +637,7 @@ class MatFabric(MaterialKeyword):
              _f("l", "r", "c1", "c2", "c3"), controls=("fvopt",)),
         Req(_f(".", "rgbrth", "a0ref", "?a1", "?a2", "?a3", "?x0", "?x1"),
             _f("v1", "v2", "v3", ".", ".", ".", "beta", "?isrefg")),
-        When(lambda v, n: _num(v.get("form")) in (4, 14, -14),
+        When(lambda v, n: _num(v.get("form")) in (4, 14, -14, 24),
              _f("?lca", "?lcb", "?lcab", "?lcua", "?lcub", "?lcuab", "?rl"),
              controls=("form",)),
         When(lambda v, n: _num(v.get("form")) == -14,

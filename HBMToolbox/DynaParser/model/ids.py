@@ -2057,9 +2057,14 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
     table[element.ElementShellKeyword] += (
         ColumnRef(COORDINATE, "mcid", table="thickness"),
         *(ColumnRef(NODE, f"ns{i}", table="scalar_nodes") for i in range(1, 5)))
+    # The solid's DOF card: up to eight scalar nodes.
+    table[element.ElementSolidKeyword] = (
+        *table[element._ElementKeyword],
+        *(ColumnRef(NODE, f"ns{i}", table="scalar_nodes") for i in range(1, 9)))
     # ``_INERTIA``: NODEID is the node that defines the centre of mass (0 =
     # none) and the local-system card's CID a *DEFINE_COORDINATE_* (0 = none);
-    # both live on cards the part need not carry.
+    # ``_ATTACHMENT_NODES``: ANSID is a *SET_NODE; all of them live on cards
+    # the part need not carry.
     table[part.PartKeyword] = (ValueRef(PART, "pid", DEFINES),
                                ValueRef(SECTION, "secid"),
                                ValueRef(MATERIAL, "mid"),
@@ -2067,6 +2072,7 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
                                ValueRef(HOURGLASS, "hgid"),
                                ValueRef(MATERIAL, "tmid"),
                                ValueRef(NODE, "nodeid", optional=True),
+                               ValueRef(NODE_SET, "ansid", optional=True),
                                ValueRef(COORDINATE, "cid", optional=True))
     # A composite part has no section and no single material: each layer names
     # its own (MID = -1 marks a missing ply, TMID = 0 none).
@@ -2304,12 +2310,13 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
         ValueRef(NODE, "nido", optional=True))
     # The rows name shells ``*ELEMENT_SHELL`` defines (a reference, not a new
     # element), a PID LS-DYNA ignores (0 = none), and the four reference nodes.
-    # NIDO exists only under ``_ID`` and is blank for "the first node here".
+    # NID (the origin node) exists only under ``_ID`` and is blank for "the
+    # first node here".
     table[airbag.AirbagShellReferenceGeometryKeyword] = (
         ColumnRef(ELEMENT, "eid", table="rows"),
         ColumnRef(PART, "pid", table="rows"),
         *(ColumnRef(NODE, f"n{i}", table="rows") for i in range(1, 5)),
-        ValueRef(NODE, "nido", optional=True))
+        ValueRef(NODE, "nid", optional=True))
     table[load.LoadBodyKeyword] = (ValueRef(CURVE, "lcid"), ValueRef(CURVE, "lciddr"),
                                    ValueRef(COORDINATE, "cid"))
     table[load.LoadBodyPartsKeyword] = (ValueRef(PART_SET, "psid"),)
@@ -2398,7 +2405,7 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
         ComputedRef("typeid", _control_target,
                     why="TYPE (or ESTYP) is not a word this registry knows"),
         *(ValueRef(SENSOR_SWITCH, f"swit{i}") for i in range(1, 8)))
-    table[termination.TerminationSensorKeyword] = (ValueRef(SENSOR_SWITCH, "switid"),)
+    table[termination.TerminationSensorKeyword] = (ValueRef(SENSOR_SWITCH, "swid"),)
     # A negative STIME is |STIME| as a *SENSOR_SWITCH id; positive, a time.
     table[initial.InitialVelocityGenerationStartTimeKeyword] = (
         SignedRef("stime", negative=SENSOR_SWITCH, kind=SENSOR_SWITCH),)

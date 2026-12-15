@@ -82,7 +82,7 @@ def test_the_fields_are_where_the_manual_puts_them() -> None:
     assert (death["eid"], death["time"], death.is_set) == (40, 50.0, True)
     switch = _one(deck, "*SENSOR_SWITCH")
     assert (switch["switid"], switch["logic"], switch["value"]) == (1000, "GT", 0.1)
-    assert _one(deck, "*TERMINATION_SENSOR")["switid"] == 1000
+    assert _one(deck, "*TERMINATION_SENSOR")["swid"] == 1000
 
 
 def test_a_beam_set_and_collected_part_sets_are_in_the_graph() -> None:
@@ -103,7 +103,7 @@ def test_a_renumbering_reaches_every_new_reference() -> None:
     assert _one(deck, "*SET_BEAM").ids.tolist() == [1401, 1402]
     assert _one(deck, "*SENSOR_SWITCH")["switid"] == 2000
     assert _one(deck, "*SENSOR_SWITCH")["sensid"] == 2000
-    assert _one(deck, "*TERMINATION_SENSOR")["switid"] == 2000
+    assert _one(deck, "*TERMINATION_SENSOR")["swid"] == 2000
     assert report.complete
 
 

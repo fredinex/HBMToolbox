@@ -148,12 +148,15 @@ class IncludePathKeyword(RawBlockKeyword):
 
 
 #: Position (0 = filename) of each card among the block's non-comment lines,
-#: per LS-DYNA's fixed order. Card 2 (prefix/suffix) is not modelled.
+#: per LS-DYNA's fixed order. Card 2 holds IDROFF, PREFIX and SUFFIX.
 _OFFSETS, _PREFIX_SUFFIX, _FACTORS, _TRANID = 1, 2, 3, 4
 
 _OFFSET_FIELDS = ("idnoff", "ideoff", "idpoff", "idmoff", "idsoff", "idfoff",
                   "iddoff", "idroff")
-_FACTOR_FIELDS = ("fctmas", "fcttim", "fctlen", "fcttem", "incout1")
+#: Card 2b.1 holds the first seven; IDROFF is on card 2b.2, with PREFIX / SUFFIX.
+_OFFSET_CARD_FIELDS = _OFFSET_FIELDS[:7]
+_ROFF_FIELDS = ("idroff", "prefix", "suffix")
+_FACTOR_FIELDS = ("fctmas", "fcttim", "fctlen", "fcttem", "incout1", "fctchg")
 _TRANID_FIELDS = ("tranid",)
 
 
@@ -187,10 +190,14 @@ class IncludeTransformKeyword(Keyword):
     compare_collections = {"body_lines": "position"}
 
     keyword = "*INCLUDE_TRANSFORM"
-    OFFSET_CARD = Card(*(Field(name, int, 10) for name in _OFFSET_FIELDS))
+    OFFSET_CARD = Card(*(Field(name, int, 10) for name in _OFFSET_CARD_FIELDS))
+    #: Card 2b.2: IDROFF spans two columns of ten, then PREFIX and SUFFIX.
+    ROFF_CARD = Card(Field("idroff", int, 20), Field("prefix", str, 10),
+                     Field("suffix", str, 10))
     FACTOR_CARD = Card(
         Field("fctmas", float, 10), Field("fcttim", float, 10),
         Field("fctlen", float, 10), Field("fcttem", str, 10), Field("incout1", int, 10),
+        Field("fctchg", float, 10),
     )
     TRANID_CARD = Card(Field("tranid", int, 10))
 
@@ -212,6 +219,7 @@ class IncludeTransformKeyword(Keyword):
         #: Typed values merged from the offset, factor and TRANID cards.
         self.values: dict[str, object] = {}
         self.values.update(self.OFFSET_CARD.parse(self._raw_card(cards, _OFFSETS)))
+        self.values.update(self.ROFF_CARD.parse(self._raw_card(cards, _PREFIX_SUFFIX)))
         self.values.update(self.FACTOR_CARD.parse(self._raw_card(cards, _FACTORS)))
         self.values.update(self.TRANID_CARD.parse(self._raw_card(cards, _TRANID)))
         #: Snapshot of :attr:`values` as parsed, for the untouched-card check.
@@ -348,7 +356,8 @@ class IncludeTransformKeyword(Keyword):
 
     def write(self) -> list[str]:
         lines = list(self.body_lines)
-        self._patch_card(lines, _OFFSETS, self.OFFSET_CARD, _OFFSET_FIELDS)
+        self._patch_card(lines, _OFFSETS, self.OFFSET_CARD, _OFFSET_CARD_FIELDS)
+        self._patch_card(lines, _PREFIX_SUFFIX, self.ROFF_CARD, _ROFF_FIELDS)
         self._patch_card(lines, _FACTORS, self.FACTOR_CARD, _FACTOR_FIELDS)
         self._patch_card(lines, _TRANID, self.TRANID_CARD, _TRANID_FIELDS)
         return [self.name, *lines]

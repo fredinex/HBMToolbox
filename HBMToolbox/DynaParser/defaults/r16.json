@@ -7,6 +7,12 @@
    "sy": 1.0,
    "sz": 1.0
   },
+  "*AIRBAG_SHELL_REFERENCE_GEOMETRY": {
+   "iout": 0,
+   "sx": 1.0,
+   "sy": 1.0,
+   "sz": 1.0
+  },
   "*AIRBAG_SIMPLE_AIRBAG_MODEL": {
    "a": 0.0,
    "b": 0.0,
@@ -2255,6 +2261,7 @@
   "*SECTION_SHELL": {
    "icomp": 0,
    "idof": 0.0,
+   "ithelfm": 0,
    "marea": 0.0,
    "nip": 2,
    "nloc": 0.0,
@@ -2281,7 +2288,8 @@
    "da1": 0.0,
    "da2": 0.0,
    "da3": 0.0,
-   "da4": 0.0
+   "da4": 0.0,
+   "its": 0
   },
   "*SET_PART": {
    "da1": 0.0,
@@ -2299,7 +2307,8 @@
    "da1": 0.0,
    "da2": 0.0,
    "da3": 0.0,
-   "da4": 0.0
+   "da4": 0.0,
+   "its": 0
   },
   "*SET_SHELL": {
    "da1": 0.0,
@@ -2312,20 +2321,20 @@
   }
  },
  "manual": {
-  "extracted": "2026-12-14",
-  "fields": 1884,
-  "keywords": 213,
+  "extracted": "2026-12-15",
+  "fields": 1891,
+  "keywords": 214,
   "sources": [
    "LS-DYNA_Manual_Vol_II_R16.pdf",
    "LS-DYNA_Manual_Vol_I_R16.pdf"
   ],
   "statistics": {
-   "  of them conditional on a value (taken)": 84,
+   "  of them conditional on a value (taken)": 86,
    "default stated by the variable list": 168,
    "dropped: same field, different defaults on several cards": 7,
-   "field default not a plain number": 54,
-   "matched cards": 539,
-   "mismatched: no card of ours has these fields": 239,
+   "field default not a plain number": 55,
+   "matched cards": 548,
+   "mismatched: no card of ours has these fields": 230,
    "skipped: ambiguous alignment": 24,
    "skipped: ambiguous alignment (variable/type rows differ)": 52,
    "skipped: card not in the Card Summary": 32,
@@ -2334,7 +2343,7 @@
    "skipped: no Variable/Type rows": 7,
    "skipped: no keyword in page header (restart data etc.)": 44,
    "tables": 3880,
-   "unmatched cards": 3182
+   "unmatched cards": 3173
   },
   "version": "R16",
   "zero_means_default_fields": 10

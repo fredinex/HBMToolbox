@@ -117,16 +117,22 @@ def test_add_load_shell_set_helper() -> None:
     assert read_string(out).write_string() == out          # round-trips
 
 
-def test_unsupported_load_body_vector_is_collected() -> None:
-    # the VECTOR option is not modelled: like any unsupported keyword it is
-    # collected for reporting, and written back verbatim rather than parsed
+def test_load_body_vector_reads_its_direction_card() -> None:
     text = ("*KEYWORD\n*LOAD_BODY_VECTOR\n"
             + _i(9) + _f(1.0) + _i(0) + _f(0.0) + _f(0.0) + _f(0.0) + _i(0) + "\n"
-            + _f(0.0) + _f(0.0) + _f(1.0) + "\n*END\n")
+            + _f(-1.0) + _f(2.0) + _f(3.0) + "\n*END\n")
     deck = read_string(text)
-    assert "*LOAD_BODY_VECTOR" in deck.unsupported_names
-    assert deck.write_string().count("*LOAD_BODY_VECTOR") == 1
-    assert "*LOAD_BODY_VECTOR" not in deck.write_string(keep_unsupported=False)
+    kw = _only(deck, LoadBodyKeyword)
+    assert "*LOAD_BODY_VECTOR" not in deck.unsupported_names
+    assert (kw.lcid, kw.sf, kw.v1, kw.v2, kw.v3) == (9, 1.0, -1.0, 2.0, 3.0)
+    assert deck.write_string().splitlines()[2:4] == text.splitlines()[2:4]
+    assert read_string(deck.write_string()).write_string() == deck.write_string()
+
+
+def test_load_body_without_vector_has_no_direction_card() -> None:
+    kw = _only(read_string("*KEYWORD\n*LOAD_BODY_Z\n" + _i(9) + _f(1.0) + "\n*END\n"),
+               LoadBodyKeyword)
+    assert kw.get("v1") is None and len(kw.write()) == 2
 
 
 def _curves(*ids: int) -> str:

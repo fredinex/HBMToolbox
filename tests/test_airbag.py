@@ -217,7 +217,7 @@ def test_airbag_shell_reference_geometry_round_trips_in_every_option_form() -> N
         assert deck.write_string() == text, suffix
         if kw.is_id:
             assert kw["id"] == 10 and (kw["sx"], kw["sy"], kw["sz"]) == (2.0, 3.0, 4.0)
-            assert (kw["nido"], kw["iout"]) == (500, 1)
+            assert (kw["nid"], kw["iout"]) == (500, 1)
 
 
 def test_airbag_shell_reference_geometry_id_defaults_and_blank_pid() -> None:
@@ -227,7 +227,7 @@ def test_airbag_shell_reference_geometry_id_defaults_and_blank_pid() -> None:
         "       1               1       2       3       4\n*END\n")
     kw = deck.filter("*AIRBAG_SHELL_REFERENCE_GEOMETRY")[0]
     assert (kw["sx"], kw["sy"], kw["sz"], kw["iout"]) == (1.0, 1.0, 1.0, 0)
-    assert kw["nido"] is None
+    assert kw["nid"] is None
     assert kw.reference_shells() == [(1, 0, 1, 2, 3, 4)]
 
 
@@ -272,7 +272,7 @@ def test_airbag_shell_reference_geometry_follows_renumbering() -> None:
         + _SHELL_ROWS + "*END\n")
     kw = deck.filter("*AIRBAG_SHELL_REFERENCE_GEOMETRY")[0]
     ids.remap_ids([kw], ids.offset(100), kinds=[ids.NODE])
-    assert kw["nido"] == 101
+    assert kw["nid"] == 101
     assert kw.reference_shells() == [(1, 0, 101, 102, 103, 104),
                                      (2, 7, 102, 103, 105, 104)]
     ids.remap_ids([kw], ids.offset(1000), kinds=[ids.ELEMENT])

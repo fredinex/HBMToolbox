@@ -656,7 +656,7 @@ class MassProperties:
                 continue
             v = {k: self._read(kw.get(k)) or 0.0
                  for k in ("ixx", "ixy", "ixz", "iyy", "iyz", "izz", "mass")}
-            offsets = [self._read(kw.get(k)) or 0.0 for k in ("xoff", "yoff", "zoff")]
+            offsets = [self._read(kw.get(k)) or 0.0 for k in ("x_off", "y_off", "z_off")]
             csid = self._reader.integer(kw.get("csid")) or 0
             if any(np.isnan(x) for x in (*v.values(), *offsets)):
                 report.skip(label, "unresolved parameter")

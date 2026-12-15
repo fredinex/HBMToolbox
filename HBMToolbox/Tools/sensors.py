@@ -585,7 +585,7 @@ class SensorCheck:
                         add(SensorIssue("missing control", where,
                                         f"SENSOR({cid}) names a control that is not defined"))
             elif kw.name.upper().startswith("*TERMINATION_SENSOR"):
-                switch = _int(self.deck, kw.values.get("switid"))
+                switch = _int(self.deck, kw.values.get("swid"))
                 if switch and switch not in net.switches:
                     add(SensorIssue("missing switch", "*TERMINATION_SENSOR",
                                     f"uses switch {switch}, which is not defined"))

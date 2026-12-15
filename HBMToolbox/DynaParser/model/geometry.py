@@ -358,7 +358,15 @@ def _mirrored_option_rows(kw, conn, rows, ax: int, remap, copy: bool):
             elif attr == "elbow":
                 new["mn"] = remap(np.asarray(new["mn"], dtype=np.int64))
             yield attr, body, new
-    elif isinstance(kw, ElementSolidKeyword) and kw.ortho is not None:
+    elif isinstance(kw, ElementSolidKeyword) and (kw.ortho is not None
+                                                  or kw.scalar_nodes is not None):
+        if kw.scalar_nodes is not None:
+            new = taken(kw.scalar_nodes)
+            if copy:                # a copy needs scalar nodes of its own
+                new.update({f"ns{i}": np.zeros(len(rows), dtype=np.int64) for i in range(1, 9)})
+            yield "scalar_nodes", kw.scalar_nodes, new
+        if kw.ortho is None:
+            return
         new = taken(kw.ortho)
         # A2 = A3 = 0 makes A1 the angle BETA, which stays as it is (the thick
         # shell's BETA does too); otherwise a and v are global vectors.

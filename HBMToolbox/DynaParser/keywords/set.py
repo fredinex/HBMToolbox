@@ -1,7 +1,8 @@
 """The ``*SET_*`` keywords.
 
-All sets share a header card (``SID`` + four real attributes ``DA1..DA4`` + a
-``SOLVER`` string) and support the ``_TITLE`` option. The body differs:
+Most sets share a header card (``SID`` + four real attributes ``DA1..DA4`` + a
+``SOLVER`` string; node and segment sets add ``ITS``, solid sets have ``SID,
+SOLVER, ITS``) and support the ``_TITLE`` option. The body differs:
 
 * ``*SET_NODE`` / ``*SET_PART`` / ``*SET_SHELL`` -- a flat list of entity ids,
   eight per line (I10), stored as a numpy array. ``*SET_xxx`` and
@@ -37,6 +38,9 @@ _HEADER = Card(
     Field("da4", float, 10),
     Field("solver", str, 10),
 )
+#: Card 1 of a node set and a segment set: the common header plus ITS, the
+#: two-scale coupling type (R16 *SET_NODE, *SET_SEGMENT).
+_ITS_HEADER = Card(*_HEADER.fields, Field("its", int, 10))
 #: A solid set's card 1 is not the others': SOLVER sits in the second column,
 #: where every other set has DA1, and ITS (the two-scale coupling type) in the
 #: third (R16 *SET_SOLID). Read with the common header, ``MECH`` or ``EM`` there
@@ -488,6 +492,7 @@ class SetNodeKeyword(_SetListBase):
 
     keyword = "*SET_NODE_LIST"
     aliases = ["*SET_NODE", "*SET_NODE_COLLECT", "*SET_NODE_LIST_COLLECT"]
+    HEADER = _ITS_HEADER
 
     def has_node(self, nid: int) -> bool:
         """True if node ``nid`` is listed in the set."""
@@ -500,6 +505,7 @@ class SetNodeGenerateKeyword(_SetGenerateBase):
 
     keyword = "*SET_NODE_LIST_GENERATE"
     aliases = ["*SET_NODE_GENERATE"]
+    HEADER = _ITS_HEADER
 
 
 @register
@@ -521,6 +527,7 @@ class SetNodeGeneralKeyword(_SetGeneralBase):
     """
 
     keyword = "*SET_NODE_GENERAL"
+    HEADER = _ITS_HEADER
     OPTION_KINDS = {"NODE": "node", "PART": "part", "BOX": "box",
                     "SET_NODE": "node_set", "SET_SHELL": "shell_set",
                     "SET_SOLID": "solid_set", "SET_BEAM": "beam_set",
@@ -711,6 +718,7 @@ class SetSegmentKeyword(_SetBase):
         return self.header.get("sid")
 
     keyword = "*SET_SEGMENT"
+    HEADER = _ITS_HEADER
     FIELDS = [
         Field("n1", int, 10),
         Field("n2", int, 10),

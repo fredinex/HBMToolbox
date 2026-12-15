@@ -71,11 +71,12 @@ def test_a_row_drops_what_names_the_same_keyword():
     assert row_name("*SET_NODE_LIST_TITLE") == "*SET_NODE_LIST"     # the class name
     assert row_name("*CONSTRAINED_SPOTWELD_ID_FILTERED_FORCE") == \
         "*CONSTRAINED_SPOTWELD_FILTERED_FORCE"
-    # The registry lists every order of the options; they are one row.
-    assert row_name("*PART_INERTIA_CONTACT") == row_name("*PART_CONTACT_INERTIA")
     # Read into the class of a keyword its name begins with, it is that
-    # keyword with options -- set in its editor, not a row of their own.
+    # keyword with options -- set in its editor, not a row of their own; every
+    # order of the options is the same row.
     from HBMToolbox.DynaParser.core.registry import resolve
+    assert row_name("*PART_INERTIA_CONTACT", resolve("*PART_INERTIA_CONTACT")[0]) == \
+        row_name("*PART_CONTACT_INERTIA", resolve("*PART_CONTACT_INERTIA")[0])
     for name, row in (("*NODE_THICKNESS_SET_GENERATE", "*NODE_THICKNESS"),
                       ("*PART_INERTIA_CONTACT", "*PART"),
                       ("*ELEMENT_SHELL_THICKNESS", "*ELEMENT_SHELL"),

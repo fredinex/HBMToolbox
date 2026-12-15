@@ -407,7 +407,7 @@ def test_element_inertia_reads_its_offset_card_only_under_the_option() -> None:
               + _c(150.0, 0.0, 0.0, 200.0, 0.0, 250.0, 2.5)
               + _c(0.0, 10.0, 0.0) + "*END\n")
     deck = DynaParser.read_string(offset)
-    assert deck.filter("*ELEMENT_INERTIA")[0].yoff == 10.0
+    assert deck.filter("*ELEMENT_INERTIA")[0].y_off == 10.0
     assert deck.write_string() == offset
 
 
@@ -776,11 +776,58 @@ def test_a_malformed_two_card_block_is_refused(body) -> None:
         DynaParser.read_string("*KEYWORD\n*ELEMENT_SOLID\n" + "\n".join(body) + "\n*END\n")
 
 
+def _dof_card(*nodes: int) -> str:
+    return " " * 16 + "".join(f"{n:>8}" for n in nodes)
+
+
+def test_the_dof_option_reads_a_scalar_node_card_per_solid() -> None:
+    src = ("*KEYWORD\n*ELEMENT_SOLID_DOF\n"
+           + _card(1, 1, 1, 2, 3, 4, 5, 6, 7, 8) + "\n"
+           + _dof_card(101, 102, 103, 104, 105, 106, 107, 108) + "\n"
+           + _card(2, 1, 1, 2, 3, 4, 5, 6, 7, 8) + "\n" + _dof_card(201, 202) + "\n*END\n")
+    deck = DynaParser.read_string(src)
+    assert deck.unsupported_names == []
+    [solid] = deck.filter("*ELEMENT_SOLID")
+    assert solid.is_dof and solid.ids.tolist() == [1, 2]
+    assert solid.scalar_nodes.column("ns1").tolist() == [101, 201]
+    assert solid.scalar_nodes.column("ns8").tolist() == [108, 0]
+    assert solid.ortho is None
+    # a short card is written whole: the unused scalar nodes as zeros
+    assert deck.write_string().splitlines()[-2] == _dof_card(201, 202, 0, 0, 0, 0, 0, 0)
+
+
+@pytest.mark.parametrize("name", ["*ELEMENT_SOLID_ORTHO_DOF", "*ELEMENT_SOLID_DOF_ORTHO"])
+def test_ortho_and_dof_stack_in_the_manuals_card_order(name) -> None:
+    src = (f"*KEYWORD\n{name}\n" + _card(1, 1, 1, 2, 3, 4, 5, 6, 7, 8) + "\n"
+           + f"{1.0:>16}{0.0:>16}{0.0:>16}\n{0.0:>16}{1.0:>16}{0.0:>16}\n"
+           + _dof_card(101, 102, 103, 104, 105, 106, 107, 108) + "\n*END\n")
+    deck = DynaParser.read_string(src)
+    [solid] = deck.filter("*ELEMENT_SOLID")
+    assert solid.ortho.column("d2").tolist() == [1.0]
+    assert solid.scalar_nodes.column("ns3").tolist() == [103]
+    assert deck.write_string() == src
+
+
+def test_a_two_card_dof_solid_and_its_scalar_nodes_are_node_references() -> None:
+    src = ("*KEYWORD\n*ELEMENT_SOLID_DOF\n" + _card(1, 1) + "\n" + _card(1, 2, 3, 4, 5, 6, 7, 8)
+           + "\n" + _dof_card(101, 102, 103, 104, 105, 106, 107, 108) + "\n*END\n")
+    deck = DynaParser.read_string(src)
+    [solid] = deck.filter("*ELEMENT_SOLID")
+    assert solid.two_card and solid.scalar_nodes.column("ns2").tolist() == [102]
+    assert deck.write_string() == src
+
+
+def test_a_dof_block_cut_off_mid_element_is_refused() -> None:
+    with pytest.raises(ValueError):
+        DynaParser.read_string("*KEYWORD\n*ELEMENT_SOLID_DOF\n"
+                               + _card(1, 1, 1, 2, 3, 4, 5, 6, 7, 8) + "\n*END\n")
+
+
 def test_an_unregistered_solid_option_is_kept_raw() -> None:
-    deck = DynaParser.read_string("*KEYWORD\n*ELEMENT_SOLID_DOF\n" + _card(1, 1) + "\n"
+    deck = DynaParser.read_string("*KEYWORD\n*ELEMENT_SOLID_H20\n" + _card(1, 1) + "\n"
                                   + _card(1, 2, 3, 4, 5, 6, 7, 8) + "\n*END\n")
-    assert deck.unsupported_names == ["*ELEMENT_SOLID_DOF"]
-    assert "*ELEMENT_SOLID_DOF\n" + _card(1, 1) in deck.write_string()
+    assert deck.unsupported_names == ["*ELEMENT_SOLID_H20"]
+    assert "*ELEMENT_SOLID_H20\n" + _card(1, 1) in deck.write_string()
 
 
 @pytest.mark.skipif(not DynaParser.rust_available(), reason="Rust backend not built")
@@ -884,3 +931,14 @@ def test_define_sd_orientation_is_read_with_its_nodes() -> None:
     kw = DynaParser.read_string(_discrete_with_orientation(4)).filter(
         "*DEFINE_SD_ORIENTATION")[0]
     assert (kw.vid, kw.iop, kw.zt, kw.nid1, kw.nid2) == (4, 1, 1.0, 0, 0)
+
+
+def test_dof_solid_scalar_nodes_are_node_references() -> None:
+    src = ("*KEYWORD\n*NODE\n" + "".join(f"{n:>8}{0.0:>16}{0.0:>16}{0.0:>16}\n"
+                                          for n in (1, 2, 3, 4, 5, 6, 7, 8, 101))
+           + "*ELEMENT_SOLID_DOF\n" + _card(1, 1, 1, 2, 3, 4, 5, 6, 7, 8) + "\n"
+           + _dof_card(101) + "\n*END\n")
+    deck = DynaParser.read_string(src)
+    deck.renumber_references("node", 101, 1101)
+    [solid] = deck.filter("*ELEMENT_SOLID")
+    assert solid.scalar_nodes.column("ns1").tolist() == [1101]

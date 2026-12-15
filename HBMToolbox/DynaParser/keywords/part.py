@@ -7,7 +7,6 @@ heading is exposed as ``keyword.title``.
 
 from __future__ import annotations
 
-import itertools
 import re
 
 import numpy as np
@@ -19,30 +18,20 @@ from ..core.registry import register
 from ..core.structured import CardKeyword
 from ..core.table import TableBody
 
-#: The ``*PART`` keyword options this module models. ``_AVERAGED`` (OPTION5) adds
-#: no card -- it only tells the solver to average strain over a line of truss
-#: elements -- so it is a name-borne flag, like the others are name-gated.
-_PART_OPTIONS = ("_INERTIA", "_CONTACT", "_PRINT", "_AVERAGED")
-
-
-def _part_option_aliases() -> list[str]:
-    """Every ``*PART_*`` name handled here: the modelled options, in any order.
-
-    The manual (Vol. I, ``*PART``) states the options "may be specified in any
-    order on the *PART card", so ``*PART_CONTACT_INERTIA`` is as valid as
-    ``*PART_INERTIA_CONTACT``. Resolution is by exact name, so every ordering
-    needs its own entry; parsing and writing already key off substring presence
-    and emit the cards in LS-DYNA card order, so they are order-agnostic already.
-
-    Generated rather than hand-listed because the count is combinatorial. Only the
-    modelled options are generated: registering a blanket ``*PART_`` family would
-    also swallow the *separate* keywords ``*PART_MOVE``, ``*PART_COMPOSITE``,
-    ``*PART_DUPLICATE``, ``*PART_ANNEAL`` and friends, which have entirely
-    different layouts and would be silently mis-parsed as a plain part.
-    """
-    return ["*PART" + "".join(combo)
-            for count in range(1, len(_PART_OPTIONS) + 1)
-            for combo in itertools.permutations(_PART_OPTIONS, count)]
+#: The ``*PART`` keyword options, in the manual's OPTION1..OPTION6 order. Only
+#: ``_INERTIA``, ``_REPOSITION``, ``_CONTACT``, ``_PRINT``, ``_ATTACHMENT_NODES``
+#: and ``_FIELD`` add cards; ``_AVERAGED`` adds none -- it only tells the solver
+#: to average strain over a line of truss elements -- so it is a name-borne flag.
+#: The options combine in any order (``*PART_CONTACT_INERTIA`` is
+#: ``*PART_INERTIA_CONTACT``); the registry matches any run of them, and the
+#: cards are written in the manual's card order whatever order the name has.
+#: Declared as options rather than registered as one alias per ordering (the
+#: count is factorial), and not as a blanket ``*PART_`` family, which would also
+#: swallow the *separate* keywords ``*PART_MOVE``, ``*PART_COMPOSITE``,
+#: ``*PART_DUPLICATE``, ``*PART_ANNEAL`` and friends, which have entirely
+#: different layouts.
+_PART_OPTIONS = ("_INERTIA", "_REPOSITION", "_CONTACT", "_PRINT",
+                 "_ATTACHMENT_NODES", "_AVERAGED", "_FIELD")
 
 #: LS-PrePost part-colour comment: ``$PR_PART_COL <pid> <colorcode>``. The pid is
 #: a decimal id; the colour code is kept as a raw token (it may be hexadecimal,
@@ -56,7 +45,8 @@ _PART_COL_MARK = "$PR_PART_COL"
 
 @register
 class PartKeyword(CardKeyword):
-    """``*PART`` (+ ``_INERTIA`` / ``_CONTACT`` / ``_PRINT`` options).
+    """``*PART`` (+ ``_INERTIA`` / ``_REPOSITION`` / ``_CONTACT`` / ``_PRINT`` /
+    ``_ATTACHMENT_NODES`` / ``_FIELD`` options).
 
     A part has a mandatory heading line (``keyword.title``) and the part card.
     The name-gated options add cards after it, in the LS-DYNA card order:
@@ -65,18 +55,24 @@ class PartKeyword(CardKeyword):
       (``XC, YC, ZC, TM, IRCS, NODEID``), the inertia tensor (``IXX..IZZ``) and
       initial velocities (``VTX..VRZ``); plus a local-system card
       (``XL..ZLIP, CID``) when ``IRCS = 1``.
+    * ``_REPOSITION`` -- one card (``CMSN, MDEP, MOVOPT``) tying the part to a
+      CAL3D / MADYMO component that moves it.
     * ``_CONTACT`` -- a contact-parameters card (``FS, FD, DC, VC, OPTT, SFT,
       SSF, CPARM8``).
     * ``_PRINT`` -- a single print-flag card (``PRBF``) for rbdout / matsum.
+    * ``_ATTACHMENT_NODES`` -- one card (``ANSID``), the node set whose nodes
+      are the rigid body's attachment nodes.
+    * ``_FIELD`` -- one card (``FIDBO``), the field of baseline orientation
+      vectors.
     * ``_AVERAGED`` -- a flag with **no card**: the part's truss elements act as
       one continuous "macro-element", with the average axial force applied to all
       of them and the time step taken from their total length.
 
     Options may combine (e.g. ``*PART_INERTIA_CONTACT``) and, as the manual
     allows, may appear in any order (``*PART_CONTACT_INERTIA`` is the same
-    keyword); every ordering is registered by :func:`_part_option_aliases`.
+    keyword); the registry matches any run of :data:`_PART_OPTIONS`.
     Detection is by name, and the cards are always emitted in LS-DYNA card order
-    regardless of the order in the name. Any further option cards are preserved
+    regardless of the order in the name. Any further cards are preserved
     verbatim.
 
     Examples
@@ -90,7 +86,7 @@ class PartKeyword(CardKeyword):
     compare_collections = {"extra": "position"}
 
     keyword = "*PART"
-    aliases = _part_option_aliases()
+    OPTIONS = _PART_OPTIONS
     HAS_HEADING = True
     # Each part is written under its own ``*PART`` keyword line (a part's
     # mandatory heading makes merging several under one header ambiguous).
@@ -144,12 +140,18 @@ class PartKeyword(CardKeyword):
         Field("cparm8", number, 10),
     )
     PRINT_CARD = Card(Field("prbf", int, 10))
+    REPOSITION_CARD = Card(Field("cmsn", int, 10), Field("mdep", int, 10),
+                           Field("movopt", int, 10))
+    ATTACHMENT_NODES_CARD = Card(Field("ansid", int, 10))
+    FIELD_CARD = Card(Field("fidbo", int, 10))
     #: Editor metadata: which cards each option adds (in card order). The parser
     #: keys the options off the keyword *name* (see :attr:`is_inertia` /
     #: :attr:`is_contact` / :attr:`is_print` and :meth:`write`), so this is only
     #: read by the GUI's generic keyword editor.
-    OPTION_CARDS = {"_INERTIA": INERTIA_CARDS, "_CONTACT": [CONTACT_CARD],
-                    "_PRINT": [PRINT_CARD]}
+    OPTION_CARDS = {"_INERTIA": INERTIA_CARDS, "_REPOSITION": [REPOSITION_CARD],
+                    "_CONTACT": [CONTACT_CARD], "_PRINT": [PRINT_CARD],
+                    "_ATTACHMENT_NODES": [ATTACHMENT_NODES_CARD],
+                    "_FIELD": [FIELD_CARD]}
 
     def __init__(self, name, values, title=None, extra=None, color=None) -> None:
         super().__init__(name, values, title)
@@ -175,10 +177,9 @@ class PartKeyword(CardKeyword):
             if first < len(data) and \
                     whole(cls.INERTIA_CARDS[0].parse(data[first]).get("ircs")) == 1:
                 length += 1
-        if "_CONTACT" in upper:
-            length += 1
-        if "_PRINT" in upper:
-            length += 1
+        for suffix in ("_REPOSITION", "_CONTACT", "_PRINT", "_ATTACHMENT_NODES", "_FIELD"):
+            if suffix in upper:
+                length += 1
         return length
 
     @classmethod
@@ -276,6 +277,18 @@ class PartKeyword(CardKeyword):
         return "_PRINT" in self.name.upper()
 
     @property
+    def is_reposition(self) -> bool:
+        return "_REPOSITION" in self.name.upper()
+
+    @property
+    def is_attachment_nodes(self) -> bool:
+        return "_ATTACHMENT_NODES" in self.name.upper()
+
+    @property
+    def is_field(self) -> bool:
+        return "_FIELD" in self.name.upper()
+
+    @property
     def is_averaged(self) -> bool:
         """True for the ``_AVERAGED`` option (a flag; it carries no card)."""
         return "_AVERAGED" in self.name.upper()
@@ -311,17 +324,24 @@ class PartKeyword(CardKeyword):
             index += 1
 
         upper = name.upper()
-        # Option cards follow in LS-DYNA card order: INERTIA (3-6), CONTACT (8),
-        # PRINT (9). The local-system inertia card is present only when IRCS = 1.
+        # Option cards follow in LS-DYNA card order: INERTIA (3-6), REPOSITION
+        # (7), CONTACT (8), PRINT (9), ATTACHMENT_NODES (10), FIELD (11). The
+        # local-system inertia card is present only when IRCS = 1.
         if "_INERTIA" in upper:
             for card in cls.INERTIA_CARDS:
                 take(card)
             if whole(values.get("ircs")) == 1:
                 take(cls.INERTIA_LOCAL_CARD)
+        if "_REPOSITION" in upper:
+            take(cls.REPOSITION_CARD)
         if "_CONTACT" in upper:
             take(cls.CONTACT_CARD)
         if "_PRINT" in upper:
             take(cls.PRINT_CARD)
+        if "_ATTACHMENT_NODES" in upper:
+            take(cls.ATTACHMENT_NODES_CARD)
+        if "_FIELD" in upper:
+            take(cls.FIELD_CARD)
         return cls(name, values, title, data[index:])
 
     def write(self) -> list[str]:
@@ -336,10 +356,16 @@ class PartKeyword(CardKeyword):
                 lines.append(card.format(self.values))
             if whole(self.values.get("ircs")) == 1:
                 lines.append(self.INERTIA_LOCAL_CARD.format(self.values))
+        if self.is_reposition:
+            lines.append(self.REPOSITION_CARD.format(self.values))
         if self.is_contact:
             lines.append(self.CONTACT_CARD.format(self.values))
         if self.is_print:
             lines.append(self.PRINT_CARD.format(self.values))
+        if self.is_attachment_nodes:
+            lines.append(self.ATTACHMENT_NODES_CARD.format(self.values))
+        if self.is_field:
+            lines.append(self.FIELD_CARD.format(self.values))
         lines.extend(self.extra.write())
         return lines
 
@@ -398,6 +424,8 @@ class PartCompositeKeyword(PartKeyword):
 
     keyword = "*PART_COMPOSITE"
     aliases = _composite_aliases()[1:]
+    #: Its options are spelled out in :attr:`aliases`; *PART's are not its own.
+    OPTIONS = ()
     GROUPABLE = False
     SHELL_CARD = Card(Field("pid", int, 10), Field("elform", int, 10), Field("shrf", float, 10),
                       Field("nloc", float, 10), Field("marea", float, 10),
@@ -464,6 +492,8 @@ class PartCompositeKeyword(PartKeyword):
     @property
     def is_averaged(self) -> bool:
         return False
+
+    is_reposition = is_attachment_nodes = is_field = is_averaged
 
     @classmethod
     def _part_card(cls, name: str) -> Card:

@@ -42,6 +42,31 @@ of the items below are largely a matter of doing the same.
       an angle or a factor depending on the option; the catalog marks them for
       review (harmless between millimetre systems).
 
+- [ ] **R16 options and cards not modelled (manual check, 2026-12-15).** Each is kept verbatim
+      or read as unsupported today:
+      - Contact cards 1 and 3 keep the older names (`ssid`/`msid`/`sstyp`/`mstyp`/`sboxid`/
+        `mboxid`/`spr`/`mpr`, `sfs`/`sfm`/`sst`/`mst`/`sfst`/`sfmt`). R16 calls them SURFA,
+        SURFB, ... and SFSA, SFSB, ...; the defaults extractor maps them on purpose.
+      - Sections:
+        - `_EFG`, `_SPG`, `_XFEM`.
+        - User elements (ELFORM 101-105): their extra cards are read as the next section.
+        - `*SECTION_BEAM` ELFORM 6 with `*MAT_146` (DOFN1/DOFN2 read as CA/OFFSET).
+      - Parts: `*PART_ADAPTIVE_FAILURE`, `_ANNEAL`, `_DUPLICATE`, `_MODES`, `_STACKED_ELEMENTS`.
+      - Initial state: `*INITIAL_STRESS/STRAIN_TSHELL`.
+      - Loads: `*LOAD_NODE_SET_ONCE`, `*LOAD_BODY_POROUS`.
+      - Elements: solid higher-order options (H20, H27, TET4TOTET10, ...).
+      - Parameters and includes:
+        - `*PARAMETER_LOCAL/_MUTABLE/_NOECHO/_DUPLICATION/_TYPE`.
+        - `*INCLUDE_BINARY/_NASTRAN/_TRIM` and the other include forms.
+      - Database:
+        - The ASCII database options `_MASS_PROPERTIES` and `_FILTER`.
+        - Named fields for `*DATABASE_EXTENT_D3PART` cards 2-3.
+      - Joints: the joint types' `_LOCAL` / `_FAILURE`.
+      - Damping: `*DAMPING_STRUCTURAL` / `_RELATIVE`.
+      - `*SENSOR_CPM_AIRBAG` and the other `*TERMINATION_*` keywords.
+      - EOS and materials: the EOS forms other than Gruneisen, and the many materials not
+        implemented.
+
 ## Tools
 
 The first item is a contact the enforcement leaves slightly inside its gap,

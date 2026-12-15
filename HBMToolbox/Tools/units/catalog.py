@@ -1221,8 +1221,14 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
     # -- sections ------------------------------------------------------------ #
     "*SECTION_SHELL": {
         "shrf": N, "propt": N, "qr": N, "nloc": N, "idof": N, "thkscl": N,
+        "ithelfm": N,
         "t1": L, "t2": L, "t3": L, "t4": L, "marea": AD,
         **{f"b{i}": N for i in range(1, 9)},          # ply angles
+    },
+    "*SECTION_SOLID": {
+        # COHOFF is a position between the faces (-1 to 1); the gasket and
+        # cohesive thicknesses are lengths.
+        "cohoff": N, "gaskett": L, "cohthk": L,
     },
     "*SECTION_TSHELL": {
         "shrf": N, "propt": N, "qr": N, "tshear": N,
@@ -1233,6 +1239,9 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
         # Card 2, whose columns depend on ELFORM. The names do not collide
         # across the forms, so one map covers all of them.
         "ts1": L, "ts2": L, "tt1": L, "tt2": L, "nsloc": N, "ntloc": N,
+        # A standard cross section (STYPE): its dimensions, and the flag that
+        # asks for the shear area to be worked out.
+        **{f"d{i}": L for i in range(1, 7)}, "asa": N,
         "a": A, "iss": I4, "itt": I4, "j": I4, "sa": A, "ist": N, "itorm": N,
         "rampt": T, "stress": STR,
         "vol": VOL, "iner": INER, "ca": A, "offset": L,
@@ -1459,7 +1468,7 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
     "*LOAD_NODE_POINT": {"sf": N},
     "*LOAD_RIGID_BODY": {"sf": N},
     "*LOAD_SHELL_ELEMENT": {"sf": N, "at": T},
-    "*LOAD_BODY_X": {"sf": N, "xc": L, "yc": L, "zc": L},
+    "*LOAD_BODY_X": {"sf": N, "xc": L, "yc": L, "zc": L, "v1": N, "v2": N, "v3": N},
 
     # -- elements ------------------------------------------------------------ #
     # The beam's option cards. PARM1..PARM5 are the one place in this table
@@ -1488,7 +1497,7 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
     },
     "*ELEMENT_INERTIA": {
         **{name: INER for name in ("ixx", "ixy", "ixz", "iyy", "iyz", "izz")},
-        "mass": M, "xoff": L, "yoff": L, "zoff": L,
+        "mass": M, "x_off": L, "y_off": L, "z_off": L,
     },
     "*ELEMENT_SEATBELT_SENSOR": {
         # One entry per sensor type: an acceleration held over a time, a
@@ -1607,7 +1616,7 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
     "*DEFINE_TRANSFORMATION": {**{f"a{i}": REVIEW for i in range(1, 8)},
                                **{f"m{r}{c}": REVIEW for r in range(1, 5)
                                   for c in range(1, 5)}},
-    "*INCLUDE_TRANSFORM": {"fctmas": N, "fcttim": N, "fctlen": N, "fcttem": N},
+    "*INCLUDE_TRANSFORM": {"fctmas": N, "fcttim": N, "fctlen": N, "fcttem": N, "fctchg": N},
 
     # -- control, database, damping ------------------------------------------ #
     "*CONTROL_TERMINATION": {

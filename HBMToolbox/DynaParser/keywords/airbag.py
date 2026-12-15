@@ -384,9 +384,10 @@ class AirbagShellReferenceGeometryKeyword(Keyword):
     viewer, and a shell id appearing here is a reference, not a duplicate.
 
     ``_ID``
-        adds a leading card ``ID, SX, SY, SZ, NIDO, IOUT``, the one of
-        :class:`AirbagReferenceGeometryKeyword` (parsed into :attr:`values`; a
-        blank ``NIDO`` means the first node of this keyword).
+        adds a leading card ``ID, SX, SY, SZ, NID, IOUT``, that of
+        :class:`AirbagReferenceGeometryKeyword` with the origin node named
+        ``NID`` (parsed into :attr:`values`; blank means the first node of this
+        keyword).
     ``_RDT``
         a flag only (no card): base the time step on the reference geometry.
 
@@ -405,8 +406,16 @@ class AirbagShellReferenceGeometryKeyword(Keyword):
     keyword = "*AIRBAG_SHELL_REFERENCE_GEOMETRY"
     LIST_TRUNCATES_ON_BLANK = True  # one shell per line; a blank truncates the list
 
-    #: The ``_ID`` card is the sibling's -- one definition, not a copy to drift.
-    ID_CARD = AirbagReferenceGeometryKeyword.ID_CARD
+    #: The ``_ID`` card: the sibling's, except that the manual names the origin
+    #: node ``NID`` here and ``NIDO`` there.
+    ID_CARD = Card(
+        Field("id", int, 10),
+        Field("sx", float, 10, default=1.0),
+        Field("sy", float, 10, default=1.0),
+        Field("sz", float, 10, default=1.0),
+        Field("nid", int, 10),
+        Field("iout", int, 10, default=0),
+    )
     #: Shell cards -- the ``*ELEMENT_SHELL`` layout (I8 each, 10-column format).
     FIELDS = [Field("eid", int, 8), Field("pid", int, 8),
               Field("n1", int, 8), Field("n2", int, 8),

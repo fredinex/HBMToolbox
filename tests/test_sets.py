@@ -333,3 +333,12 @@ def test_set_lists_written_free_format_read() -> None:
         "*SET_NODE_LIST_GENERATE\n8\n10,12\n*END\n")
     assert deck.filter("*SET_NODE_LIST")[0].ids.tolist() == [1, 2, 3, 4]
     assert deck.filter("*SET_NODE_LIST_GENERATE")[0].ranges == [(10, 12)]
+
+
+def test_node_and_segment_sets_have_the_its_header_field() -> None:
+    # R16: card 1 of *SET_NODE and *SET_SEGMENT is SID, DA1..DA4, SOLVER, ITS.
+    head = "         5" + "       0.0" * 4 + "      MECH         1\n"
+    deck = DynaParser.read_string("*KEYWORD\n*SET_NODE_LIST\n" + head
+                                  + "         1         2\n*END\n")
+    kw = deck.filter("*SET_NODE")[0]
+    assert kw.sid == 5 and kw.header["its"] == 1

@@ -381,8 +381,12 @@ class ElementSolidKeyword(_ElementKeyword):
     directions: A1..A3, the vector *a* -- or, when A2 and A3 are both zero, A1
     alone as the angle BETA -- and D1..D3, the vector *v* that spans the a-b
     plane with it. Both are read into the one row-parallel table :attr:`ortho`
-    (``a1``..``a3``, ``d1``..``d3``), ``None`` without the option. The higher-order
-    solids (N11 and up) and ``_DOF`` are not modelled.
+    (``a1``..``a3``, ``d1``..``d3``), ``None`` without the option. ``_DOF``
+    adds a last card of up to eight scalar nodes (NS1..NS8, in the columns of
+    N3..N10), read into :attr:`scalar_nodes` (``ns1``..``ns8``), ``None``
+    without the option; it follows the ``_ORTHO`` cards whatever order the
+    options are named in. The higher-order solids (N11 and up) and the other
+    options are not modelled; such a keyword is kept verbatim.
 
     Examples
     --------
@@ -415,8 +419,15 @@ class ElementSolidKeyword(_ElementKeyword):
     ORTHO_A_FIELDS = [Field(f"a{i}", float, 16) for i in range(1, 4)]
     ORTHO_D_FIELDS = [Field(f"d{i}", float, 16) for i in range(1, 4)]
     ORTHO_FIELDS = ORTHO_A_FIELDS + ORTHO_D_FIELDS
+    #: The ``_DOF`` card: NS1..NS8 behind two blank columns (declared text, as
+    #: the shell's, so the numeric fast writer does not print them as 0).
+    DOF_FIELDS = [Field("blank1", str, 8, reserved=True),
+                  Field("blank2", str, 8, reserved=True),
+                  *(Field(f"ns{i}", int, 8) for i in range(1, 9))]
+    #: The option tokens the registry resolves against this class, in any order.
+    OPTIONS = ("_ORTHO", "_DOF")
 
-    def __init__(self, name, table, ortho=None, two_card=False) -> None:
+    def __init__(self, name, table, ortho=None, two_card=False, scalar_nodes=None) -> None:
         super().__init__(name, table)
         #: Whether the block is the manual's two-card layout (EID, PID / N1..N10),
         #: and so written back as one. A block with ten node columns always is.
@@ -432,10 +443,21 @@ class ElementSolidKeyword(_ElementKeyword):
         if ortho is None and self.is_ortho:
             self.ortho = TableBody.from_columns(
                 self.ORTHO_FIELDS, {f.name: [0.0] * len(table) for f in self.ORTHO_FIELDS})
+        #: The per-element scalar nodes, when ``_DOF`` is used (0: LS-DYNA makes them).
+        self.scalar_nodes = scalar_nodes
+        if scalar_nodes is None and self.is_dof:
+            blank = [""] * len(table)
+            self.scalar_nodes = TableBody.from_columns(
+                self.DOF_FIELDS, {f.name: ([0] * len(table) if f.ftype is int else blank)
+                                  for f in self.DOF_FIELDS})
 
     @property
     def is_ortho(self) -> bool:
         return "_ORTHO" in self.name.upper()
+
+    @property
+    def is_dof(self) -> bool:
+        return "_DOF" in self.name.upper()
 
     @classmethod
     def _is_card1(cls, line: str) -> bool:
@@ -456,13 +478,19 @@ class ElementSolidKeyword(_ElementKeyword):
         first = _first_data_line(body_lines)
         if first is not None and cls._is_card1(first):
             return cls._read_two_card(name, body_lines, ortho)
-        if not ortho:
+        dof = "_DOF" in name.upper()
+        if not ortho and not dof:
             return cls(name, TableBody.parse(cls.FIELDS, body_lines))
         body_lines = as_lines(body_lines)
         data = [ln for ln in body_lines if ln.strip() and not ln.lstrip().startswith("$")]
-        _check_interleaved(name, len(data), 3, ("connectivity", "a", "v"))
-        conn = TableBody.parse(cls.FIELDS, data[0::3])
-        return cls(name, conn, cls._ortho_table(data[1::3], data[2::3], len(conn)))
+        step = 1 + (2 if ortho else 0) + (1 if dof else 0)
+        cards = ("connectivity", *(("a", "v") if ortho else ()),
+                 *(("scalar nodes",) if dof else ()))
+        _check_interleaved(name, len(data), step, cards)
+        conn = TableBody.parse(cls.FIELDS, data[0::step])
+        directions = cls._ortho_table(data[1::step], data[2::step], len(conn)) if ortho else None
+        scalars = TableBody.parse(cls.DOF_FIELDS, data[step - 1::step]) if dof else None
+        return cls(name, conn, directions, scalar_nodes=scalars)
 
     @classmethod
     def _ortho_table(cls, a_lines, d_lines, n) -> TableBody:
@@ -482,8 +510,10 @@ class ElementSolidKeyword(_ElementKeyword):
         """
         body_lines = as_lines(body_lines)
         data = [ln for ln in body_lines if ln.strip() and not ln.lstrip().startswith("$")]
-        step = 4 if ortho else 2
-        cards = ("EID/PID", "N1..N10") + (("a", "v") if ortho else ())
+        dof = "_DOF" in name.upper()
+        step = 2 + (2 if ortho else 0) + (1 if dof else 0)
+        cards = ("EID/PID", "N1..N10") + (("a", "v") if ortho else ()) + \
+            (("scalar nodes",) if dof else ())
         _check_interleaved(name, len(data), step, cards)
         for index, line in enumerate(data[0::step], 1):
             if not cls._is_card1(line):
@@ -498,20 +528,27 @@ class ElementSolidKeyword(_ElementKeyword):
         columns = {**head.columns, **{f.name: nodes.columns[f.name] for f in fields[2:]}}
         table = TableBody(fields, columns, len(head))
         directions = cls._ortho_table(data[2::step], data[3::step], len(head)) if ortho else None
-        return cls(name, table, directions, two_card=True)
+        scalars = TableBody.parse(cls.DOF_FIELDS, data[step - 1::step]) if dof else None
+        return cls(name, table, directions, two_card=True, scalar_nodes=scalars)
 
     # -- the option table, kept in step with the rows ---------------------------
     def option_tables(self) -> dict[str, TableBody]:
-        """The ``_ORTHO`` table by attribute, or nothing without the option."""
-        return {} if self.ortho is None else {"ortho": self.ortho}
+        """The ``_ORTHO`` and ``_DOF`` tables by attribute (none without the options)."""
+        tables = {}
+        if self.ortho is not None:
+            tables["ortho"] = self.ortho
+        if self.scalar_nodes is not None:
+            tables["scalar_nodes"] = self.scalar_nodes
+        return tables
 
     def sync_option_rows(self) -> None:
         """Pad :attr:`ortho` to :attr:`table` with zero rows (BETA 0: no rotation)."""
-        if self.ortho is None:
-            return
-        short = len(self.table) - len(self.ortho)
+        short = len(self.table) - len(self.ortho) if self.ortho is not None else 0
         if short > 0:
             self.ortho = self.ortho.appended({"a1": [0.0] * short})
+        short = len(self.table) - len(self.scalar_nodes) if self.scalar_nodes is not None else 0
+        if short > 0:
+            self.scalar_nodes = self.scalar_nodes.appended({"ns1": [0] * short})
 
     @property
     def layout_key(self):
@@ -522,12 +559,13 @@ class ElementSolidKeyword(_ElementKeyword):
     def write_body_text(self) -> str | None:
         # _ORTHO and the two-card layout interleave several cards per element:
         # no bulk path for them.
-        if self.ortho is not None or self.two_card:
+        if self.ortho is not None or self.scalar_nodes is not None or self.two_card:
             return None
         return super().write_body_text()
 
     def write(self) -> list[str]:
-        if (self.ortho is None and not self.two_card) or len(self.table) == 0:
+        if (self.ortho is None and self.scalar_nodes is None and not self.two_card) \
+                or len(self.table) == 0:
             return super().write()
         if self.two_card:
             cards = [self.table.write(self.FIELDS[:2]), self.table.write(self.FIELDS[2:])]
@@ -535,6 +573,8 @@ class ElementSolidKeyword(_ElementKeyword):
             cards = [self.table.write(self._fields_to_write())]
         if self.ortho is not None:
             cards += [self.ortho.write(self.ORTHO_A_FIELDS), self.ortho.write(self.ORTHO_D_FIELDS)]
+        if self.scalar_nodes is not None:
+            cards.append(self.scalar_nodes.write(self.DOF_FIELDS))
         lines = [self.name]
         for element in zip(*cards, strict=True):
             lines += element
@@ -1287,7 +1327,7 @@ class ElementInertiaKeyword(CardKeyword):
     ...     ["       7     101       0",
     ...      "     150.0       0.0       0.0     200.0       0.0     250.0       2.5",
     ...      "       0.0      10.0       0.0"])
-    >>> kw.eid, kw.nid, kw.mass, kw.yoff
+    >>> kw.eid, kw.nid, kw.mass, kw.y_off
     (7, 101, 2.5, 10.0)
     """
 
@@ -1306,8 +1346,8 @@ class ElementInertiaKeyword(CardKeyword):
         ),
     ]
     #: The ``_OFFSET`` card: where the inertia sits relative to its node.
-    OFFSET_CARD = Card(Field("xoff", float, 10), Field("yoff", float, 10),
-                       Field("zoff", float, 10))
+    OFFSET_CARD = Card(Field("x_off", float, 10), Field("y_off", float, 10),
+                       Field("z_off", float, 10))
 
     @classmethod
     def _cards_for(cls, name: str) -> list[Card]:

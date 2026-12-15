@@ -14,10 +14,11 @@ from ..core.structured import CardKeyword
 
 @register
 class TerminationSensorKeyword(CardKeyword):
-    """``*TERMINATION_SENSOR`` -- end the run when switch ``SWITID`` (a
-    ``*SENSOR_SWITCH``) flips. Several may share one block.
+    """``*TERMINATION_SENSOR`` -- end the run when switch ``SWID`` (a
+    ``*SENSOR_SWITCH``) flips. Only one is effective: when several are given
+    (several keywords, or several cards in one block) the last one counts.
 
-    >>> [k["switid"] for k in TerminationSensorKeyword.read_block(
+    >>> [k["swid"] for k in TerminationSensorKeyword.read_block(
     ...     "*TERMINATION_SENSOR", "*TERMINATION_SENSOR", ["      1000", "      1001"])]
     [1000, 1001]
     """
@@ -25,4 +26,4 @@ class TerminationSensorKeyword(CardKeyword):
     keyword = "*TERMINATION_SENSOR"
     identity_fields = ()
     GROUPABLE = False
-    CARDS = [Card(Field("switid", int, 10))]
+    CARDS = [Card(Field("swid", int, 10))]
