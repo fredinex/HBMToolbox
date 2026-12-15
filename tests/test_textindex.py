@@ -74,3 +74,14 @@ def test_a_large_block_is_only_counted() -> None:
     block = b"*SET_NODE_LIST\n       100\n" + b"         1         2\n" * 10
     assert block_label(block).entries == ((100, None),)
     assert block_label(block, max_bytes=50) == BlockLabel(rows=11)
+
+
+def test_a_table_keyword_names_its_id() -> None:
+    # *DEFINE_TABLE keeps its values as a list, not a dict
+    block = (b"*DEFINE_TABLE\n"
+             b"       700\n"
+             b"                 0.0\n"
+             b"                 1.0\n")
+    label = block_label(block)
+    assert label.error is None
+    assert label.entries == ((700, None),)

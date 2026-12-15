@@ -153,7 +153,9 @@ def _defined(kw) -> tuple[tuple[int | str | None, str | None], ...]:
     for ref in refs_for(kw) or ():
         if ref.role != DEFINES or not ref.scalar:
             continue
-        value = getattr(kw, "values", {}).get(getattr(ref, "name", None))
+        values = getattr(kw, "values", None)     # a list on some keywords (a table)
+        value = (values.get(getattr(ref, "name", None))
+                 if isinstance(values, dict) else None)
         if isinstance(value, ParameterRef):
             return ((value.raw.strip(), title),)
         try:
