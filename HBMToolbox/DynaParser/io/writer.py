@@ -433,14 +433,53 @@ def _has_blank_card(body) -> bool:
     return any(not line.strip() for part in body for line in str(part).split("\n"))
 
 
+def _raw_mid(kw) -> int | None:
+    """The MID of a verbatim ``*MAT_ADD_*`` block: the first field of its first
+    card (after the title line of a ``_TITLE`` option), or ``None`` (blank, a
+    ``*PARAMETER`` reference, a body that does not start that way)."""
+    lines = [line for line in getattr(kw, "body_lines", ()) if not line.startswith("$")]
+    if kw.name.upper().endswith("_TITLE"):
+        lines = lines[1:]
+    if not lines:
+        return None
+    line = formats.strip_comment(lines[0])
+    if formats.is_free_format(line):
+        field = line.split(",", 1)[0]
+    else:
+        field = line[:20 if getattr(kw, "read_mode", None) == "long" else 10]
+    try:
+        return int(field.strip())
+    except ValueError:
+        return None
+
+
+def _material_anchors(keywords: list) -> dict[int, object]:
+    """``mid -> keyword`` a verbatim ``*MAT_ADD_*`` block of that material is
+    written after: the last of the material's cards in export order -- the
+    material itself, or the last ``*MAT_ADD_*`` card already extending it."""
+    last: dict[int, tuple] = {}
+    for position, kw in enumerate(keywords):
+        if not kw.name.upper().startswith("*MAT_"):
+            continue
+        mid = _mid(kw)
+        if mid is not None:
+            key = (_sort_key(kw), position)
+            if mid not in last or key > last[mid][0]:
+                last[mid] = (key, kw)
+    return {mid: kw for mid, (_, kw) in last.items()}
+
+
 def _place_raw(keywords: list, raw) -> tuple[list, tuple[dict[int, list], list] | None]:
     """Sort verbatim blocks into where :func:`_render` puts them.
 
     ``(keywords, placement)``: a block read after its file's ``*END`` goes to the
-    tail of the output (in the order read); one that followed a keyword goes
-    right after it -- if that keyword is in ``keywords`` -- keyed by its id; one
-    whose keyword is gone, or that came first in its file, is added to
-    ``keywords`` and sorts where an unknown name ranks, just before ``*END``.
+    tail of the output (in the order read); a ``*MAT_ADD_*`` block -- an
+    extension of a material card -- goes right after its material (and the
+    extensions of it the reader knows), if that material is in ``keywords``;
+    any other one that followed a keyword goes right after it -- if that keyword
+    is in ``keywords`` -- keyed by its id; one whose keyword is gone, or that
+    came first in its file, is added to ``keywords`` and sorts where an unknown
+    name ranks, just before ``*END``.
     """
     raw = list(raw)
     if not raw:
@@ -450,8 +489,15 @@ def _place_raw(keywords: list, raw) -> tuple[list, tuple[dict[int, list], list] 
     anchored: dict[int, list] = {}
     loose: list = []
     tail: list = []
+    materials: dict[int, object] | None = None
     for kw in raw:
         anchor = getattr(kw, "anchor", None)
+        if not getattr(kw, "after_end", False) and kw.name.upper().startswith("*MAT_ADD_"):
+            mid = _raw_mid(kw)
+            if mid is not None:
+                if materials is None:
+                    materials = _material_anchors(keywords)
+                anchor = materials.get(mid, anchor)
         if getattr(kw, "after_end", False):
             tail.append(kw)
         elif anchor is not None and id(anchor) in present:

@@ -83,7 +83,13 @@ A verbatim block is written back right after the keyword it followed in its file
 (wherever the writer sorts that keyword), so an ``*EM_CONTROL`` read between a
 ``*PART`` and a ``*MAT_`` stays next to its ``*PART``. When that keyword has been
 removed -- or the block came first in its file -- it goes just before the
-``*END``. A deck without verbatim blocks is written exactly as before.
+``*END``. A ``*MAT_ADD_*`` card the reader has no class for is an extension of a
+material card, so it goes right after that material instead (found by the MID in
+its first field), behind the extensions the reader does know -- as
+``*MAT_ADD_EROSION`` and ``*MAT_ADD_DAMAGE_GISSMO`` always are. Only when that
+material is not in what is written (another include file, or none with that id)
+does it follow the keyword it followed in its file. A deck without verbatim
+blocks is written exactly as before.
 
 LS-DYNA reads nothing beyond an ``*END``, and an ``*END`` in an include file ends
 *that file*: the parent goes on after its ``*INCLUDE`` line. The reader does the

@@ -235,6 +235,47 @@ def test_a_block_whose_anchor_is_gone_goes_before_the_end(backend) -> None:
     assert first.write_string() == text
 
 
+def _elastic(mid: int) -> str:
+    return f"*MAT_ELASTIC\n{mid:>10}  1.00E-06     200.0       0.3\n"
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_verbatim_mat_add_goes_after_its_material(backend) -> None:
+    """An extension of a material card is written right after that material --
+    and after the extensions of it the reader knows -- wherever it stood."""
+    text = ("*KEYWORD\n"
+            "*MAT_ADD_THERMAL_EXPANSION\n         1         5       1.0\n"  # first: no anchor
+            + _elastic(2)
+            + "*MAT_ADD_DAMAGE_DIEM_TITLE\ndiem\n$ mid\n         2         1\n"
+            + _part(1, "one")
+            + "*MAT_ADD_EROSION\n         1\n" + " " * 80 + "\n"
+            + "*MAT_ADD_FATIGUE\n1, 2, 3\n"                                   # free format
+            + "*MAT_ADD_PORE_AIR\n         7\n"                                # no material 7
+            + _elastic(1)
+            + "*END\n")
+    deck = DynaParser.read_string(text, backend=backend)
+    out = deck.write_string()
+    names = [line for line in out.splitlines() if line.startswith("*")]
+    assert names == ["*KEYWORD",
+                     "*MAT_ELASTIC", "*MAT_ADD_EROSION",
+                     "*MAT_ADD_THERMAL_EXPANSION", "*MAT_ADD_FATIGUE",
+                     "*MAT_ADD_PORE_AIR",  # no material 7: after what it followed
+                     "*MAT_ELASTIC", "*MAT_ADD_DAMAGE_DIEM_TITLE",
+                     "*PART", "*END"]
+    assert DynaParser.read_string(out, backend=backend).write_string() == out
+
+
+def test_a_verbatim_mat_add_reads_its_mid_in_long_format() -> None:
+    text = ("*KEYWORD LONG=Y\n"
+            "*MAT_ADD_THERMAL_EXPANSION\n" + f"{1:>20}{5:>20}\n"
+            + "*MAT_ELASTIC\n" + "".join(f"{v:>20}" for v in (2, 1e-6, 200.0, 0.3)) + "\n"
+            + "*MAT_ELASTIC\n" + "".join(f"{v:>20}" for v in (1, 1e-6, 200.0, 0.3)) + "\n"
+            + "*END\n")
+    names = [line for line in DynaParser.read_string(text).write_string().splitlines()
+             if line.startswith("*")]
+    assert names[1:4] == ["*MAT_ELASTIC", "*MAT_ADD_THERMAL_EXPANSION", "*MAT_ELASTIC"]
+
+
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_a_removed_keyword_is_not_kept_alive_by_the_read_order(backend) -> None:
     import gc
