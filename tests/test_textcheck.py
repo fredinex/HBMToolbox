@@ -223,3 +223,11 @@ def test_a_block_parsed_alone_does_not_log_its_includes(caplog) -> None:
         block_label(b"*INCLUDE\nsub/missing.k\n")
         block_problems(b"*INCLUDE\nsub/missing.k\n")
     assert not [r for r in caplog.records if "could not be found" in r.getMessage()]
+
+
+def test_keyword_descriptions_do_not_begin_with_a_comma():
+    from HBMToolbox.DynaParser.textcheck import keyword_names
+
+    names = dict(keyword_names())
+    assert not [n for n, d in names.items() if d.startswith((",", ";", ":"))]
+    assert names["*MAT_ELASTIC"].startswith("with the _FLUID option")

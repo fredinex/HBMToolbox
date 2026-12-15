@@ -546,7 +546,8 @@ def _description(cls, name: str) -> str:
     if " -- " in doc:
         doc = doc.split(" -- ", 1)[1]
     else:
-        doc = re.sub(r"^\*\S+(?:\s*\([^)]*\))?\s*", "", doc)
+        # the name (and an alias in brackets) goes, with the comma after it
+        doc = re.sub(r"^\*\S+(?:\s*\([^)]*\))?[\s,]*", "", doc)
     doc = doc.split(". ")[0].strip(" .;:")
     return doc[:100]
 
