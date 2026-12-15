@@ -240,7 +240,9 @@ class FieldInfo:
     ``description`` and ``default`` are the manual's (``""`` / ``None`` where
     it gives none); ``ref`` the kind of id the field names (``"part"``,
     ``"curve"``, ...) or ``None``, and ``defines`` whether the block defines
-    that id rather than refers to it.
+    that id rather than refers to it. ``ref_sign`` is ``"negative"`` for a
+    field that names an id only by a negative value (a material's curve given
+    as ``-LCID``, a number otherwise), ``"positive"`` likewise, else ``None``.
     """
 
     keyword: str
@@ -253,6 +255,7 @@ class FieldInfo:
     default: object = None
     ref: str | None = None
     defines: bool = False
+    ref_sign: str | None = None
 
 
 def _type_name(field) -> str:
@@ -268,21 +271,25 @@ def _type_name(field) -> str:
     return "text"
 
 
-def _references(kw) -> dict[str | None, tuple[str, bool]]:
-    """``{field name: (id kind, defines)}`` of a parsed keyword."""
+def _references(kw) -> dict[str | None, tuple[str, bool, str | None]]:
+    """``{field name: (id kind, defines, sign)}`` of a parsed keyword; the id
+    list of a set under ``None``."""
     from .model.ids import DEFINES, ColumnRef, HeaderRef, ValueRef, refs_for
 
-    out: dict[str | None, tuple[str, bool]] = {}
+    out: dict[str | None, tuple[str, bool, str | None]] = {}
     try:
         refs = refs_for(kw) or ()
     except Exception:  # noqa: BLE001 -- a reference that needs more than the block
         refs = ()
     for ref in refs:
         name = getattr(ref, "name", None)
-        if not isinstance(ref, (ValueRef, ColumnRef, HeaderRef)) or not isinstance(name, str):
+        named = isinstance(ref, (ValueRef, ColumnRef, HeaderRef)) or getattr(ref, "scalar", False)
+        if not named or not isinstance(name, str):
             name = None                     # an id list (a set's members)
         if name not in out:
-            out[name] = (ref.kind, ref.role == DEFINES)
+            sign = getattr(ref, "sign", None)
+            out[name] = (ref.kind, ref.role == DEFINES,
+                         sign if sign in ("negative", "positive") else None)
     return out
 
 
@@ -441,12 +448,12 @@ def _infos(name, cls, line, fields, card, refs, defaults, describe) -> tuple[Fie
     for field, (start, width) in zip(fields, _spans(line, fields), strict=False):
         if getattr(field, "reserved", False) or field.name.startswith("_"):
             continue
-        ref, defines = refs.get(field.name, (None, False))
+        ref, defines, sign = refs.get(field.name, (None, False, None))
         if ref is None and _ID_COLUMN.match(field.name):
-            ref, defines = refs.get(None, (None, False))
+            ref, defines, sign = refs.get(None, (None, False, None))
         infos.append(FieldInfo(name, field.name, start, width, card, _type_name(field),
                                describe(cls, field.name), defaults.get(field.name),
-                               ref, defines))
+                               ref, defines, sign))
     return tuple(infos)
 
 
@@ -565,3 +572,153 @@ def label_blocks(data: bytes, index: KeywordIndex, start: int = 0,
     stop = len(index) if stop is None else min(stop, len(index))
     for i in range(start, stop):
         yield i, block_label(index.block(data, i))
+
+
+# ---------------------------------------------------------------------------
+# aligning a card, finding the fields that name an id
+# ---------------------------------------------------------------------------
+
+
+def _cut(line: bytes, infos) -> bool:
+    """Whether ``line`` is typed out of its columns: a value runs across a field
+    boundary (non-blank on both sides of a field's start), or one field holds
+    two values."""
+    for info in infos:
+        if len(line[info.start:info.start + info.width].split()) > 1:
+            return True
+        p = info.start
+        if 0 < p < len(line) and line[p - 1:p].strip() and line[p:p + 1].strip():
+            return True
+    return False
+
+
+def align_card(line: bytes, fields) -> tuple[bytes, list[str]]:
+    """``line`` (one card, without its line end) with each value put into the
+    columns of its field: numbers right-justified, ``&parameter`` references
+    and text left-justified, free format (commas) turned into fixed columns.
+
+    The values are read by the fields' columns -- or, where one runs across a
+    column boundary (typed out of place), by blanks, one per field in order.
+    Returns the new line and what could not be placed: a value wider than its
+    field (kept, so the line runs long), values past the last field.
+
+    >>> fields = block_fields(b"*MAT_ELASTIC\\n         1       1.0       1.0\\n")[1]
+    >>> align_card(b"1,7.8e-9,210.0,0.3", fields)
+    (b'         1    7.8e-9     210.0       0.3', [])
+    >>> align_card(b"  1 7.8e-9  210.0", fields)[0]
+    b'         1    7.8e-9     210.0'
+    >>> align_card(b"1,123456789012,1.0", fields)[1]
+    ['ro: 123456789012 is wider than its 10 columns']
+    """
+    infos = sorted(fields, key=lambda f: f.start)
+    if not infos:
+        return line, []
+    if b"," in line:
+        tokens = [t.strip() for t in line.split(b",")]
+    elif _cut(line, infos):
+        tokens = line.split()
+    else:
+        tokens = [line[f.start:f.start + f.width].strip() for f in infos]
+    problems: list[str] = []
+    out = b""
+    for info, token in zip(infos, tokens, strict=False):
+        out = out.ljust(info.start)
+        text = token.decode("latin-1")
+        if len(token) > info.width:
+            problems.append(f"{info.name}: {text} is wider than its {info.width} columns")
+        left = info.type == "text" or text.lstrip("+-").startswith("&")
+        out += token.ljust(info.width) if left else token.rjust(info.width)
+    extra = tokens[len(infos):]
+    if any(extra):
+        problems.append("values past the last field: "
+                        + " ".join(t.decode("latin-1") for t in extra if t))
+        out += b" " + b" ".join(t for t in extra if t)
+    return out.rstrip(), problems
+
+
+@dataclass(frozen=True)
+class Reference:
+    """A field naming an id: block ``block`` of the index, ``line`` of the
+    text (from 0), ``field`` the field (its columns on that line)."""
+
+    block: int
+    line: int
+    field: FieldInfo
+
+
+def _head(data: bytes, start: int, end: int, lines: int = 20) -> bytes:
+    """The first ``lines`` lines of ``data[start:end]`` (a block's head), without
+    copying the rest of a mesh block."""
+    pos = start
+    for _ in range(lines):
+        nl = data.find(b"\n", pos, end)
+        if nl < 0:
+            return data[start:end]
+        pos = nl + 1
+    return data[start:pos]
+
+
+def find_references(data: bytes, index: KeywordIndex, kind: str, ident: int, *,
+                    long: bool = False, limit: int = 100_000) -> tuple[list[Reference], bool]:
+    """The fields of ``data`` that name id ``ident`` of ``kind`` (``"material"``,
+    ``"part"``, ``"curve"`` ...) -- the uses of an id, not where it is defined.
+
+    Every occurrence of the digits is looked at (packed columns have no blank
+    between two ids) and kept where the field there names that kind and holds
+    exactly that id (or its negative: a curve given by sign). ``limit`` bounds
+    the occurrences looked at; the second value says it was reached (the list
+    is then incomplete).
+
+    >>> text = (b"*PART\\nskin\\n        10         2         7\\n"
+    ...         b"*MAT_ELASTIC\\n         7       1.0\\n*SECTION_SHELL\\n         7\\n")
+    >>> refs, cut = find_references(text, keyword_index(text), "material", 7)
+    >>> [(r.line, r.field.keyword, r.field.name) for r in refs], cut
+    ([(2, '*PART', 'mid')], False)
+    """
+    needle = str(int(ident)).encode()
+    offsets = index.offsets
+    out: list[Reference] = []
+    cache: dict[int, tuple[bytes, dict]] = {}
+    seen_lines: set[tuple[int, int]] = set()
+    pos, line, last = 0, 0, 0
+    looked = 0
+    while True:
+        pos = data.find(needle, pos)
+        if pos < 0:
+            return out, False
+        looked += 1
+        if looked > limit:
+            return out, True
+        line += data.count(b"\n", last, pos)
+        last = pos
+        hit, pos = pos, pos + len(needle)
+        start = data.rfind(b"\n", 0, hit) + 1
+        if data[start:start + 1] in (b"$", b"*"):
+            continue
+        i = int(np.searchsorted(offsets, hit, side="right")) - 1
+        if i < 0:
+            continue
+        if i not in cache:
+            begin, end = index.span(i)
+            head = _head(data, begin, end)
+            cache[i] = (head, block_fields(head, long=long))
+        head, fields = cache[i]
+        end = data.find(b"\n", hit)
+        text = data[start:len(data) if end < 0 else end].rstrip(b"\r")
+        info = field_at(head, line - int(index.lines[i]), hit - start, fields=fields, text=text)
+        if info is None or info.ref != kind or info.defines:
+            continue
+        if b"," in text:
+            k = text[:hit - start].count(b",")
+            token = text.split(b",")[k].strip()
+        else:
+            token = text[info.start:info.start + info.width].strip()
+        try:
+            value = int(token)
+        except ValueError:
+            continue
+        if info.ref_sign == "negative" and value >= 0 or info.ref_sign == "positive" and value <= 0:
+            continue                        # a number there, not an id
+        if abs(value) == ident and (line, info.start) not in seen_lines:
+            seen_lines.add((line, info.start))
+            out.append(Reference(i, line, info))

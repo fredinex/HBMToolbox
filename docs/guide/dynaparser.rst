@@ -1607,6 +1607,12 @@ their pattern (an element and its thickness card in turn).
 :func:`~HBMToolbox.DynaParser.textindex.block_fields` gives the fields of all
 lines at once, :func:`~HBMToolbox.DynaParser.textindex.header_line` the ``$#``
 comment naming a card's columns.
+:func:`~HBMToolbox.DynaParser.textindex.align_card` puts the values of a card
+line into their columns (numbers right-, ``&parameter`` and text left-justified;
+free format and values typed out of place included) and reports what does not
+fit; :func:`~HBMToolbox.DynaParser.textindex.find_references` finds the fields
+that name an id of a kind -- the uses of material 7, of curve 12 (a material's
+``-12`` counts, its ``12`` does not) -- 0.2 to 0.4 s in a 230 MB deck.
 
 
 .. _sensor-keywords:

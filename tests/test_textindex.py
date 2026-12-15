@@ -2,9 +2,11 @@
 
 from HBMToolbox.DynaParser.textindex import (
     BlockLabel,
+    align_card,
     block_fields,
     block_label,
     field_at,
+    find_references,
     header_line,
     keyword_index,
     label_blocks,
@@ -171,3 +173,40 @@ def test_a_header_line_names_the_columns() -> None:
     fields = block_fields(b"*NODE\n       1             0.0             0.0             0.0\n")
     # TC and RC are written only when set, so the card shows four columns
     assert header_line(fields[1]) == "$#   nid               x               y               z"
+
+
+def test_align_card_puts_values_into_their_columns() -> None:
+    fields = block_fields(b"*PART\nx\n         1         2         3\n")[2]
+    # out of place, a parameter, free format
+    assert align_card(b"  10  2 &mat", fields) == (
+        b"        10         2&mat", [])
+    assert align_card(b"10,2,3", fields)[0] == b"        10         2         3"
+    line, problems = align_card(b"10,2,3,0,0,0,0,0,99", fields)
+    assert problems == ["values past the last field: 99"]
+    assert line.endswith(b" 99")
+    # already aligned: unchanged
+    aligned = b"        10         2         3"
+    assert align_card(aligned, fields) == (aligned, [])
+
+
+def test_find_references_by_kind_and_sign() -> None:
+    text = (b"*KEYWORD\n"
+            b"*PART\nskin\n        10         2         7\n"
+            b"*MAT_MUSCLE\n         7       1.0       1.0       1.0      0.55\n"
+            b"       0.0       1.0       -12        12\n"
+            b"*ELEMENT_SHELL\n"
+            b"       1      10       1       2       3       4\n"
+            b"       2      10      10      11      12      13\n"
+            b"*SET_PART_LIST\n         5\n         3        10\n"
+            b"*END\n")
+    index = keyword_index(text)
+    parts, cut = find_references(text, index, "part", 10)
+    where = [(r.line, r.field.keyword, r.field.name) for r in parts]
+    assert where == [(8, "*ELEMENT_SHELL", "pid"), (9, "*ELEMENT_SHELL", "pid"),
+                     (12, "*SET_PART_LIST", "id2")]
+    assert not cut
+    nodes = [(r.line, r.field.name) for r in find_references(text, index, "node", 10)[0]]
+    assert nodes == [(9, "n1")]                     # not the PIDs, not the part itself
+    curves = find_references(text, index, "curve", 12)[0]
+    assert [(r.line, r.field.name, r.field.ref_sign) for r in curves] == [(6, "svs", "negative")]
+    assert find_references(text, index, "part", 10, limit=2)[1]       # cut short

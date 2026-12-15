@@ -31,4 +31,5 @@ Comparing and linting
 
 .. automodule:: HBMToolbox.DynaParser.textindex
    :members: keyword_index, KeywordIndex, block_label, BlockLabel, label_blocks,
-             block_fields, field_at, FieldInfo, header_line
+             block_fields, field_at, FieldInfo, header_line, align_card,
+             find_references, Reference
