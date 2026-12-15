@@ -44,45 +44,23 @@ fn inward(t: &Tet) -> [Tri; 4] {
     })
 }
 
-/// The order in which CPython iterates a `set` of small non-negative ints built by adding
-/// `ids` one after the other (open addressing with linear probes, grown fourfold when
-/// three fifths full): the table slot order. `ids` must be distinct.
-fn py_set_order(ids: &[usize]) -> Vec<usize> {
-    fn put(table: &mut [Option<usize>], mask: usize, h: usize) {
-        let mut i = h & mask;
-        let mut perturb = h;
-        loop {
-            let probes = if i + 9 <= mask { 9 } else { 0 };
-            for j in 0..=probes {
-                if table[i + j].is_none() {
-                    table[i + j] = Some(h);
-                    return;
-                }
-            }
-            perturb >>= 5;
-            i = (i * 5 + 1 + perturb) & mask;
-        }
+/// The seed of the permutation that orders a cavity's removed tets (`_CAVITY_SEED` of the
+/// Python module).
+const CAVITY_SEED: u64 = 7;
+
+/// `ids` (distinct, sorted) in the order of the Fisher-Yates shuffle over xorshift64* that
+/// `_permutation(_seed_state(CAVITY_SEED), len)` gives in the Python module.
+fn cavity_order(ids: &[usize]) -> Vec<usize> {
+    let mut s = CAVITY_SEED.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut order: Vec<usize> = (0..ids.len()).collect();
+    for i in (1..ids.len()).rev() {
+        s ^= s >> 12;
+        s ^= s << 25;
+        s ^= s >> 27;
+        let j = (s.wrapping_mul(0x2545_F491_4F6C_DD1D) % (i as u64 + 1)) as usize;
+        order.swap(i, j);
     }
-    let mut mask = 7usize;
-    let mut table: Vec<Option<usize>> = vec![None; 8];
-    let mut used = 0usize;
-    for &k in ids {
-        put(&mut table, mask, k);
-        used += 1;
-        if used * 5 >= mask * 3 {
-            let want = if used > 50_000 { used * 2 } else { used * 4 };
-            let mut size = 8usize;
-            while size <= want {
-                size <<= 1;
-            }
-            let old = std::mem::replace(&mut table, vec![None; size]);
-            mask = size - 1;
-            for h in old.into_iter().flatten() {
-                put(&mut table, mask, h);
-            }
-        }
-    }
-    table.into_iter().flatten().collect()
+    order.into_iter().map(|i| ids[i]).collect()
 }
 
 fn skey(f: &Tri) -> Key {
@@ -926,9 +904,9 @@ impl Recovery {
     fn refill(&mut self, mut removed: Vec<usize>, extra: Vec<Tri>, steiner: bool) -> R<Option<Vec<usize>>> {
         removed.sort_unstable();
         removed.dedup();
-        // the order Python iterates `set(sorted(removed))` in: it decides the order of the
-        // front, hence which of several equally good fills is found
-        removed = py_set_order(&removed);
+        // the front's order, as in the Python module: it decides which of several equally good
+        // fills is found
+        removed = cavity_order(&removed);
         let mut count: FxMap<Key, i32> = FxMap::default();
         for &tid in &removed {
             for f in inward(&self.mesh.tets[tid]) {

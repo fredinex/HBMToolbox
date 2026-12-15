@@ -81,12 +81,6 @@ repository does not have, and says which.
       `verify.constrained_tets` / `_hull_wedge` (0.7 s over five calls),
       `hull._self_intersections` (0.35 s) and the Delaunay start (`recover.start_arrays`,
       scipy, 0.27 s); the feature-line search is negligible.
-- [ ] **The compiled recovery's order hangs on CPython's set layout.** To give the very
-      tets of the Python recovery, the Rust code reproduces how CPython lays out a small set
-      of ints (the cavity front's order). A Python release that changes that would make the
-      two differ in order again (`test_backends_agree` would fail). The refinement's outcome
-      on the gap hull depends on that order (a sorted front ends short of 7 deg); a front
-      order that is both well defined and as good would free both from it.
 - [ ] **Quadratic tets with curved edges.** Mass, quality, clearance and anatomy
       read a tet10 as its chord tet (`Tools._faces.solid_corners`); only
       `solid_volumes` integrates the quadratic map.

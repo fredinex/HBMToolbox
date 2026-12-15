@@ -211,6 +211,9 @@ class _Stuck(Exception):
 
 _M64 = (1 << 64) - 1
 
+#: The seed of the permutation that orders a cavity's removed tets (see ``_Recovery._refill``).
+_CAVITY_SEED = 7
+
 
 def _seed_state(seed: int) -> list:
     return [((seed * 0x9E3779B97F4A7C15) & _M64) | 1]
@@ -648,9 +651,12 @@ class _Recovery:
         orders of the front), with them when it is true.
         """
         mesh = self.mesh
-        # the order of a set built from the sorted ids: fixed by the ids alone, and the one the
-        # compiled recovery reproduces (it decides which of several equal fills is found)
-        removed = list(set(sorted(set(removed))))
+        # the front's order is fixed by the ids alone: the sorted ids, shuffled by the permutation
+        # of the cavity's size that the compiled recovery draws too. It decides which of several
+        # equal fills is found. Shuffled (seeds 1, 2, 3 and 7 alike), the gap hull of the tests
+        # reaches 7 deg with either refinement; plainly sorted, the Python refinement stops at 6.7
+        removed = sorted(set(removed))
+        removed = [removed[i] for i in _permutation(_seed_state(_CAVITY_SEED), len(removed))]
         count: dict = defaultdict(int)
         front = []
         for tid in removed:
