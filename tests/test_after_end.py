@@ -434,3 +434,37 @@ def test_no_material_separator_inside_a_hash_block() -> None:
     inside = lines[lines.index("*HASH_BEGIN"):lines.index("*HASH_END")]
     assert "$" not in inside
     assert lines[-2] == "$"                       # the material outside gets one
+
+
+def _p(name: str) -> str:
+    return f"{name:<10}"
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_mat_add_card_with_a_parameter_id_follows_its_material(backend) -> None:
+    """A ``*MAT_ADD_*`` card naming its material by ``&parameter`` is written
+    right under it: matched by the value where the deck defines the parameter
+    (so a numbered material and a parametrized extension go together, sorted
+    by that value), else by the name."""
+    text = ("*KEYWORD\n*PARAMETER\nIHM000100       100\nIHM000050        50\n"
+            "*MAT_ADD_EROSION\n" + _p("&HM000100") + "       0.0       0.0       0.0       0.3\n"
+            + "       0.0" * 8 + "\n"
+            "*MAT_ADD_DAMAGE_GISSMO\n" + _p("&HM000050") + "                   1       1.0\n"
+            "       100\n"
+            "*MAT_ADD_EROSION\n" + _p("&NOPE") + "       0.0       0.0       0.0       0.2\n"
+            + "       0.0" * 8 + "\n"
+            "*MAT_ADD_THERMAL_EXPANSION\n" + _p("&HM000100") + "         5       1.0\n"
+            "*MAT_ELASTIC\n" + _p("&NOPE") + "     1e-06     200.0       0.3\n"
+            "*MAT_ELASTIC\n" + _p("&HM000100") + "     1e-06     200.0       0.3\n"
+            + _elastic(70) + _elastic(50) + "*END\n")
+    out = DynaParser.read_string(text, backend=backend).write_string()
+    lines = out.splitlines()
+    # each material card with the id it was written with, and the separators
+    marks = [f"{line} {lines[i + 1][:10].strip()}" if line.startswith("*MAT") else line
+             for i, line in enumerate(lines) if line.startswith("*MAT") or line == "$"]
+    assert marks == ["*MAT_ELASTIC 50", "*MAT_ADD_DAMAGE_GISSMO &HM000050", "$",
+                     "*MAT_ELASTIC 70", "$",
+                     "*MAT_ELASTIC &HM000100", "*MAT_ADD_EROSION &HM000100",
+                     "*MAT_ADD_THERMAL_EXPANSION &HM000100", "$",
+                     "*MAT_ELASTIC &NOPE", "*MAT_ADD_EROSION &NOPE", "$"]
+    assert DynaParser.read_string(out, backend=backend).write_string() == out

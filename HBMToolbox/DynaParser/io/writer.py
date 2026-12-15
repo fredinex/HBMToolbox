@@ -18,8 +18,10 @@ import copy
 import os
 import secrets
 import shutil
+from contextvars import ContextVar
 from pathlib import Path
 
+from ..core.field import ParameterRef
 from ..core.generic import GenericKeyword
 from ..core.registry import export_rank
 from ..io import formats
@@ -33,10 +35,49 @@ from ..model.includes import IncludeFile
 _MAT_RANK = export_rank("*MAT_ADD_EROSION")
 
 
-def _mid(keyword) -> object:
-    """Integer material id of a keyword, or ``None`` (blank / a parameter ref)."""
-    value = getattr(keyword, "mid", None)
-    return int(value) if isinstance(value, int) and not isinstance(value, bool) else None
+#: How a ``&parameter`` material id is resolved while a deck is written
+#: (``ParameterRef -> value``), or None: set by :func:`_resolving` around a
+#: write, so a parametrized MID sorts by its value like any other id.
+_RESOLVE: ContextVar = ContextVar("writer_resolve", default=None)
+
+
+@contextlib.contextmanager
+def _resolving(deck):
+    """Resolve ``&parameter`` material ids against ``deck`` for the duration."""
+    token = _RESOLVE.set(getattr(deck, "resolve", None))
+    try:
+        yield
+    finally:
+        _RESOLVE.reset(token)
+
+
+def _material_key(value) -> int | str | None:
+    """What a MID value names a material by: its integer, also that of a
+    ``&parameter`` the deck resolves; else the reference by its name (``"&HM1"``)
+    -- a material and its ``*MAT_ADD_*`` cards written with the same reference
+    belong together even unresolved. ``None``: blank or not an id."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, ParameterRef):
+        resolve = _RESOLVE.get()
+        if resolve is not None:
+            try:
+                resolved = resolve(value)
+            except (KeyError, ValueError, ArithmeticError, TypeError):
+                resolved = None
+            if isinstance(resolved, float) and resolved.is_integer():
+                resolved = int(resolved)
+            if isinstance(resolved, int) and not isinstance(resolved, bool):
+                return resolved
+        return "&" + value.name
+    return None
+
+
+def _mid(keyword) -> int | str | None:
+    """The material key (:func:`_material_key`) of a keyword's MID."""
+    return _material_key(getattr(keyword, "mid", None))
 
 
 def _sort_key(keyword) -> tuple:
@@ -46,15 +87,21 @@ def _sort_key(keyword) -> tuple:
     sort **by id, numerically, regardless of type** (``*MAT_*`` id 1, then id 2,
     ...); a ``*MAT_ADD_EROSION`` / ``*MAT_ADD_DAMAGE_GISSMO`` shares the id of the
     material it extends and, via the trailing flag, is emitted directly after it.
-    An id-less material (blank or a ``*PARAMETER`` reference) sorts to the end of
+    A ``&parameter`` id sorts by its value where the deck defines it, else after
+    the numbered materials by its name -- with the ``*MAT_ADD_*`` cards naming the
+    same parameter right after it. An id-less material (blank) sorts to the end of
     the block, keeping its insertion order (the sort is stable).
     """
     name = keyword.name.upper()
     if name.startswith("*MAT_"):
         mid = _mid(keyword)
-        return (_MAT_RANK, mid if mid is not None else float("inf"),
-                1 if name.startswith("*MAT_ADD_") else 0)
-    return (export_rank(name), float("-inf"), 0)
+        add = 1 if name.startswith("*MAT_ADD_") else 0
+        if isinstance(mid, int):
+            return (_MAT_RANK, 0, mid, "", add)
+        if isinstance(mid, str):
+            return (_MAT_RANK, 1, 0, mid, add)
+        return (_MAT_RANK, 2, 0, "", add)
+    return (export_rank(name), -1, 0, "", 0)
 
 
 def _ordered(keywords: list) -> list:
@@ -455,7 +502,7 @@ def _ends_material(keyword, ordered: list, i: int) -> bool:
     return mid is None or nxt_mid != mid
 
 
-def _any_mid(keyword) -> int | None:
+def _any_mid(keyword) -> int | str | None:
     """The MID of a material card, read or kept verbatim."""
     mid = _mid(keyword)
     if mid is None and isinstance(keyword, GenericKeyword):
@@ -468,10 +515,10 @@ def _has_blank_card(body) -> bool:
     return any(not line.strip() for part in body for line in str(part).split("\n"))
 
 
-def _raw_mid(kw) -> int | None:
-    """The MID of a verbatim ``*MAT_ADD_*`` block: the first field of its first
-    card (after the title line of a ``_TITLE`` option), or ``None`` (blank, a
-    ``*PARAMETER`` reference, a body that does not start that way)."""
+def _raw_mid(kw) -> int | str | None:
+    """The material key (:func:`_material_key`) of a verbatim ``*MAT_ADD_*``
+    block: the first field of its first card (after the title line of a
+    ``_TITLE`` option), or ``None`` (blank, a body that does not start that way)."""
     lines = [line for line in getattr(kw, "body_lines", ()) if not line.startswith("$")]
     if kw.name.upper().endswith("_TITLE"):
         lines = lines[1:]
@@ -482,17 +529,21 @@ def _raw_mid(kw) -> int | None:
         field = line.split(",", 1)[0]
     else:
         field = line[:20 if getattr(kw, "read_mode", None) == "long" else 10]
+    token = field.strip()
+    core = token[1:] if token[:1] in "+-" else token
+    if core.startswith("&"):
+        return _material_key(ParameterRef(name=core[1:], raw=token))
     try:
-        return int(field.strip())
+        return int(token)
     except ValueError:
         return None
 
 
-def _material_anchors(keywords: list) -> dict[int, object]:
+def _material_anchors(keywords: list) -> dict[int | str, object]:
     """``mid -> keyword`` a verbatim ``*MAT_ADD_*`` block of that material is
     written after: the last of the material's cards in export order -- the
     material itself, or the last ``*MAT_ADD_*`` card already extending it."""
-    last: dict[int, tuple] = {}
+    last: dict[int | str, tuple] = {}
     for position, kw in enumerate(keywords):
         if not kw.name.upper().startswith("*MAT_"):
             continue
@@ -525,7 +576,7 @@ def _place_raw(keywords: list, raw) -> tuple[list, tuple[dict[int, list], list] 
     anchored: dict[int, list] = {}
     loose: list = []
     tail: list = []
-    materials: dict[int, object] | None = None
+    materials: dict[int | str, object] | None = None
     for kw in raw:
         anchor = getattr(kw, "anchor", None)
         mid = None
@@ -611,7 +662,7 @@ def write_string(deck: Deck, section_comments: bool = False,
     >>> write_string(read_string(text)) == text
     True
     """
-    with formats.format_mode(formats.deck_mode(deck.long, deck.i10)):
+    with formats.format_mode(formats.deck_mode(deck.long, deck.i10)), _resolving(deck):
         keywords, raw = _with_raw(deck.keywords, deck, keep_unsupported)
         return _render(keywords, deck.preamble, section_comments,
                        separators=separators, raw=raw)
@@ -832,7 +883,7 @@ def write_structured(deck: Deck, out_dir: str | os.PathLike[str],
     # untouched -- without keeping every rendered text in memory at once.
     staged: list[tuple[Path, Path]] = []
     try:
-        with formats.format_mode(formats.deck_mode(deck.long, deck.i10)):
+        with formats.format_mode(formats.deck_mode(deck.long, deck.i10)), _resolving(deck):
             for include_file in deck.includes:
                 preamble = (deck.preamble if include_file.is_master
                             else include_file.preamble)
@@ -907,7 +958,7 @@ def write_in_place(deck: Deck, includes=None, separators: bool = False,
     if homeless:
         raise ValueError("no file on disk to write over for: " + ", ".join(homeless))
     texts: list[tuple[Path, str]] = []
-    with formats.format_mode(formats.deck_mode(deck.long, deck.i10)):
+    with formats.format_mode(formats.deck_mode(deck.long, deck.i10)), _resolving(deck):
         for inc, target in targets:
             preamble = deck.preamble if inc.is_master else inc.preamble
             keywords, raw = _with_raw(inc.keywords, deck, keep_unsupported, inc)

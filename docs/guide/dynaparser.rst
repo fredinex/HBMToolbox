@@ -89,7 +89,11 @@ its first field), behind the extensions the reader does know -- as
 ``*MAT_ADD_EROSION`` and ``*MAT_ADD_DAMAGE_GISSMO`` always are. Only when that
 material is not in what is written (another include file, or none with that id)
 does it follow the keyword it followed in its file; a block that followed a
-material goes behind that material's extensions, not between them. A deck without
+material goes behind that material's extensions, not between them. A material
+id written as a ``&parameter`` counts as its value where the deck defines the
+parameter, else as the parameter's name: ``*MAT_ADD_EROSION`` with MID
+``&HM000100`` is written right under the material ``&HM000100`` (or the
+material 100, when ``HM000100`` is 100), known or verbatim. A deck without
 verbatim blocks is written exactly as before.
 
 Each material is followed by an empty comment line (``$``), after the
