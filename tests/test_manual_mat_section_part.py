@@ -120,8 +120,8 @@ def test_section_beam_warped_standard_section_has_no_card_three() -> None:
 def test_mat_fabric_form_24_reads_the_uniaxial_curve_card() -> None:
     deck, text = _read(
         "*MAT_FABRIC", _c(1, 1.0, 2.0, 3.0), _c(4.0), _c(0, 0, 0, 0, 0.0, 24),
-        _c(None, 1.0), _c(1.0, 0.0, 0.0), _c(11, 12, 13, 14, 15, 16, 0.5),
-        "*MAT_ELASTIC", _c(2, 1.0, 2.0, 0.3))
+        _c(None, 1.0), _c(1.0, 0.0, 0.0), _c(11, 12, 13, 14, 15, 16, 0.5), "$",
+        "*MAT_ELASTIC", _c(2, 1.0, 2.0, 0.3), "$")
     fabric = deck.filter("*MAT_FABRIC")[0]
     assert (fabric["lca"], fabric["lcuab"], fabric["rl"]) == (11, 16, 0.5)
     assert deck.filter("*MAT_ELASTIC")[0]["mid"] == 2

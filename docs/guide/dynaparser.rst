@@ -88,8 +88,14 @@ material card, so it goes right after that material instead (found by the MID in
 its first field), behind the extensions the reader does know -- as
 ``*MAT_ADD_EROSION`` and ``*MAT_ADD_DAMAGE_GISSMO`` always are. Only when that
 material is not in what is written (another include file, or none with that id)
-does it follow the keyword it followed in its file. A deck without verbatim
-blocks is written exactly as before.
+does it follow the keyword it followed in its file; a block that followed a
+material goes behind that material's extensions, not between them. A deck without
+verbatim blocks is written exactly as before.
+
+Each material is followed by an empty comment line (``$``), after the
+``*MAT_ADD_*`` cards extending it, so the materials stand apart in the file --
+except inside a ``*HASH`` or ``*VENDOR`` block, which is written as it is. The
+reader drops comment lines, so a file written again comes out the same.
 
 LS-DYNA reads nothing beyond an ``*END``, and an ``*END`` in an include file ends
 *that file*: the parent goes on after its ``*INCLUDE`` line. The reader does the

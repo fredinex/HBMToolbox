@@ -373,6 +373,11 @@ def _render(keywords: list, preamble: list[str] | None = None,
         _colocate_referenced_sets(_ordered(_dedupe_markers(keywords))))
     if raw is not None:
         ordered = _insert_raw(ordered, *raw)
+    # what a *HASH / *VENDOR_BEGIN block frames is written as it is: no material
+    # separator inside one (a hash covers its lines)
+    from ..core.framing import FramingKeyword
+    framed = {id(member) for kw in ordered if isinstance(kw, FramingKeyword)
+              for member in kw.members}
     current_section = None
     i = 0
     while i < len(ordered):
@@ -422,10 +427,40 @@ def _render(keywords: list, preamble: list[str] | None = None,
         lines.extend(block)
         # A ``$`` comment line after each keyword block (except the last) makes
         # the written file easier to scan. Opt-in so faithful round-trips stay so.
-        if separators and i < len(ordered):
+        # A material always gets one, after the ``*MAT_ADD_*`` cards extending
+        # it (:func:`_ends_material`), unless a framing block holds it. The
+        # reader drops comment lines, but a block kept verbatim keeps its own,
+        # so one ending in a bare ``$`` gets none more: a file written again
+        # comes out the same.
+        if ((separators and i < len(ordered))
+                or (id(ordered[i - 1]) not in framed and _ends_material(keyword, ordered, i))) \
+                and not (lines and lines[-1].strip() == "$"):
             lines.append("$")
     text = "\n".join(lines)
     return text + "\n" if text else text
+
+
+def _ends_material(keyword, ordered: list, i: int) -> bool:
+    """Whether ``keyword`` closes a material's group: it is a ``*MAT_`` card
+    (the material, or a ``*MAT_ADD_*`` extending it) and ``ordered[i]`` -- the
+    next block -- is no ``*MAT_ADD_*`` of the same material."""
+    if not keyword.name.upper().startswith("*MAT_"):
+        return False
+    if i >= len(ordered):
+        return True
+    nxt = ordered[i]
+    if not nxt.name.upper().startswith("*MAT_ADD_"):
+        return True
+    mid, nxt_mid = _any_mid(keyword), _any_mid(nxt)
+    return mid is None or nxt_mid != mid
+
+
+def _any_mid(keyword) -> int | None:
+    """The MID of a material card, read or kept verbatim."""
+    mid = _mid(keyword)
+    if mid is None and isinstance(keyword, GenericKeyword):
+        mid = _raw_mid(keyword)
+    return mid
 
 
 def _has_blank_card(body) -> bool:
@@ -477,7 +512,8 @@ def _place_raw(keywords: list, raw) -> tuple[list, tuple[dict[int, list], list] 
     extension of a material card -- goes right after its material (and the
     extensions of it the reader knows), if that material is in ``keywords``;
     any other one that followed a keyword goes right after it -- if that keyword
-    is in ``keywords`` -- keyed by its id; one whose keyword is gone, or that
+    is in ``keywords`` -- keyed by its id, and after the whole group when that
+    keyword is a material or one of its extensions; one whose keyword is gone, or that
     came first in its file, is added to ``keywords`` and sorts where an unknown
     name ranks, just before ``*END``.
     """
@@ -492,11 +528,19 @@ def _place_raw(keywords: list, raw) -> tuple[list, tuple[dict[int, list], list] 
     materials: dict[int, object] | None = None
     for kw in raw:
         anchor = getattr(kw, "anchor", None)
-        if not getattr(kw, "after_end", False) and kw.name.upper().startswith("*MAT_ADD_"):
-            mid = _raw_mid(kw)
+        mid = None
+        if getattr(kw, "after_end", False):
+            pass
+        else:
+            if materials is None and (kw.name.upper().startswith("*MAT_")
+                                      or getattr(anchor, "name", "").upper().startswith("*MAT_")):
+                materials = _material_anchors(keywords)
+            if kw.name.upper().startswith("*MAT_ADD_"):
+                mid = _raw_mid(kw)          # an extension goes to its own material
+            if (mid is None or mid not in materials) and anchor is not None \
+                    and anchor.name.upper().startswith("*MAT_"):
+                mid = _mid(anchor)          # else behind the whole group it followed
             if mid is not None:
-                if materials is None:
-                    materials = _material_anchors(keywords)
                 anchor = materials.get(mid, anchor)
         if getattr(kw, "after_end", False):
             tail.append(kw)

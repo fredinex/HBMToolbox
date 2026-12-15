@@ -410,3 +410,27 @@ def test_replacing_every_keyword_of_a_file_is_not_quadratic() -> None:
     master = deck.includes.master
     assert all(master.contains(new) for new in fresh)
     assert not any(master.contains(old) for old in parts)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_each_material_is_followed_by_an_empty_comment_line(backend) -> None:
+    """A ``$`` closes each material's group -- after its ``*MAT_ADD_*`` cards,
+    known or verbatim -- and a file written again comes out the same."""
+    text = ("*KEYWORD\n" + _elastic(1)
+            + "*MAT_ADD_THERMAL_EXPANSION\n         1         5       1.0\n"
+            + "*MAT_FOO\n         3\n" + _elastic(2) + _part(1, "one") + "*END\n")
+    out = DynaParser.read_string(text, backend=backend).write_string()
+    marks = [line for line in out.splitlines() if line[:1] in "*$"]
+    assert marks == ["*KEYWORD", "*MAT_ELASTIC", "*MAT_ADD_THERMAL_EXPANSION", "$",
+                     "*MAT_FOO", "$", "*MAT_ELASTIC", "$", "*PART", "*END"]
+    assert DynaParser.read_string(out, backend=backend).write_string() == out
+
+
+def test_no_material_separator_inside_a_hash_block() -> None:
+    text = ("*KEYWORD\n*HASH_BEGIN\n" + _elastic(1) + "*HASH_END\nabc\n"
+            + _elastic(2) + "*END\n")
+    deck = DynaParser.read_string(text)
+    lines = deck.write_string().splitlines()
+    inside = lines[lines.index("*HASH_BEGIN"):lines.index("*HASH_END")]
+    assert "$" not in inside
+    assert lines[-2] == "$"                       # the material outside gets one

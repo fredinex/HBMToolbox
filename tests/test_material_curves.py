@@ -253,7 +253,7 @@ def test_mat_067_is_the_nonlinear_elastic_discrete_beam_and_066_is_not() -> None
     assert beam["lcidtr"] == 1090
 
     text = ("*KEYWORD\n*MAT_066\n" + _c10(8, 1.0, 90.0, 0, 0, 0, 0, 0)
-            + _c10(*[0.0] * 6) + "*END\n")
+            + _c10(*[0.0] * 6) + "$\n*END\n")
     linear = DynaParser.read_string(text)
     assert not any(isinstance(kw, mat_kw.MaterialKeyword) for kw in linear.keywords)
     assert linear.write_string() == text           # kept verbatim, stiffness and all

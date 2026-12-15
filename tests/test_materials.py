@@ -145,7 +145,7 @@ def test_plasticity_compression_tension_reads_srfilt_and_k() -> None:
             "         6  7.85e-09  210000.0       0.3\n"
             "         1         2         0         0         0         0"
             "  180000.0       0.5\n"
-            f"{card3}\n  160000.0\n*END\n")
+            f"{card3}\n  160000.0\n$\n*END\n")
     deck = DynaParser.read_string(text)
     mat = deck.filter("*MAT_PLASTICITY_COMPRESSION_TENSION")[0]
 
@@ -204,8 +204,8 @@ def test_mat_rigid_card3_first_field_keeps_int_or_real() -> None:
     # component. Both forms must round-trip in their original representation.
     head = ("*KEYWORD\n*MAT_RIGID\n         5  7.85e-09  210000.0       0.3\n"
             "       1.0         7         7\n")
-    int_form = head + "         3       0.0       0.0       0.0       0.0       0.0\n*END\n"
-    real_form = head + "       1.5       0.0       0.0       0.0       0.0       0.0\n*END\n"
+    int_form = head + "         3       0.0       0.0       0.0       0.0       0.0\n$\n*END\n"
+    real_form = head + "       1.5       0.0       0.0       0.0       0.0       0.0\n$\n*END\n"
 
     di = DynaParser.read_string(int_form)
     assert di.filter("*MAT_RIGID")[0]["a1"] == 3
@@ -226,7 +226,7 @@ def test_mat_rigid_alias_column_accepts_text_or_number() -> None:
     base = ("*KEYWORD\n*MAT_RIGID_TITLE\nrigid part\n"
             "         5  7.85e-09  210000.0       0.3" + " " * 30 + "{alias}\n"
             "       1.0         7         7\n"
-            "         0       0.0       0.0       0.0       0.0       0.0\n*END\n")
+            "         0       0.0       0.0       0.0       0.0       0.0\n$\n*END\n")
     text_form = base.format(alias="an")       # a name, left-justified in the last field
     num_form = base.format(alias="1.5")       # a number in the same field
 
@@ -243,7 +243,7 @@ def test_mat_rigid_card2_con_fields_keep_int_or_real() -> None:
     # CMO/CON1/CON2 are integer codes in the manual but are also accepted (and
     # written) as reals; both forms must round-trip unchanged.
     base = ("*KEYWORD\n*MAT_RIGID\n         5  7.85e-09  210000.0       0.3\n"
-            "{card2}\n         0\n*END\n")
+            "{card2}\n         0\n$\n*END\n")
     int_form = base.format(card2="       1.0         7         7")
     real_form = base.format(card2="       1.0       7.0       7.0")
 
@@ -282,7 +282,7 @@ def test_spring_muscle_loadcurve_fields() -> None:
     src = (
         "*KEYWORD\n*MAT_SPRING_MUSCLE\n"
         "         7       1.0     100.0       0.0     -&act     500.0        -5       1.0\n"
-        "       0.0       1.5       0.0\n*END\n"
+        "       0.0       1.5       0.0\n$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     m = deck.filter("*MAT_SPRING_MUSCLE")[0]
@@ -327,7 +327,7 @@ def test_mat_add_damage_gissmo_required_cards_modelled() -> None:
     src = (
         "*KEYWORD\n*MAT_ADD_DAMAGE_GISSMO\n"
         + _gissmo_row(5, "", 1, 1.0, 1, 0.5) + "\n"
-        + _gissmo_row(100, 0.1, 2.0, 0.5, 1.0, 200, 0, 300) + "\n*END\n"
+        + _gissmo_row(100, 0.1, 2.0, 0.5, 1.0, 200, 0, 300) + "\n$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     assert deck.unsupported_names == []
@@ -348,7 +348,7 @@ def test_mat_add_damage_gissmo_optional_cards_and_signed_ids() -> None:
         + _gissmo_row(5, "", 11, 2.5, -0.5, 0.5) + "\n"
         + _gissmo_row(100, -101, 2.0, 0.5, -102, 200, 1, 300) + "\n"
         + _gissmo_row(400, 0.9, 0.8, 401, 1, 3, 0.7, 0.0) + "\n"
-        + _gissmo_row(0.1, 0.9) + "\n*END\n"
+        + _gissmo_row(0.1, 0.9) + "\n$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     assert deck.unsupported_names == []
@@ -363,7 +363,7 @@ def test_mat_add_damage_gissmo_stochastic_option() -> None:
     src = (
         "*KEYWORD\n*MAT_ADD_DAMAGE_GISSMO_STOCHASTIC\n"
         + _gissmo_row(5, "", 1, 1.0, 1, 0.5) + "\n"
-        + _gissmo_row(100, 0.1, 2.0, 0.5, 1.0, 200, 0, 300) + "\n*END\n"
+        + _gissmo_row(100, 0.1, 2.0, 0.5, 1.0, 200, 0, 300) + "\n$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     assert deck.unsupported_names == []
@@ -425,7 +425,7 @@ def test_mat_viscous_foam_fields_and_alias() -> None:
 def test_mat_viscous_foam_title_round_trip() -> None:
     src = (
         "*KEYWORD\n*MAT_VISCOUS_FOAM_TITLE\nfacial fat\n"
-        "        10   1.2e-07    5000.0      0.05\n*END\n"
+        "        10   1.2e-07    5000.0      0.05\n$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     assert deck.unsupported_names == []
@@ -478,7 +478,8 @@ def test_mat_cable_discrete_beam_fields_and_alias() -> None:
 def test_mat_cable_discrete_beam_title_round_trip() -> None:
     src = (
         "*KEYWORD\n*MAT_CABLE_DISCRETE_BEAM_TITLE\nACL ligament\n"
-        "        20     1e-09    5000.0        15      50.0       0.0       0.0         0\n*END\n"
+        "        20     1e-09    5000.0        15      50.0       0.0       0.0         0\n"
+        "$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     assert deck.unsupported_names == []
@@ -539,7 +540,8 @@ def test_mat_plasticity_with_damage_title_and_alias() -> None:
         "        40  7.85e-09  210000.0       0.3     160.0    1500.0       0.0       0.0\n"
         "       0.0       0.0         0         0       0.0       0.0         0         0\n"
         "       0.0       0.0       0.0       0.0       0.0       0.0       0.0       0.0\n"
-        "       0.0       0.0       0.0       0.0       0.0       0.0       0.0       0.0\n*END\n"
+        "       0.0       0.0       0.0       0.0       0.0       0.0       0.0       0.0\n"
+        "$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     assert deck.unsupported_names == []
@@ -550,7 +552,7 @@ def test_mat_plasticity_with_damage_title_and_alias() -> None:
     # numeric alias
     deck2 = DynaParser.read_string(
         "*KEYWORD\n*MAT_081\n"
-        "        40   7.85E-9  210000.0       0.3     160.0    1500.0\n*END\n"
+        "        40   7.85E-9  210000.0       0.3     160.0    1500.0\n$\n*END\n"
     )
     assert type(deck2.filter("*MAT_081")[0]).__name__ == "MatPlasticityWithDamage"
 
@@ -564,7 +566,7 @@ def test_ogden_rubber_fit_card_when_n_positive() -> None:
     src = (
         "*KEYWORD\n*MAT_OGDEN_RUBBER\n"
         + _ogden_row(1, 0.0011, 0.4, 2, 6, 1000.0, 1.0, 0.0) + "\n"
-        + _ogden_row(1.0, 1.0, 1.0, 50, 1.0, 51, 0.0, 0.0) + "\n*END\n"
+        + _ogden_row(1.0, 1.0, 1.0, 50, 1.0, 51, 0.0, 0.0) + "\n$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     assert deck.unsupported_names == []
@@ -583,7 +585,7 @@ def test_ogden_rubber_direct_parameters_when_n_zero() -> None:
         "*KEYWORD\n*MAT_OGDEN_RUBBER_TITLE\nogden solid\n"
         + _ogden_row(2, 0.0011, 0.0, 0, 6, 500.0, 5.0, 0.0) + "\n"
         + _ogden_row(1500.0, -500.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) + "\n"
-        + _ogden_row(2.0, -2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) + "\n*END\n"
+        + _ogden_row(2.0, -2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) + "\n$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     assert deck.unsupported_names == []
@@ -603,7 +605,7 @@ def test_ogden_rubber_hysteresis_card_when_pr_negative() -> None:
         + _ogden_row(3, 0.0011, -0.4, 0, 6, 1000.0, 1.0, 0.0) + "\n"
         + _ogden_row(99, 50, 51, 1.0, 1.0, 0.0, 0.0, 0.0) + "\n"
         + _ogden_row(1000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) + "\n"
-        + _ogden_row(2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) + "\n*END\n"
+        + _ogden_row(2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) + "\n$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     assert deck.unsupported_names == []
@@ -621,7 +623,7 @@ def test_ogden_rubber_viscoelastic_tail_and_alias() -> None:
         + _ogden_row(5, 0.0011, 0.4, 2, 0, 1000.0, 1.0, 0.0) + "\n"
         + _ogden_row(1.0, 1.0, 1.0, 50, 1.0, 0, 0.0, 0.0) + "\n"
         + _ogden_row(100000.0, 1.0, 1) + "\n"
-        + _ogden_row(200000.0, 10.0) + "\n*END\n"
+        + _ogden_row(200000.0, 10.0) + "\n$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     assert deck.unsupported_names == []
@@ -656,7 +658,7 @@ def test_fabric_conditional_cards_present_by_field_value() -> None:
         "       1.0       0.0       0.0                                     0.0       0.0\n"
         "     100.0     101.0     102.0     103.0     104.0     105.0     106.0\n"
         "     200.0     201.0       1.0       0.1                 1.0       2.0       3.0\n"
-        "*END\n"
+        "$\n*END\n"
     )
     deck = DynaParser.read_string(src)
     mat = deck.filter("*MAT_FABRIC")[0]
@@ -674,7 +676,7 @@ def test_fabric_conditional_cards_absent_when_value_zero() -> None:
         "       0.0       1.0       2.0       0.0       0.0       0.0       0.0       0.0\n"
         "                 0.0       0.0       0.0       0.0       0.0       0.0       0.0\n"
         "       1.0       0.0       0.0                                     0.0       0.0\n"
-        "*END\n"
+        "$\n*END\n"
     )
     out = _roundtrips(src)
     assert out == src
@@ -692,7 +694,7 @@ def test_reserved_columns_are_written_blank() -> None:
         "       0.0       1.0       2.0       0.0       0.0       0.0       0.0       0.0\n"
         "       0.0       0.0       0.0       0.0       0.0       0.0       0.0       0.0\n"
         "       1.0       0.0       0.0       0.0       0.0       0.0       0.0       0.0\n"
-        "*END\n"
+        "$\n*END\n"
     )
     assert _roundtrips(src) == (
         "*KEYWORD\n*MAT_FABRIC\n"
@@ -701,7 +703,7 @@ def test_reserved_columns_are_written_blank() -> None:
         "       0.0       1.0       2.0       0.0       0.0       0.0       0.0       0.0\n"
         "                 0.0       0.0       0.0       0.0       0.0       0.0       0.0\n"
         "       1.0       0.0       0.0                                     0.0       0.0\n"
-        "*END\n"
+        "$\n*END\n"
     )
 
 
@@ -715,9 +717,9 @@ def test_blank_required_card_zero_fill_skips_reserved_columns() -> None:
         "       0.0       1.0       2.0       0.0       0.0       0.0       0.0       0.0\n"
         "                 0.0       0.0\n"
         "\n"
-        "*END\n"
+        "$\n*END\n"
     )
-    card6 = _roundtrips(src).splitlines()[-2]
+    card6 = _roundtrips(src).splitlines()[-3]
     assert card6 == ("       0.0       0.0       0.0"
                      "                                     0.0         0")
 
@@ -730,7 +732,7 @@ def test_fu_chang_damage_decay_variant_replaces_card3() -> None:
         "       0.0       0.0       0.0       0.0       0.0       0.0       0.0       0.0\n"
         "       1.0       2.0       3.0       0.0       0.0       0.0       0.0       0.0\n"
         "       0.0       0.0       0.0       0.0       0.0       0.0       0.0       0.0\n"
-        "*END\n"
+        "$\n*END\n"
     )
     mat = DynaParser.read_string(base).materials[0]
     assert mat["d0"] == 1.0 and mat["n0"] == 2.0        # card 3b fields
@@ -741,7 +743,7 @@ def test_fu_chang_damage_decay_variant_replaces_card3() -> None:
         "         5     2e-10      50.0       0.0       0.0       0.0      0.05       0.0\n"
         "       0.0       0.0       0.0       0.0       0.0       0.0       0.0       0.0\n"
         "       0.1       0.9       2.0       1.0       1.0\n"
-        "*END\n"
+        "$\n*END\n"
     )
     mat2 = DynaParser.read_string(dd).materials[0]
     assert mat2["minr"] == 0.1 and mat2["betat"] == 1.0  # card 3a fields
@@ -787,7 +789,7 @@ def test_material_lookup_by_numeric_id_and_parameter() -> None:
 
 
 def test_mat_spring_elastic() -> None:
-    src = "*KEYWORD\n*MAT_SPRING_ELASTIC\n         5     100.0\n*END\n"
+    src = "*KEYWORD\n*MAT_SPRING_ELASTIC\n         5     100.0\n$\n*END\n"
     deck = DynaParser.read_string(src)
     mat = deck.material(5)
     assert mat is not None and mat.name == "*MAT_SPRING_ELASTIC"
@@ -798,7 +800,7 @@ def test_mat_spring_elastic() -> None:
 
 def test_mat_spring_general_nonlinear_title_and_alias() -> None:
     src = ("*KEYWORD\n*MAT_SPRING_GENERAL_NONLINEAR_TITLE\nnonlinear spring\n"
-           "         6        10        11       0.0       1.0      -1.0\n*END\n")
+           "         6        10        11       0.0       1.0      -1.0\n$\n*END\n")
     deck = DynaParser.read_string(src)
     mat = deck.material(6)
     assert mat.title == "nonlinear spring"
@@ -806,12 +808,13 @@ def test_mat_spring_general_nonlinear_title_and_alias() -> None:
     assert deck.write_string() == src
     # the S06 numeric alias resolves to the same class
     alias = DynaParser.read_string(
-        "*KEYWORD\n*MAT_S06\n         6        10        11       0.0       1.0      -1.0\n*END\n")
+        "*KEYWORD\n*MAT_S06\n         6        10        11       0.0       1.0      -1.0\n"
+        "$\n*END\n")
     assert type(alias.material(6)) is type(mat)
 
 
 def test_mat_spring_nonlinear_elastic() -> None:
-    src = "*KEYWORD\n*MAT_SPRING_NONLINEAR_ELASTIC\n         4        20        21\n*END\n"
+    src = "*KEYWORD\n*MAT_SPRING_NONLINEAR_ELASTIC\n         4        20        21\n$\n*END\n"
     deck = DynaParser.read_string(src)
     mat = deck.material(4)
     assert mat.name == "*MAT_SPRING_NONLINEAR_ELASTIC"
@@ -823,7 +826,7 @@ def test_mat_seatbelt_bending_card_only_when_e_positive() -> None:
     # E = 0: no bending card. Second material has E > 0, pulling in card 2.
     flat = ("*KEYWORD\n*MAT_SEATBELT\n"
             "         7     0.001        10        11       0.0       0.0       0.1       0.0\n"
-            "*END\n")
+            "$\n*END\n")
     deck = DynaParser.read_string(flat)
     mat = deck.material(7)
     assert (mat["mpul"], mat["llcid"], mat["ulcid"]) == (0.001, 10, 11)
@@ -832,7 +835,7 @@ def test_mat_seatbelt_bending_card_only_when_e_positive() -> None:
 
     bend = ("*KEYWORD\n*MAT_SEATBELT_TITLE\nbelt\n"
             "         7     0.001        10        11       0.0       0.0       0.1    1000.0\n"
-            "       1.0       2.0       4.0       1.0    1020.0    1020.0      0.05\n*END\n")
+            "       1.0       2.0       4.0       1.0    1020.0    1020.0      0.05\n$\n*END\n")
     deck2 = DynaParser.read_string(bend)
     assert deck2.material(7)["a"] == 1.0             # bending card read (E > 0)
     assert deck2.write_string() == bend
@@ -842,7 +845,7 @@ def test_mat_spotweld_and_alias() -> None:
     src = ("*KEYWORD\n*MAT_SPOTWELD\n"
            "         8  7.85e-09  210000.0       0.3     300.0       0.0       0.0       0.0\n"
            "       0.1       0.0       0.0       0.0       0.0       0.0       0.0         0\n"
-           "*END\n")
+           "$\n*END\n")
     deck = DynaParser.read_string(src)
     mat = deck.material(8)
     assert (mat["e"], mat["sigy"], mat["efail"]) == (210000.0, 300.0, 0.1)
@@ -856,7 +859,7 @@ def test_mat_nonlinear_elastic_discrete_beam_optional_failure() -> None:
     src = ("*KEYWORD\n*MAT_NONLINEAR_ELASTIC_DISCRETE_BEAM\n"
            "         9     1e-09        10        11        12         0         0         0\n"
            "        13        14        15         0         0         0\n"
-           "       0.0       0.0       0.0       0.0       0.0       0.0\n*END\n")
+           "       0.0       0.0       0.0       0.0       0.0       0.0\n$\n*END\n")
     deck = DynaParser.read_string(src)
     mat = deck.material(9)
     assert (mat["lcidtr"], mat["lcidts"], mat["lcidtt"]) == (10, 11, 12)
@@ -870,7 +873,7 @@ def test_mat_modified_piecewise_linear_plasticity() -> None:
            "       0.0       0.0         0         0       0.0       0.5       0.3         4\n"
            "       0.0       0.1       0.2       0.0       0.0       0.0       0.0       0.0\n"
            "     300.0     350.0     400.0       0.0       0.0       0.0       0.0       0.0\n"
-           "*END\n")
+           "$\n*END\n")
     deck = DynaParser.read_string(src)
     mat = deck.material(12)
     assert mat.title == "mod plas"
@@ -888,7 +891,7 @@ def test_mat_modified_piecewise_lcss_lcsr_numint_accept_real_form() -> None:
            "       0.0       0.0       0.0       0.0       0.0       0.5       0.3       0.0\n"
            "       0.0       0.1       0.2       0.0       0.0       0.0       0.0       0.0\n"
            "     300.0     350.0     400.0       0.0       0.0       0.0       0.0       0.0\n"
-           "*END\n")
+           "$\n*END\n")
     deck = DynaParser.read_string(src)                 # no ValueError on '0.0'
     mat = deck.material(12)
     assert mat["lcss"] == 0.0 and mat["numint"] == 0.0
@@ -918,7 +921,7 @@ def test_mat_damage_2_all_five_cards() -> None:
             "      0.05       1.5       0.4\n"
             "       0.0      0.02      0.05       0.1       0.2       0.3       0.5       1.0\n"
             "     300.0     350.0     400.0     450.0     500.0     550.0     600.0     650.0\n"
-            "*END\n")
+            "$\n*END\n")
     deck = DynaParser.read_string(text)
     assert deck.unsupported_names == []
     mat = deck.filter("*MAT_DAMAGE_2")[0]
@@ -946,7 +949,7 @@ def test_mat_damage_2_numeric_alias_and_title() -> None:
 def test_mat_isotropic_elastic_plastic_single_card() -> None:
     # MAT_012 is parameterised by G and BULK, not the usual E/PR pair.
     text = ("*KEYWORD\n*MAT_ISOTROPIC_ELASTIC_PLASTIC\n"
-            "         2  7.85e-09   80769.0     250.0    1000.0  175000.0\n*END\n")
+            "         2  7.85e-09   80769.0     250.0    1000.0  175000.0\n$\n*END\n")
     deck = DynaParser.read_string(text)
     assert deck.unsupported_names == []
     mat = deck.filter("*MAT_ISOTROPIC_ELASTIC_PLASTIC")[0]
@@ -957,7 +960,7 @@ def test_mat_isotropic_elastic_plastic_single_card() -> None:
     assert deck.write_string() == text
     # the numeric alias resolves to the same class, keeping the written name
     alias = DynaParser.read_string(
-        "*KEYWORD\n*MAT_012\n         2  7.85e-09   80769.0     250.0\n*END\n")
+        "*KEYWORD\n*MAT_012\n         2  7.85e-09   80769.0     250.0\n$\n*END\n")
     mat012 = alias.filter("*MAT_012")[0]
     assert type(mat012).__name__ == "MatIsotropicElasticPlastic"
     assert mat012.name == "*MAT_012"
@@ -969,7 +972,7 @@ def test_mat_muscle_two_cards_and_curve_id_form() -> None:
     # one a constant -- so the written int/real form has to survive the round trip.
     text = ("*KEYWORD\n*MAT_MUSCLE\n"
             "         3  1.06e-09       1.0      10.0       0.5       0.3       5.0      0.01\n"
-            "      -100       1.0      -101      -102       0.0\n*END\n")
+            "      -100       1.0      -101      -102       0.0\n$\n*END\n")
     deck = DynaParser.read_string(text)
     assert deck.unsupported_names == []
     mat = deck.filter("*MAT_MUSCLE")[0]
@@ -993,7 +996,7 @@ def test_mat_elastic_reads_its_modulus_curve_card() -> None:
     # card was missing, so a deck carrying it lost EFUNC, CNVT and ITERLM.
     text = ("*KEYWORD\n*MAT_ELASTIC\n"
             "         1  7.85e-09    -900.0       0.3\n"
-            "P              0.001         5\n*END\n")
+            "P              0.001         5\n$\n*END\n")
     deck = DynaParser.read_string(text)
     mat = deck.filter("*MAT_ELASTIC")[0]
     assert mat["efunc"] == "P"                # a label, kept verbatim
@@ -1001,7 +1004,7 @@ def test_mat_elastic_reads_its_modulus_curve_card() -> None:
     assert deck.write_string() == text
     # ... and a positive E leaves the card out again
     plain = DynaParser.read_string(
-        "*KEYWORD\n*MAT_ELASTIC\n         1  7.85e-09  210000.0       0.3\n*END\n"
+        "*KEYWORD\n*MAT_ELASTIC\n         1  7.85e-09  210000.0       0.3\n$\n*END\n"
     ).filter("*MAT_ELASTIC")[0]
     assert len(plain.write()) == 2            # name + card 1
 
@@ -1012,7 +1015,7 @@ def test_mat_rigid_reads_the_constraint_point() -> None:
     text = ("*KEYWORD\n*MAT_RIGID\n"
             "         1  7.85e-09  210000.0       0.3\n"
             "       2.0         7         7      1234      10.0      20.0      30.0\n"
-            "       0.0       0.0       0.0       0.0       0.0       0.0\n*END\n")
+            "       0.0       0.0       0.0       0.0       0.0       0.0\n$\n*END\n")
     deck = DynaParser.read_string(text)
     mat = deck.filter("*MAT_RIGID")[0]
     assert mat["spcnid"] == 1234
@@ -1026,7 +1029,7 @@ def test_mat_gissmo_card_one_has_an_unused_second_column() -> None:
     text = ("*KEYWORD\n*MAT_ADD_DAMAGE_GISSMO\n"
             "         9                   1       2.5         4       0.8\n"
             "       0.0       0.0       0.0       0.0       0.0       0.0       0.0       0.0\n"
-            "*END\n")
+            "$\n*END\n")
     deck = DynaParser.read_string(text)
     g = deck.filter("*MAT_ADD_DAMAGE_GISSMO")[0]
     assert g["dtyp"] == 1
@@ -1040,7 +1043,7 @@ def test_mat_seatbelt_2d_option_reads_its_fabric_cards() -> None:
     text = ("*KEYWORD\n*MAT_SEATBELT_2D\n"
             "         1     0.001       100       101       0.0       0.0       0.1       0.0\n"
             "     10000         0     500.0       0.5     100.0      -0.1       0.3       0.3\n"
-            "     200.0\n*END\n")
+            "     200.0\n$\n*END\n")
     deck = DynaParser.read_string(text)
     belt = deck.filter("*MAT_SEATBELT")[0]
     assert belt.name == "*MAT_SEATBELT_2D"
@@ -1049,7 +1052,7 @@ def test_mat_seatbelt_2d_option_reads_its_fabric_cards() -> None:
     assert deck.write_string() == text
     # Without the option neither card exists, and E = 0 leaves card 2 out too.
     plain = DynaParser.read_string(
-        "*KEYWORD\n*MAT_B01\n         1     0.001       100       101\n*END\n"
+        "*KEYWORD\n*MAT_B01\n         1     0.001       100       101\n$\n*END\n"
     ).filter("*MAT_B01")[0]
     assert len(plain.write()) == 2                     # name + card 1
 
@@ -1065,7 +1068,7 @@ def test_mat_spotweld_damage_failure_cards() -> None:
             "        11       0.5       0.9         2\n"
             "       1.0       2.0       3.0       4.0       5.0       6.0       7.0       8.0\n"
             "       9.0      10.0      11.0      12.0      13.0      14.0      15.0      16.0\n"
-            "*END\n")
+            "$\n*END\n")
     deck = DynaParser.read_string(text)
     assert deck.unsupported_names == []
     weld = deck.filter("*MAT_SPOTWELD")[0]
@@ -1115,12 +1118,12 @@ def test_mat_081_rcdc_card_belongs_to_the_rcdc_options() -> None:
             "       0.0       0.0       0.0       0.0       0.0       0.0       0.0       0.0\n")
     card5 = "       1.0       2.0       3.0       0.1       4.0       5.0       6.0       7.0\n"
     deck = DynaParser.read_string(
-        "*KEYWORD\n*MAT_082_RCDC1980\n" + body + card5 + "*END\n")
+        "*KEYWORD\n*MAT_082_RCDC1980\n" + body + card5 + "$\n*END\n")
     assert deck.unsupported_names == []
     mat = deck.filter("*MAT_082_RCDC1980")[0]
     assert type(mat).__name__ == "MatPlasticityWithDamage"
     assert (mat["alpha"], mat["d0"], mat["l"]) == (1.0, 0.1, 7.0)
-    assert deck.write_string().splitlines()[-2] == card5.rstrip("\n")
+    assert deck.write_string().splitlines()[-3] == card5.rstrip("\n")
     plain = DynaParser.read_string(
         "*KEYWORD\n*MAT_081\n" + body + "*END\n"
     ).filter("*MAT_081")[0]
@@ -1133,14 +1136,14 @@ def test_mat_cable_second_card_follows_iread() -> None:
     # keyword line in its place.
     text = ("*KEYWORD\n*MAT_CABLE_DISCRETE_BEAM\n"
             "        20     1e-09    5000.0        15      50.0       0.0       0.0         1\n"
-            "       0.0       0.0       0.0       0.0       0.0\n*END\n")
+            "       0.0       0.0       0.0       0.0       0.0\n$\n*END\n")
     deck = DynaParser.read_string(text)
     mat = deck.filter("*MAT_CABLE_DISCRETE_BEAM")[0]
     assert mat["iread"] == 1
     assert len(mat.write()) == 3
     assert deck.write_string() == text
     plain = DynaParser.read_string(
-        "*KEYWORD\n*MAT_071\n        20   1.00E-9    5000.0        15\n*END\n"
+        "*KEYWORD\n*MAT_071\n        20   1.00E-9    5000.0        15\n$\n*END\n"
     ).filter("*MAT_071")[0]
     assert len(plain.write()) == 2
 
