@@ -63,7 +63,13 @@ class PartKeyword(CardKeyword):
     * ``_ATTACHMENT_NODES`` -- one card (``ANSID``), the node set whose nodes
       are the rigid body's attachment nodes.
     * ``_FIELD`` -- one card (``FIDBO``), the field of baseline orientation
-      vectors.
+      vectors; then the card ``NHV`` (column 2) with the number of history
+      variables that are fields, and ``ceil(NHV / 4)`` cards of four pairs
+      ``IHV1, FIDHV1`` .. ``IHV4, FIDHV4`` (the fields ``ihv1``, ``fidhv1``,
+      ``ihv2`` ... numbered through all cards). The ``NHV`` card is taken as
+      there when the line after ``FIDBO`` reads as one (blank first column,
+      a count in the second) and is written when ``NHV`` is set, so a deck
+      written with ``FIDBO`` alone stays as it is.
     * ``_AVERAGED`` -- a flag with **no card**: the part's truss elements act as
       one continuous "macro-element", with the average axial force applied to all
       of them and the time step taken from their total length.
@@ -144,6 +150,10 @@ class PartKeyword(CardKeyword):
                            Field("movopt", int, 10))
     ATTACHMENT_NODES_CARD = Card(Field("ansid", int, 10))
     FIELD_CARD = Card(Field("fidbo", int, 10))
+    #: Card 12 of the ``_FIELD`` option: the number of history variables that are
+    #: fields of the spatial coordinates (column 2); ``ceil(NHV / 4)`` cards
+    #: ``IHVi, FIDHVi`` (four pairs each) follow when it is not zero.
+    FIELD_NHV_CARD = Card(Field("unused_c1", int, 10), Field("nhv", int, 10))
     #: Editor metadata: which cards each option adds (in card order). The parser
     #: keys the options off the keyword *name* (see :attr:`is_inertia` /
     #: :attr:`is_contact` / :attr:`is_print` and :meth:`write`), so this is only
@@ -151,7 +161,7 @@ class PartKeyword(CardKeyword):
     OPTION_CARDS = {"_INERTIA": INERTIA_CARDS, "_REPOSITION": [REPOSITION_CARD],
                     "_CONTACT": [CONTACT_CARD], "_PRINT": [PRINT_CARD],
                     "_ATTACHMENT_NODES": [ATTACHMENT_NODES_CARD],
-                    "_FIELD": [FIELD_CARD]}
+                    "_FIELD": [FIELD_CARD, FIELD_NHV_CARD]}
 
     def __init__(self, name, values, title=None, extra=None, color=None) -> None:
         super().__init__(name, values, title)
@@ -159,6 +169,27 @@ class PartKeyword(CardKeyword):
         #: LS-PrePost part colour code (raw token from ``$PR_PART_COL``, possibly
         #: hexadecimal), or None.
         self.color = color
+
+    @classmethod
+    def _nhv_of(cls, line: str) -> int | None:
+        """``NHV`` when ``line`` reads as the field count card (column 1 blank,
+        a non-negative count in column 2), else ``None``."""
+        try:
+            row = cls.FIELD_NHV_CARD.parse(line)
+        except ValueError:
+            return None
+        nhv = whole(row.get("nhv"))
+        if row.get("unused_c1") is not None or not isinstance(nhv, int) or nhv < 0:
+            return None
+        return nhv
+
+    @staticmethod
+    def _hv_card(index: int) -> Card:
+        """The ``index``-th card (from 0) of history variable pairs."""
+        fields = []
+        for k in range(4 * index + 1, 4 * index + 5):
+            fields += [Field(f"ihv{k}", int, 10), Field(f"fidhv{k}", int, 10)]
+        return Card(*fields)
 
     @classmethod
     def _record_length(cls, name: str, data: list[str], start: int) -> int:
@@ -180,6 +211,10 @@ class PartKeyword(CardKeyword):
         for suffix in ("_REPOSITION", "_CONTACT", "_PRINT", "_ATTACHMENT_NODES", "_FIELD"):
             if suffix in upper:
                 length += 1
+        if "_FIELD" in upper and start + length < len(data):
+            nhv = cls._nhv_of(data[start + length])
+            if nhv is not None:
+                length += 1 + -(-nhv // 4)
         return length
 
     @classmethod
@@ -342,6 +377,12 @@ class PartKeyword(CardKeyword):
             take(cls.ATTACHMENT_NODES_CARD)
         if "_FIELD" in upper:
             take(cls.FIELD_CARD)
+            nhv = cls._nhv_of(data[index]) if index < len(data) else None
+            if nhv is not None:
+                take(cls.FIELD_NHV_CARD)
+                values.pop("unused_c1", None)
+                for k in range(-(-nhv // 4)):
+                    take(cls._hv_card(k))
         return cls(name, values, title, data[index:])
 
     def write(self) -> list[str]:
@@ -366,6 +407,11 @@ class PartKeyword(CardKeyword):
             lines.append(self.ATTACHMENT_NODES_CARD.format(self.values))
         if self.is_field:
             lines.append(self.FIELD_CARD.format(self.values))
+            nhv = whole(self.values.get("nhv"))
+            if self.values.get("nhv") is not None:
+                lines.append(self.FIELD_NHV_CARD.format(self.values))
+                for k in range(-(-nhv // 4) if isinstance(nhv, int) else 0):
+                    lines.append(self._hv_card(k).format(self.values))
         lines.extend(self.extra.write())
         return lines
 
@@ -720,6 +766,36 @@ class PartMoveKeyword(CardKeyword):
             Field("zmov", float, 16),
             Field("cid", int, 8),
             Field("ifset", int, 8),
+        )
+    ]
+
+
+@register
+class PartMoveN2nKeyword(CardKeyword):
+    """``*PART_MOVE_N2N`` -- translate a part by the vector from one node to another.
+
+    One card per part (or part set, when ``IFSET`` says so): ``N1`` and ``N2``
+    are the start and the end of the vector. ``DONOW`` says when the part moves:
+    0 after all input is read (the vector is that of the transformed nodes), 1 at
+    the point of the deck where this keyword stands (both nodes must be defined
+    before it). Cards are eight columns wide.
+
+    Examples
+    --------
+    >>> kw = PartMoveN2nKeyword.from_block("*PART_MOVE_N2N", "*PART_MOVE_N2N",
+    ...     ["       7     101     102"])
+    >>> kw.pid, kw.n1, kw.n2
+    (7, 101, 102)
+    """
+
+    keyword = "*PART_MOVE_N2N"
+    CARDS = [
+        Card(
+            Field("pid", int, 8),
+            Field("n1", int, 8),
+            Field("n2", int, 8),
+            Field("ifset", int, 8),
+            Field("donow", int, 8),
         )
     ]
 

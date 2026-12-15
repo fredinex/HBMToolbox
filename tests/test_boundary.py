@@ -161,3 +161,29 @@ def test_the_other_prescribed_motion_options_are_reported_not_half_read() -> Non
         "*KEYWORD\n*BOUNDARY_PRESCRIBED_MOTION_SET_BOX\n"
         "       101         3         0         8       1.0\n*END\n")
     assert deck.unsupported_names == ["*BOUNDARY_PRESCRIBED_MOTION_SET_BOX"]
+
+
+def test_final_geometry_birth_time_card_2b(backend):
+    """IBRTH = 1 (card 2b): DEATH and BIRTH are eight wide after LCID."""
+    def node(nid, x, lcid, death, birth):
+        return (_f8i(nid) + _f16f(x) + _f16f(2.5) + _f16f(0.5) + _f8i(lcid)
+                + f"{death:>8}" + f"{birth:>8}")
+
+    text = ("*KEYWORD\n*BOUNDARY_PRESCRIBED_FINAL_GEOMETRY\n"
+            + _f10i(1) + _f10i(7) + _f10f(1e20) + _f10i(1) + "\n"
+            + node(101, 1.5, 3, 5.0, 0.5) + "\n" + node(102, 3.5, 0, 6.0, 1.5)
+            + "\n*END\n")
+    kw = _only(_roundtrip(text, backend), BoundaryPrescribedFinalGeometryKeyword)
+    assert kw.ibrth == 1
+    assert kw.nodes.column("death").tolist() == [5.0, 6.0]
+    assert kw.nodes.column("birth").tolist() == [0.5, 1.5]
+    assert kw.nodes.column("lcid").tolist() == [3, 0]
+
+
+def test_final_geometry_without_ibrth_has_no_birth_column(backend):
+    text = ("*KEYWORD\n*BOUNDARY_PRESCRIBED_FINAL_GEOMETRY\n"
+            + _f10i(1) + _f10i(7) + _f10f(1e20) + "\n"
+            + _f8i(101) + _f16f(1.5) + _f16f(2.5) + _f16f(0.5) + _f8i(3) + _f16f(5.0)
+            + "\n*END\n")
+    kw = _only(_roundtrip(text, backend), BoundaryPrescribedFinalGeometryKeyword)
+    assert kw.ibrth is None and "birth" not in kw.nodes.columns

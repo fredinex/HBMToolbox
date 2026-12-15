@@ -104,6 +104,8 @@ _OPTIONAL_CARDS = [
     ),
     Card(
         Field("unused_g1", number, 10), Field("shloff", number, 10),
+        Field("cspothin", number, 10), Field("ibeams2s", number, 10),
+        Field("tie_opt", number, 10),
     ),
 ]
 
@@ -157,6 +159,7 @@ _TIEBREAK = _f("option", "nfls", "sfls", "param", "eraten", "erates", "ct2cn", "
 _TIEBREAK_DAMPING = _f("dmp_1", "dmp_2", "dmp_3")
 _TIEBREAK_MODE_I = _f("g1c_0", "g1c_inf", "edot_g1", "t0", "t1", "edot_t", "fg1", "lcg1c")
 _TIEBREAK_MODE_II = _f("g2c_0", "g2c_inf", "edot_g2", "s0", "s1", "edot_s", "fg2", "lcg2c")
+_TIEBREAK_RFILTF = _f("rfiltf")
 _TIEBREAK_USER = (
     _f("option", "nhv", "ct2cn", "cn", "offset", "nhmat", "nhwld"),
     _f(*(f"up{i}" for i in range(1, 9))),
@@ -227,6 +230,9 @@ def _type_cards(tokens: tuple[str, ...], values: dict) -> list[Card]:
             cards.append(_TIEBREAK_DAMPING)
         if option in (13, 14):
             cards += [_TIEBREAK_MODE_I, _TIEBREAK_MODE_II]
+            param = values.get("param")
+            if isinstance(param, (int, float)) and not isinstance(param, bool) and param < 0:
+                cards.append(_TIEBREAK_RFILTF)      # PARAM < 0: a filter for the failure
         return cards
     if name.startswith("TIEBREAK_NODES_"):
         return [_TIEBREAK_NODES]
@@ -305,7 +311,8 @@ _PARAMETER_LIMIT = 64
 
 #: Every card :func:`type_cards` can return, for the field-name checks.
 TYPE_CARDS: tuple[Card, ...] = (
-    _TIEBREAK, _TIEBREAK_DAMPING, _TIEBREAK_MODE_I, _TIEBREAK_MODE_II, *_TIEBREAK_USER,
+    _TIEBREAK, _TIEBREAK_DAMPING, _TIEBREAK_MODE_I, _TIEBREAK_MODE_II, _TIEBREAK_RFILTF,
+    *_TIEBREAK_USER,
     _COMPOSITE, _SINGLE_SURFACE_TIED, _TIED_WELD, _CONSTRAINT, _DRAWBEAD,
     _DRAWBEAD_BENDING, _DRAWBEAD_INITIALIZE, _DRAWBEAD_BEAD, _ERODING, _INTERFERENCE,
     _RIGID, _TIEBREAK_NODES, _TIEBREAK_SURFACE, _CONTRACTION_JOINT, _THERMAL,

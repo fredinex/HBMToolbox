@@ -469,6 +469,7 @@ class DefineCoordinateSystemKeyword(CardKeyword):
             Field("xp", float, 10),
             Field("yp", float, 10),
             Field("zp", float, 10),
+            Field("type", int, 10),
         ),
     ]
 
@@ -488,6 +489,7 @@ class DefineCoordinateNodesKeyword(CardKeyword):
             Field("n3", int, 10),
             Field("flag", int, 10),
             Field("dir", str, 10),
+            Field("type", int, 10),
         )
     ]
 

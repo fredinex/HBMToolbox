@@ -1648,7 +1648,7 @@
    "tstart": 0.0
   },
   "*MAT_076": {
-   "mo": 0.0
+   "mref": 0.0
   },
   "*MAT_083": {
    "aij": 0.0,
@@ -1939,7 +1939,7 @@
    "tflag": 0.0
   },
   "*MAT_GENERAL_VISCOELASTIC": {
-   "mo": 0.0
+   "mref": 0.0
   },
   "*MAT_KELVIN-MAXWELL_VISCOELASTIC": {
    "dc": 0.0,

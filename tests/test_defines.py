@@ -504,3 +504,17 @@ def test_friction_scaling_may_share_its_keyword_line() -> None:
         "\n".join(["*KEYWORD", "*DEFINE_FRICTION_SCALING", *rows, "*END"]) + "\n")
     assert len(deck.filter("*DEFINE_FRICTION_SCALING")) == 2
     assert _headers(deck.write_string(), "*DEFINE_FRICTION_SCALING") == 1
+
+
+def test_define_coordinate_type_columns_of_the_draft_manual() -> None:
+    src = ("*KEYWORD\n*DEFINE_COORDINATE_SYSTEM\n"
+           "         1       0.0       0.0       0.0       1.0       0.0       0.0\n"
+           "       0.0       1.0       0.0         2\n"
+           "*DEFINE_COORDINATE_NODES\n"
+           "         2        11        12        13         0X                  1\n*END\n")
+    deck = DynaParser.read_string(src)
+    assert deck.unsupported_names == []
+    assert deck.filter("*DEFINE_COORDINATE_SYSTEM")[0]["type"] == 2
+    nodes = deck.filter("*DEFINE_COORDINATE_NODES")[0]
+    assert (nodes["dir"], nodes["type"]) == ("X", 1)
+    assert deck.write_string() == src

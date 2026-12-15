@@ -41,3 +41,13 @@ def test_damping_global_load_curve_form() -> None:
     dg = deck.filter("*DAMPING_GLOBAL")[0]
     assert dg["lcid"] == 7 and dg["stx"] == 2.0
     assert deck.write_string() == src
+
+
+def test_damping_part_mass_struct_flag() -> None:
+    src = ("*KEYWORD\n*DAMPING_PART_MASS\n"
+           "         5       100       1.0         1         1\n"
+           "       1.0       1.0       0.0\n*END\n")
+    deck = DynaParser.read_string(src)
+    kw = deck.filter("*DAMPING_PART_MASS")[0]
+    assert (kw["flag"], kw["struct"], kw["stx"]) == (1, 1, 1.0)
+    assert deck.write_string() == src

@@ -220,3 +220,34 @@ def test_a_tiebreak_param_is_a_length_for_option_6() -> None:
                           C1, C2, C3, _c10(6, 1.0, 1.0, 0.5))
     convert_deck(deck, "kg-mm-ms", "kg-m-s")
     assert contact.param == pytest.approx(0.5e-3)            # mm -> m
+
+
+def test_tiebreak_13_with_negative_param_has_the_rfiltf_card() -> None:
+    """The draft manual's Card 4.3b: OPTION 13 / 14 and PARAM < 0, after Card 4.2b."""
+    assert len(type_cards("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK",
+                          {"option": 13, "param": -1.0})) == 4
+    assert len(type_cards("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK",
+                          {"option": 14, "param": 1.0})) == 3
+    assert len(type_cards("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK",
+                          {"option": 11, "param": -1.0})) == 1
+    cards = (C1, C2, C3,
+             _c10(14, 1.0, 2.0, -0.5),
+             _c10(0.3, 0.4, 1.0, 5.0, 6.0, 1.0, 0.5, 0),
+             _c10(0.7, 0.8, 1.0, 7.0, 8.0, 1.0, 0.5, 0),
+             _c10(0.95),
+             _c10(2, 0.1))
+    _, contact = _read("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK", *cards)
+    assert contact.typed == 4
+    assert contact.rfiltf == 0.95 and contact.s1 == 8.0
+    assert contact.soft == 2 and contact.sofscl == 0.1
+    assert contact.write()[1:] == list(cards)
+
+
+def test_optional_card_g_cspothin_ibeams2s_and_tie_opt() -> None:
+    zeros = _c10(*[0] * 8)
+    card_g = _c10("", 0.5, 0.8, 1, 2)
+    _, contact = _read("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", C1, C2, C3,
+                       *[zeros] * 6, card_g)
+    assert (contact.shloff, contact.cspothin, contact.ibeams2s, contact.tie_opt) == \
+        (0.5, 0.8, 1, 2)
+    assert contact.write()[-1] == card_g

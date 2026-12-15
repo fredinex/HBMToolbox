@@ -3,7 +3,8 @@
 Implemented:
 
 * ``*BOUNDARY_PRESCRIBED_FINAL_GEOMETRY`` -- a header card (``BPFGID, LCIDF,
-  DEATHD``) followed by a node table (``NID, X, Y, Z, LCID, DEATH``).
+  DEATHD, IBRTH``) followed by a node table (``NID, X, Y, Z, LCID, DEATH``; with
+  ``IBRTH = 1`` also ``BIRTH``, and ``DEATH`` and ``BIRTH`` are eight wide).
 * ``*BOUNDARY_PRESCRIBED_MOTION`` with options ``_NODE`` / ``_SET`` / ``_RIGID``
   (OPTION1) and ``_ID`` (OPTION2). Card 1 (``TYPEID, DOF, VAD, LCID, SF, VID,
   DEATH, BIRTH``) is parsed; any further cards (the optional OFFSET card expected
@@ -34,7 +35,8 @@ class BoundaryPrescribedFinalGeometryKeyword(FieldAccess, Keyword):
 
     A single header card defines the set id and default load curve / death time;
     each following node card gives a node's final ``X, Y, Z`` plus an optional
-    per-node load curve and death time.
+    per-node load curve and death time. With ``IBRTH = 1`` (card 2b) the node
+    card has a birth time too, after a death time that is then eight wide.
 
     Examples
     --------
@@ -62,6 +64,7 @@ class BoundaryPrescribedFinalGeometryKeyword(FieldAccess, Keyword):
         Field("bpfgid", int, 10),
         Field("lcidf", int, 10),
         Field("deathd", float, 10),
+        Field("ibrth", int, 10),
     )
     NODE_FIELDS = [
         Field("nid", int, 8),
@@ -70,6 +73,16 @@ class BoundaryPrescribedFinalGeometryKeyword(FieldAccess, Keyword):
         Field("z", float, 16),
         Field("lcid", int, 8),
         Field("death", float, 16),
+    ]
+    #: Card 2b (``IBRTH = 1``): ``DEATH`` and ``BIRTH`` share the last sixteen columns.
+    NODE_FIELDS_BIRTH = [
+        Field("nid", int, 8),
+        Field("x", float, 16),
+        Field("y", float, 16),
+        Field("z", float, 16),
+        Field("lcid", int, 8),
+        Field("death", float, 8),
+        Field("birth", float, 8),
     ]
     #: nid + the first coordinate are always written; trailing zero columns drop.
     NODE_MIN_KEEP = 2
@@ -83,18 +96,21 @@ class BoundaryPrescribedFinalGeometryKeyword(FieldAccess, Keyword):
     def from_block(cls, keyword_line, name, body_lines):
         data = [ln for ln in body_lines if ln.strip() and not ln.lstrip().startswith("$")]
         values = cls.HEADER.parse(data[0]) if data else cls.HEADER.parse("")
-        nodes = TableBody.parse(cls.NODE_FIELDS, data[1:])
+        birth = values.get("ibrth") == 1
+        nodes = TableBody.parse(cls.NODE_FIELDS_BIRTH if birth else cls.NODE_FIELDS,
+                                data[1:])
         return cls(name, values, nodes)
 
     def _node_fields_to_write(self) -> list[Field]:
-        end = len(self.NODE_FIELDS)
+        fields = self.nodes.fields
+        end = len(fields)
         while end > self.NODE_MIN_KEEP:
-            col = self.nodes.column(self.NODE_FIELDS[end - 1].name)
+            col = self.nodes.column(fields[end - 1].name)
             if col.dtype != object and not col.any():
                 end -= 1
             else:
                 break
-        return self.NODE_FIELDS[:end]
+        return fields[:end]
 
     def write(self) -> list[str]:
         return [

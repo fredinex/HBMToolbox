@@ -546,3 +546,13 @@ def test_misc_choices_keep_mtype_words_for_a_rigid_body() -> None:
     misc = sk.SensorDefineMiscKeyword
     assert "RIGIDBODY" in misc.field_choices("mtype", rigid)
     assert "TX" in misc.field_choices("i2", rigid) and "A" in misc.field_choices("i3", rigid)
+
+
+def test_sensor_control_sidr_and_force_airbag_part_of_the_draft_manual() -> None:
+    body = ("*SENSOR_DEFINE_FORCE\n" + card(7, "CPG", 9, "X", 0, 40)
+            + "*SENSOR_CONTROL\n" + card(1, "AIRBAG", 5, None, 2, None, 1) + card("ON", 3))
+    deck = roundtrip(body)
+    control = only(deck, "*SENSOR_CONTROL")
+    assert (control["nrep"], control["sidr"]) == (2, 1)
+    force = only(deck, "*SENSOR_DEFINE_FORCE")
+    assert (force["crd"], force["airbpid"]) == (0, 40)

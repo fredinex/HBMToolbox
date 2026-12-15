@@ -154,7 +154,7 @@ class ControlContact(_ControlKeyword):
         _cf("isym", "nserod", "rwgaps", "rwgdth", "rwksf", "icov", "swradf", "ithoff"),
         _cf("shledg", "pstiff", "ithcnt", "tdcnof", "ftall", "unused_c6", "shltrw",
             "igactc"),
-        _cf("irevspt", "unused_c2", "cohtiem", "tieopt", "strobj"),
+        _cf("irevspt", "unused_c2", "cohtiem", "tieopt", "strobj", "defblk"),
     ]
 
 
@@ -168,27 +168,31 @@ def _code(values, name: str) -> int:
 class ControlDynamicRelaxation(_ControlKeyword):
     """``*CONTROL_DYNAMIC_RELAXATION``.
 
-    Card 1 (NRCYCK .. IDRFLG), then by ``IDRFLG``: card 2a (``DRPSET``, a part
-    set) for -3, 3 and 6, or card 2b (``NC``, ``NP``) for 2, followed by ``NP``
-    cards 2b.1 (``PSID``, ``VECID``: the repeated sets of :attr:`rows`).
+    Card 1 (NRCYCK .. IDRFLG), then by ``IDRFLG``: the optional card 2a
+    (``DRTMIN``, the minimum time) for 1, card 2b (``DRPSET``, a part set) for
+    -3, 3 and 6, or card 2c (``NC``, ``NP``) for 2, followed by ``NP`` cards
+    2c.1 (``PSID``, ``VECID``: the repeated sets of :attr:`rows`).
     """
 
     keyword = "*CONTROL_DYNAMIC_RELAXATION"
     CARDS = [_cf("nrcyck", "drtol", "drfctr", "drterm", "tssfdr",
                  "irelal", "edttl", "idrflg")]
     CONTROLLING = ("idrflg",)
-    CARD_2A = _cf("drpset")
-    CARD_2B = _cf("nc", "np")
+    CARD_2A = _cf("drtmin")
+    CARD_2B = _cf("drpset")
+    CARD_2C = _cf("nc", "np")
     ROW_CARDS = (_cf("psid", "vecid"),)
     ROW_COUNT = "np"
 
     @classmethod
     def active_cards(cls, values, name: str = "") -> list:
         flag = _code(values, "idrflg")
-        if flag in (-3, 3, 6):
+        if flag == 1:
             return [*cls.CARDS, cls.CARD_2A]
-        if flag == 2:
+        if flag in (-3, 3, 6):
             return [*cls.CARDS, cls.CARD_2B]
+        if flag == 2:
+            return [*cls.CARDS, cls.CARD_2C]
         return list(cls.CARDS)
 
     @classmethod
@@ -218,7 +222,8 @@ class ControlHourglass(_ControlKeyword):
 
 @register
 class ControlMat(_ControlKeyword):
-    """``*CONTROL_MAT`` (one card: MAEF, UMCHK, OLDINTP; column 2 is blank).
+    """``*CONTROL_MAT`` (one card: MAEF, UMCHK, OLDINTP, IMPCONT, PSMAEF, RATESET; columns 2
+    and 6 are blank).
 
     Global material-model controls: ``MAEF`` (=1 switches off all
     ``*MAT_ADD_EROSION`` / ``*MAT_ADD_DAMAGE_DIEM`` / ``*MAT_ADD_DAMAGE_GISSMO``
@@ -227,7 +232,8 @@ class ControlMat(_ControlKeyword):
     """
 
     keyword = "*CONTROL_MAT"
-    CARDS = [_cf("maef", "unused_c2", "umchk", "oldintp")]
+    CARDS = [_cf("maef", "unused_c2", "umchk", "oldintp", "impcont", "unused_c6", "psmaef",
+                 "rateset")]
 
 
 @register
@@ -496,14 +502,14 @@ class ControlTimestep(_ControlKeyword):
     Card 2 is the mass scaling's: DT2MSF (DT2MS as a factor of the initial
     step), DT2MSLC (DT2MS by a load curve over time), IMSCL (the parts mass
     scaled selectively), RMSCL, EMSCL and IHDO; its columns 4 and 5 are unused.
-    Card 3 is IGADO, DTUSR and DTDYNV (its column 1 is unused).
+    Card 3 is RMAVG, IGADO, DTUSR and DTDYNV.
     """
 
     keyword = "*CONTROL_TIMESTEP"
     CARDS = [_cf("dtinit", "tssfac", "isdo", "tslimt", "dt2ms", "lctm", "erode", "ms1st"),
              _cf("dt2msf", "dt2mslc", "imscl", "unused_c4", "unused_c5", "rmscl", "emscl",
                  "ihdo"),
-             _cf("unused_c1", "igado", "dtusr", "dtdynv")]
+             _cf("rmavg", "igado", "dtusr", "dtdynv")]
 
 
 # ---------------------------------------------------------------------------
@@ -602,7 +608,8 @@ class ControlAdaptive(_ControlKeyword):
     CARD_1C = _cf("adpfreq", "adptol", "adptyp", "maxlvl", "tbirth", "tdeath", "lcadp")
     CARD_2A = _cf("adpsize", "adpass", "ireflg", "adpene", "adpth", "memory", "orient",
                   "maxel")
-    CARD_2B = _cf("adpscl", "unused_c2", "unused_c3", "adpene", "adpdam", "memory")
+    CARD_2B = _cf("adpscl", "unused_c2", "unused_c3", "adpene", "adpdam", "memory", "adpmic",
+                  "adptgen")
     CARD_2B1 = _cf("dam1")
     CARD_2C = _cf("adpsize", "adpass", "unused_c3", "unused_c4", "unused_c5", "memory",
                   "unused_c7", "maxel")
@@ -699,19 +706,21 @@ class ControlCoarsen(_ControlKeyword):
 
 @register
 class ControlConstrained(_ControlKeyword):
-    """``*CONTROL_CONSTRAINED`` (one card: SPRCHK, SPRSMD, SPRSRCH)."""
+    """``*CONTROL_CONSTRAINED`` (one card: SPRCHK, SPRSMD, SPRSRCH, SKPCNRB)."""
 
     keyword = "*CONTROL_CONSTRAINED"
-    CARDS = [_cf("sprchk", "sprsmd", "sprsrch")]
+    CARDS = [_cf("sprchk", "sprsmd", "sprsrch", "skpcnrb")]
 
 
 @register
 class ControlCpg(_ControlKeyword):
-    """``*CONTROL_CPG`` (one card: NCPC, VERB, NSLIP, ICORR; columns 1, 3, 5, 7 blank)."""
+    """``*CONTROL_CPG`` (card 1: NCPC, VERB, NSLIP, IBCHK, ICORR; columns 1, 3, 5 blank;
+    optional card 2: ITURB)."""
 
     keyword = "*CONTROL_CPG"
     CARDS = [_cf("unused_c1", "ncpc", "unused_c3", "verb", "unused_c5", "nslip",
-                 "unused_c7", "icorr")]
+                 "ibchk", "icorr"),
+             _cf("iturb")]
 
 
 @register
@@ -753,7 +762,7 @@ class ControlDiscreteElement(_ControlKeyword):
         _cf("ndamp", "tdamp", "frics", "fricr", "normk", "sheark", "cap", "vtk"),
         _cf("gamma", "vol", "ang", "gap", "unused_c5", "ignore", "nbuf", "parallel"),
         _cf("lnorm", "lshear", "unused_c3", "fricd", "dc", "ncrb", "bt", "dt"),
-        _cf("cp", "tc", "tfac"),
+        _cf("cp", "tc", "tfac", "unused_c4", "ht_coef", "atm_tmp"),
         _cf("idesoft", "sofscl", "unused_c3", "iskip", "maxnei"),
     ]
 
@@ -837,10 +846,10 @@ class ControlNonlocal(_ControlKeyword):
 
 @register
 class ControlPoreAir(_ControlKeyword):
-    """``*CONTROL_PORE_AIR`` (one card: AIR_RHO, AIR_P, ETERM, ANAMSG, OPTAPA)."""
+    """``*CONTROL_PORE_AIR`` (one card: AIR_RHO, AIR_P, ETERM, ANAMSG, OPTAPA, PA_DR)."""
 
     keyword = "*CONTROL_PORE_AIR"
-    CARDS = [_cf("air_rho", "air_p", "eterm", "anamsg", "optapa")]
+    CARDS = [_cf("air_rho", "air_p", "eterm", "anamsg", "optapa", "pa_dr")]
 
 
 @register

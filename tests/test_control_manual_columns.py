@@ -118,6 +118,77 @@ def test_round_trip_exact(name, cards, expected):
     assert dict(again.values) == dict(kw.values)
 
 
+#: The fields the draft manual added: keyword, cards in the manual's layout, {field: value}.
+DRAFT_CASES = [
+    ("*CONTROL_ADAPTIVE", [line(1000.0, None, 7, None, 0.0, 1e20, 4, 1),
+                           line(0.5, None, None, 0.1, 1, 60, 1, 1.5), line(0.8)],
+     {"adptyp": 7, "adpscl": 0.5, "adpene": 0.1, "adpdam": 1, "memory": 60, "adpmic": 1,
+      "adptgen": 1.5}),
+    ("*CONTROL_CONSTRAINED", [line(1, 2, 3, 12)],
+     {"sprchk": 1, "sprsmd": 2, "sprsrch": 3, "skpcnrb": 12}),
+    ("*CONTROL_CONTACT", [line(*range(1, 9)), line(*range(11, 19)), line(*range(21, 29)),
+                          line(*range(31, 39)), line(*range(41, 49)), line(*range(51, 59)),
+                          line(1, None, 2, 3, 4, 2.5e3)],
+     {"irevspt": 1, "cohtiem": 2, "tieopt": 3, "strobj": 4, "defblk": 2.5e3}),
+    ("*CONTROL_CPG", [line(None, 7, None, 2, None, 1, 2, 1), line(1)],
+     {"ncpc": 7, "verb": 2, "nslip": 1, "ibchk": 2, "icorr": 1, "iturb": 1}),
+    ("*CONTROL_DISCRETE_ELEMENT",
+     [line(*range(1, 9)), line(*range(11, 19)), line(*range(21, 29)),
+      line(1.0, 2.0, 3.0, None, 25.0, 293.0)],
+     {"cp": 1.0, "tc": 2.0, "tfac": 3.0, "ht_coef": 25.0, "atm_tmp": 293.0}),
+    ("*CONTROL_DYNAMIC_RELAXATION", [line(250, 0.001, 0.995, None, None, 0, 0.04, 1),
+                                     line(0.05)],
+     {"idrflg": 1, "drtmin": 0.05}),
+    ("*CONTROL_FORMING_ONESTEP_AUTO_CONSTRAINT", [line(1, 11, 12, 13, 5, None, -1)],
+     {"icon": 1, "node1": 11, "node2": 12, "node3": 13, "padid": 5, "idraw": -1}),
+    ("*CONTROL_IMPLICIT_MODES", [line(1, 2, 3, 4), line(1, 2, 3, 1, None, 8)],
+     {"nsidc": 1, "ibase": 4, "iresvec": 1, "istress": 2, "id3mode": 3, "unitsc": 1,
+      "bufsiz": 8}),
+    ("*CONTROL_MAT", [line(1, None, 1, 1, 1, None, 7, 8)],
+     {"maef": 1, "umchk": 1, "oldintp": 1, "impcont": 1, "psmaef": 7, "rateset": 8}),
+    ("*CONTROL_MPP_DECOMPOSITION_OUTDECOMP", [line(1)], {"itype": 1}),
+    ("*CONTROL_PORE_AIR", [line(1.2e-9, 0.1, 5.0, 0, 1, 1)],
+     {"air_rho": 1.2e-9, "optapa": 1, "pa_dr": 1}),
+    ("*CONTROL_TIMESTEP", [line(0.0, 0.9, 0, 0.0, 0.0, 0, 0, 0),
+                           line(None, None, 3, None, None, 0.1, 0.2, 1),
+                           line(1.5e-3, 1, 1.0e-6, 2)],
+     {"rmavg": 1.5e-3, "igado": 1, "dtusr": 1.0e-6, "dtdynv": 2}),
+]
+
+
+@pytest.mark.parametrize("name,cards,expected", DRAFT_CASES, ids=[c[0] for c in DRAFT_CASES])
+def test_draft_manual_fields(name, cards, expected):
+    kw = read(name, *cards)
+    for field, value in expected.items():
+        assert kw.values[field] == value, field
+    assert written(kw) == cards
+    assert written(read(name, *written(kw))) == written(kw)
+
+
+def test_dynamic_relaxation_minimum_time_card_only_for_idrflg_1():
+    def card1(idrflg):
+        return line(250, 0.001, 0.995, None, None, 0, 0.04, idrflg)
+
+    kw = read("*CONTROL_DYNAMIC_RELAXATION", card1(3), line(12))
+    assert kw.values["idrflg"] == 3 and kw.values["drpset"] == 12
+    assert "drtmin" not in kw.values
+    kw = read("*CONTROL_DYNAMIC_RELAXATION", card1(1))
+    assert written(kw) == [card1(1)]            # the card is optional
+    kw.values["drtmin"] = 0.2
+    assert written(kw)[1] == line(0.2)
+    kw = read("*CONTROL_DYNAMIC_RELAXATION", card1(2), line(100, 1), line(3, 4))
+    assert [dict(r) for r in kw.rows] == [{"psid": 3, "vecid": 4}] and kw.nc == 100
+
+
+def test_the_old_cards_read_as_before():
+    # the new columns are blank in decks written before the draft
+    kw = read("*CONTROL_TIMESTEP", line(0.0, 0.9), line(), line(None, 1, 1.0e-6, 2))
+    assert kw.values["rmavg"] is None and kw.values["igado"] == 1
+    assert written(kw)[-1] == line(None, 1, 1.0e-6, 2)
+    kw = read("*CONTROL_MAT", line(1, None, 1, 1))
+    assert written(kw) == [line(1, None, 1, 1)]
+
+
 def test_subcycle_mass_scaled_part_rows():
     kw = read("*CONTROL_SUBCYCLE_MASS_SCALED_PART", line(7, 1.0e-6), line(8, 2.0e-6))
     assert [(r["pid"], r["ts"]) for r in kw.rows] == [(7, 1.0e-6), (8, 2.0e-6)]

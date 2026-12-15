@@ -339,7 +339,7 @@ class ControlImplicitModes(_ImplicitKeyword):
 
     Card 1, card 1.1 (the super element file name, there when one of
     SE_MASS .. SE_INERT is not blank, kept as the text it was written as) and
-    card 2 (IRESVEC, ISTRESS, ID3MODE).
+    card 2 (IRESVEC, ISTRESS, ID3MODE, UNITSC, BUFSIZ).
     """
 
     keyword = "*CONTROL_IMPLICIT_MODES"
@@ -347,7 +347,7 @@ class ControlImplicitModes(_ImplicitKeyword):
     CARDS = [Card(Field("nsidc", number, 10), Field("nsida", number, 10),
                   Field("neig", number, 10), Field("ibase", number, 10),
                   _text("se_mass"), _text("se_damp"), _text("se_stiff"), _text("se_inert"))]
-    RESIDUAL = _cf("iresvec", "istress", "id3mode")
+    RESIDUAL = _cf("iresvec", "istress", "id3mode", "unitsc", "unused_c5", "bufsiz")
     CONTROLLING = ("se_mass", "se_damp", "se_stiff", "se_inert")
 
     @classmethod

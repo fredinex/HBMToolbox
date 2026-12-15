@@ -262,7 +262,7 @@ def test_section_beam_resultant() -> None:
     )
     section = deck.filter("*SECTION_BEAM")[0]
     assert section["elform"] == 2
-    assert (section["a"], section["iss"], section["sa"]) == (10.0, 1.0, 3.0)
+    assert (section["a"], section["iss"], section["sas"]) == (10.0, 1.0, 3.0)
     assert deck.unsupported_names == []
 
 

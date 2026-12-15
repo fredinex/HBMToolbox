@@ -1856,7 +1856,8 @@ def _material_curves(mat) -> dict[type, tuple[NumberRef, ...]]:
             + refs(ANY_SIGN, "fval", when=_spotweld_function)),
         mat.MatAddErosion: (
             refs(NEGATIVE, "sigp1", "sigvm", "mxeps")
-            + refs(ANY_SIGN, "lcregd", "lcfld", "lceps12", "lceps13", "lcepsmx")),
+            + refs(ANY_SIGN, "lcregd", "lcfld", "lceps12", "lceps13", "lcepsmx",
+                   "ffunc")),             # FFUNC: a *DEFINE_FUNCTION, which shares the curve ids
         # LCSDG negative is a *DEFINE_FUNCTION id, which shares the curve ids.
         mat.MatAddDamageGissmo: (
             refs(ANY_SIGN, "lcsdg", "lcregd", "lcsoft", "lcsrs", "lcdlim")
@@ -2420,6 +2421,7 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
                  default=CodedRef.IGNORED),
         ValueRef(COORDINATE, "crd"),
         TextIdRef(VECTOR, "vid"),
+        ValueRef(PART, "airbpid"),             # a CPM or CPG airbag part; 0: its pressure
         NumberRef("dtupd", NEGATIVE))
 
     table[database.DatabaseAsciiKeyword] = (ValueRef(CURVE, "lcur"),)
@@ -2556,6 +2558,9 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
     table[part.PartMoveKeyword] = (
         CodedRef("pid", "ifset", ((0, PART), (1, PART_SET))),
         SignedRef("cid", positive=COORDINATE, negative=VECTOR))
+    table[part.PartMoveN2nKeyword] = (
+        CodedRef("pid", "ifset", ((0, PART), (1, PART_SET))),
+        ValueRef(NODE, "n1"), ValueRef(NODE, "n2"))
     table[part.PartSensorKeyword] = (ValueRef(PART, "pid"), ValueRef(SEATBELT, "sida"))
     # A perturbation names what it perturbs, and the three options differ in
     # nothing else: a part's material, a node set's coordinates, a shell set's
@@ -2631,6 +2636,10 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
         CardRowsRef(PART, ("psid",)), CardRowsRef(PART_SET, ("psid",), sign="-"))
     table[control.ControlCoarsen] = (NumberRef("psid", kind=PART_SET),
                                      *(NumberRef(f"n{i}", kind=NODE) for i in range(1, 9)))
+    # PSMAEF < 0: MAEF applies to the parts *not* in set |PSMAEF|; RATESET: the parts
+    # IRATE of *CONTROL_IMPLICIT_DYNAMICS applies to.
+    table[control.ControlMat] = (NumberRef("psmaef", kind=PART_SET),
+                                 NumberRef("rateset", kind=PART_SET))
     table[control.ControlDiscreteElement] = (NumberRef("lnorm"), NumberRef("lshear"))
     table[control.ControlExplosiveShadow] = (       # a shell set or a solid set
         ComputedRef("setid", lambda kw: UNDECIDED if "_SET" in kw.name.upper() else None,
@@ -2701,8 +2710,10 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
                                                      ValueRef(CURVE, "lcid"))
     table[forming.ControlFormingMaxid] = (ValueRef(PART, "pid"),)
     table[forming.ControlFormingOnestep] = (ValueRef(CURVE, "lcsdg"),)
-    table[forming.ControlFormingOnestepAutoConstraint] = tuple(
-        ValueRef(NODE, name) for name in ("node1", "node2", "node3"))
+    # PADID: the shell set of the binder region; IDRAW > 0: the vector of the draw direction.
+    table[forming.ControlFormingOnestepAutoConstraint] = (
+        *(ValueRef(NODE, name) for name in ("node1", "node2", "node3")),
+        ValueRef(SHELL_SET, "padid"), NumberRef("idraw", POSITIVE, kind=VECTOR))
     table[forming.ControlFormingOnestepDrawbead] = (ValueRef(NODE_SET, "ndset"),
                                                     ValueRef(CURVE, "lcid"))
     table[forming.ControlFormingOnestepFriction] = (ValueRef(NODE_SET, "ndset"),)

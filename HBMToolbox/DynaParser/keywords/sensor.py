@@ -314,7 +314,8 @@ class SensorControlKeyword(_SensorKeyword):
 
     keyword = "*SENSOR_CONTROL"
     CARD1A = Card(Field("cntlid", int, 10), Field("type", str, 10), Field("typeid", int, 10),
-                  Word("unused4"), Field("nrep", int, 10), Word("unused6"))
+                  Word("unused4"), Field("nrep", int, 10), Word("unused6"),
+                  Field("sidr", int, 10))
     CARD1B = Card(Field("cntlid", int, 10), Field("type", str, 10), Field("typeid", int, 10),
                   Field("timeoff", int, 10), Field("nrep", int, 10), Word("defcv"))
     CARD1C = Card(Field("cntlid", int, 10), Field("type", str, 10), Field("typeid", int, 10),
@@ -495,6 +496,7 @@ class SensorDefineForceKeyword(_Choices, CardKeyword):
             Field("typeid", int, 10),
             Field("vid", str, 10),
             Field("crd", int, 10),
+            Field("airbpid", int, 10),
         ),
     ]
     # Card 2, present only with the _UPDATE option.

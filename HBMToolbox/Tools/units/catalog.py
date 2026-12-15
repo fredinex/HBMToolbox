@@ -1155,7 +1155,7 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
                                    "sx": N, "sy": N, "sz": N},
     "*AIRBAG_SHELL_REFERENCE_GEOMETRY": {"sx": N, "sy": N, "sz": N},
     "*BOUNDARY_PRESCRIBED_FINAL_GEOMETRY": {"x": L, "y": L, "z": L,
-                                            "death": T, "deathd": T,
+                                            "death": T, "deathd": T, "birth": T,
                                             "lcidf": ID, "lcid": ID},
     "*DEFINE_COORDINATE_SYSTEM": {name: L for name in
                                   ("xo", "yo", "zo", "xl", "yl", "zl",
@@ -1242,7 +1242,7 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
         # A standard cross section (STYPE): its dimensions, and the flag that
         # asks for the shear area to be worked out.
         **{f"d{i}": L for i in range(1, 7)}, "asa": N,
-        "a": A, "iss": I4, "itt": I4, "j": I4, "sa": A, "ist": N, "itorm": N,
+        "a": A, "iss": I4, "itt": I4, "j": I4, "sas": A, "sat": A, "ist": N, "itorm": N,
         "rampt": T, "stress": STR,
         "vol": VOL, "iner": INER, "ca": A, "offset": L,
         "rrcon": N, "srcon": N, "trcon": N,
@@ -1310,7 +1310,7 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
         "icor": N, "ftorq": N, "region": N,
         "pstiff": N, "ignroff": N, "fstol": N, "2dbinr": N, "ssftyp": N,
         "swtpr": N, "tetfac": N, "unused_f3": N,
-        "shloff": N, "unused_g1": N,
+        "shloff": N, "unused_g1": N, "cspothin": N, "ibeams2s": N, "tie_opt": N,
         # The cards some types carry before Optional Card A (contact.type_cards).
         # AUTOMATIC_..._TIEBREAK: failure stresses, energy release rates and a
         # normal stiffness per area (CN, "stress/length"); PARAM's meaning
@@ -1323,6 +1323,8 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
         # OPTION 13/14: fracture energies, rate parameters, peak tractions.
         "g1c_0": STR * L, "g1c_inf": STR * L, "edot_g1": REVIEW, "t0": STR, "t1": STR,
         "edot_t": REVIEW, "fg1": N, "lcg1c": ID,
+        # PARAM < 0: a filter on the failure; the draft manual has no description of it.
+        "rfiltf": REVIEW,
         "g2c_0": STR * L, "g2c_inf": STR * L, "edot_g2": REVIEW, "s0": STR, "s1": STR,
         "edot_s": REVIEW, "fg2": N, "lcg2c": ID,
         # ..._TIEBREAK_USER: counts and flags; the user parameters mean what the
@@ -1627,7 +1629,8 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
                                 "tstype": N},
     "*CONTROL_ACCURACY": {name: N for name in
                           ("osu", "inn", "pidosu", "iacc", "exacc", "srtflg")},
-    "*CONTROL_MAT": {"maef": N, "unused_c2": N, "umchk": N, "oldintp": N},
+    "*CONTROL_MAT": {"maef": N, "unused_c2": N, "umchk": N, "oldintp": N, "impcont": N,
+                     "unused_c6": N, "psmaef": ID, "rateset": ID},
     "*CONTROL_PARALLEL": {name: N for name in ("ncpu", "numrhs", "const", "para")},
     # UNLENG / UNTIME / UNFORC turn this deck's units into the coupled code's:
     # numbers whose right value follows the unit system -- to be reviewed.
@@ -1653,7 +1656,7 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
     "*CONTROL_MPP_DECOMPOSITION_DISTRIBUTE_ALE_ELEMENTS": {"overlap": N},
     "*CONTROL_MPP_DECOMPOSITION_ELCOST": {"itype": N},
     "*CONTROL_MPP_DECOMPOSITION_NUMPROC": {"n": N},
-    "*CONTROL_MPP_DECOMPOSITION_OUTDECOMP": {"type": N},
+    "*CONTROL_MPP_DECOMPOSITION_OUTDECOMP": {"itype": N},
     "*CONTROL_MPP_DECOMPOSITION_PARTS_DISTRIBUTE": {f"id{i}": ID for i in range(1, 9)},
     "*CONTROL_MPP_DECOMPOSITION_PARTSET_DISTRIBUTE": {
         f"id{i}": ID for i in range(1, 9)},
@@ -1693,7 +1696,8 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
         "option": N, "tsclmax": N, "autobd": N, "tsclmin": N, "epsmax": N,
         "unused_c6": N, "lcsdg": ID, "dmgexp": N},
     "*CONTROL_FORMING_ONESTEP_AUTO_CONSTRAINT": {
-        "icon": N, "node1": ID, "node2": ID, "node3": ID},
+        "icon": N, "node1": ID, "node2": ID, "node3": ID, "padid": ID, "unused_c6": N,
+        "idraw": ID},
     "*CONTROL_FORMING_ONESTEP_DRAWBEAD": {
         "ndset": ID, "lcid": ID, "th": L, "percnt": N},
     "*CONTROL_FORMING_ONESTEP_FRICTION": {"ndset": ID, "bdton": FRC, "frict": N},
@@ -1871,8 +1875,8 @@ FIELD_DIMENSIONS.update({
     "*CONTROL_ADAPSTEP": {"factin": N, "dfactr": N},
     "*CONTROL_ADAPTIVE": {
         **_names(N, "adptol", "adptyp", "maxlvl", "ioflag", "adpd3p", "adpass", "ireflg",
-                 "memory", "orient", "maxel", "adpscl", "adpdam", "dam1", "iadpn90",
-                 "iadpgh", "ncfreq", "iadpcl", "adpctl", "d3trace", "ifsand", "adperr",
+                 "memory", "orient", "maxel", "adpscl", "adpdam", "adpmic", "adptgen", "dam1",
+                 "iadpn90", "iadpgh", "ncfreq", "iadpcl", "adpctl", "d3trace", "ifsand", "adperr",
                  "iadpcf", "cnla", "mmm2d", "inmemry",
                  *(f"unused_c{i}" for i in (1, 2, 3, 4, 5, 7))),
         **_names(T, "adpfreq", "tbirth", "tdeath", "cbirth", "cdeath"),
@@ -1894,7 +1898,7 @@ FIELD_DIMENSIONS.update({
                              "aratio": N, "angle": N, "smin": L},
     "*CONTROL_COARSEN": {"icoarse": N, "angle": N, "nseed": N, "psid": ID, "smax": L,
                          **_names(ID, *(f"n{i}" for i in range(1, 9)))},
-    "*CONTROL_CONSTRAINED": _names(N, "sprchk", "sprsmd", "sprsrch"),
+    "*CONTROL_CONSTRAINED": _names(N, "sprchk", "sprsmd", "sprsrch", "skpcnrb"),
     # TH is a thickness; EDC decays with velocity, VFC is a stress (as VC of *CONTACT).
     "*CONTROL_CONTACT": {
         **_names(N, "slsfac", "rwpnal", "islchk", "shlthk", "penopt", "thkchg", "orien",
@@ -1905,9 +1909,10 @@ FIELD_DIMENSIONS.update({
                  "pstiff", "ithcnt", "tdcnof", "ftall", "unused_c6", "shltrw", "igactc",
                  "irevspt", "unused_c2", "cohtiem", "tieopt", "strobj"),
         "edc": PER_VELOCITY, "vfc": STR, "th": L, "rwgdth": T,
+        "defblk": STR,                    # the default bulk modulus of the contact stiffness
     },
-    "*CONTROL_CPG": _names(N, "ncpc", "verb", "nslip", "icorr",
-                           *(f"unused_c{i}" for i in (1, 3, 5, 7))),
+    "*CONTROL_CPG": _names(N, "ncpc", "verb", "nslip", "ibchk", "icorr", "iturb",
+                           *(f"unused_c{i}" for i in (1, 3, 5))),
     "*CONTROL_CPM": _names(N, "cpmout", "np2p", "ncpmts", "cpmerr", "sffdc", "blkv", "cpmmf",
                            "p2pmix", "pmis"),
     # CPUTIM is seconds of machine time, not of the model's time unit.
@@ -1915,14 +1920,16 @@ FIELD_DIMENSIONS.update({
     "*CONTROL_DISCRETE_ELEMENT": {
         **_names(N, "ndamp", "tdamp", "frics", "fricr", "sheark", "cap", "vtk", "vol", "ang",
                  "ignore", "nbuf", "parallel", "fricd", "ncrb", "tfac", "idesoft", "sofscl",
-                 "iskip", "maxnei", "unused_c3", "unused_c5"),
+                 "iskip", "maxnei", "unused_c3", "unused_c4", "unused_c5"),
         **_names(REVIEW, "normk", "gamma", "cp", "tc"),
         "gap": L, "lnorm": ID, "lshear": ID, "dc": PER_VELOCITY, "bt": T, "dt": T,
+        # The convective heat transfer coefficient (W/(m2 K)) and the ambient temperature.
+        "ht_coef": NRG / (T * A * K), "atm_tmp": K,
     },
     "*CONTROL_DYNAMIC_RELAXATION": {
         **_names(N, "nrcyck", "drtol", "drfctr", "tssfdr", "irelal", "edttl", "idrflg",
                  "nc", "np"),
-        "drterm": T, "drpset": ID, "psid": ID, "vecid": ID,
+        "drterm": T, "drtmin": T, "drpset": ID, "psid": ID, "vecid": ID,
     },
     "*CONTROL_EFG": _names(N, "ispline", "idila", "inint", "imlm", "etol", "ideb", "hsort",
                            "ssort"),
@@ -1946,7 +1953,8 @@ FIELD_DIMENSIONS.update({
                  "isfcnt", "ielogkey", "ielogini", "ielogsol"),
         **_names(T, "opifs", "gmdt"),                # output intervals
     },
-    "*CONTROL_PORE_AIR": {"air_rho": D, "air_p": STR, "eterm": T, "anamsg": N, "optapa": N},
+    "*CONTROL_PORE_AIR": {"air_rho": D, "air_p": STR, "eterm": T, "anamsg": N, "optapa": N,
+                          "pa_dr": N},
     "*CONTROL_PORE_FLUID": {
         **_names(N, "atype", "unused_c2", "output", "tmf", "fmin", "fmax", "ftied", "conmax",
                  "therm", "etflag"),
@@ -2014,8 +2022,8 @@ FIELD_DIMENSIONS.update({
         # card 2: a factor, a curve, a part set, flags and a fraction
         "dt2msf": N, "dt2mslc": ID, "imscl": ID, "unused_c4": N, "unused_c5": N,
         "rmscl": N, "emscl": N, "ihdo": N,
-        # card 3: a flag, the user time step, a flag
-        "unused_c1": N, "igado": N, "dtusr": T, "dtdynv": N,
+        # card 3: the average rotational mass, a flag, the user time step, a flag
+        "rmavg": INER, "igado": N, "dtusr": T, "dtdynv": N,
     },
     # The scale factors say what the named units are in SI: they follow the unit system.
     "*CONTROL_UNITS": _names(REVIEW, "length_scale", "time_scale", "mass_scale"),
@@ -2070,7 +2078,7 @@ FIELD_DIMENSIONS.update({
     },
     "*MAT_PIECEWISE_LINEAR_PLASTICITY": {
         "ro": D, "e": STR, "pr": N, "sigy": STR, "etan": STR, "fail": N,
-        "tdel": T, "c": RT, "p": N, "lcss": ID, "lcsr": ID, "vp": N,
+        "tdel": T, "c": RT, "p": N, "lcss": ID, "lcsr": ID, "vp": N, "rfiltf": N,
         **_stress_strain_points(),
     },
     "*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY": {
@@ -2157,7 +2165,7 @@ FIELD_DIMENSIONS.update({
         "lcid": ID, "nt": N, "bstart": RT, "tramp": T,
         "lcidk": ID, "ntk": N, "bstartk": RT, "trampk": T,
         **_prony(18), **_prony(18, "ki", "betaki"),
-        **{name: REVIEW for name in ("mo", "alpha", "beta", "gamma", "mst")},
+        **{name: REVIEW for name in ("mref", "alpha", "beta", "gamma", "mst")},
     },
     "*MAT_LOW_DENSITY_FOAM": {
         "ro": D, "e": STR, "lcid": ID, "tc": STR, "hu": N, "beta": RT,
@@ -2178,7 +2186,7 @@ FIELD_DIMENSIONS.update({
         "tbid": ID, "bvflag": N, "sflag": N, "rflag": N, "tflag": N,
         "pvid": ID, "sraf": N, "ref": N, "hu": N,
         "minr": N, "maxr": N, "shape": N, "betat": RT, "betac": RT,
-        "expon": N, "riuld": N,
+        "expon": N, "riuld": N, "pdopt": N,
         # The Fu Chang constants proper: a fitted set whose units follow the
         # fit, not the card.
         **{name: REVIEW for name in
@@ -2315,11 +2323,12 @@ FIELD_DIMENSIONS.update({
         "epsthin": N, "nsff": N, "numfip": N, "ncs": N, "idam": N,
         "failtm": T, "dteflt": T, "dtmin": T,
         "engcrt": NRG, "radcrt": L, "mxtmp": K, "volfrac": N,
+        "ffunc": ID, "diagr": N, "edger": N,
         **{name: ID for name in ("lcregd", "lcfld", "lceps12", "lceps13",
                                  "lcepsmx")},
     },
     "*MAT_ADD_DAMAGE_GISSMO": {
-        "dtyp": N, "refsz": L, "numfip": N, "volfrac": N,
+        "dtyp": N, "refsz": L, "numfip": N, "volfrac": N, "tetsf": N,
         "ecrit": N, "dmgexp": N, "dcrit": N, "fadexp": N, "instf": N,
         "shrf": N, "biaxf": N, "midfail": N, "hisvn": N, "soft": N,
         "lp2bi": N, "rgtr1": N, "rgtr2": N,
@@ -2413,7 +2422,7 @@ FIELD_DIMENSIONS.update({
         **{f"m{i}{end}": N for i in range(1, 5) for end in ("beg", "end")}},
     "*CONTROL_IMPLICIT_MODES": {
         "nsidc": ID, "nsida": ID, "neig": N, "ibase": N, "iresvec": N, "istress": N,
-        "id3mode": N},
+        "id3mode": N, "unitsc": N, "unused_c5": N, "bufsiz": N},
     "*CONTROL_IMPLICIT_ORDERING": {"order": N, "nmetis": N, "reuse": N},
     "*CONTROL_IMPLICIT_RESIDUAL_VECTOR": {"iresvec": N, "neig": N, "iformat": N},
     # OMEGA / OMEGADR: radians per time unit, or a curve id when negative.

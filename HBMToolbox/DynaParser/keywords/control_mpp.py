@@ -187,11 +187,11 @@ class ControlMppDecompositionNumproc(_MppKeyword):
 
 @register
 class ControlMppDecompositionOutdecomp(_MppKeyword):
-    """``*CONTROL_MPP_DECOMPOSITION_OUTDECOMP`` (one card: the manual's table
-    names the variable TYPE, its description ITYPE; read as ``type``)."""
+    """``*CONTROL_MPP_DECOMPOSITION_OUTDECOMP`` (one card: ITYPE, the format of the
+    output file; the manual's earlier editions called it TYPE)."""
 
     keyword = "*CONTROL_MPP_DECOMPOSITION_OUTDECOMP"
-    CARDS = [_cf("type")]
+    CARDS = [_cf("itype")]
 
 
 @register

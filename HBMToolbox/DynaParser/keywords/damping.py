@@ -62,7 +62,8 @@ class DampingPartMassKeyword(CardKeyword):
     (or, with ``_SET``, of a part set).
 
     Card 1: ``PID/PSID``, ``LCID`` (the damping constant vs time), ``SF`` (its
-    scale factor) and ``FLAG``; with ``FLAG = 1`` card 2 scales each direction
+    scale factor), ``FLAG`` and ``STRUCT`` (1: damp only the structural mass,
+    not what ``*ELEMENT_MASS`` added); with ``FLAG = 1`` card 2 scales each direction
     (``STX .. SRZ``). Several definitions may share one block.
 
     >>> kw = DampingPartMassKeyword.read_block("*DAMPING_PART_MASS_SET",
@@ -79,7 +80,8 @@ class DampingPartMassKeyword(CardKeyword):
     identity_fields = ("pid",)
     GROUPABLE = False
     CARDS = [Card(Field("pid", int, 10), Field("lcid", int, 10),
-                  Field("sf", float, 10, default=1.0), Field("flag", int, 10))]
+                  Field("sf", float, 10, default=1.0), Field("flag", int, 10),
+                  Field("struct", int, 10))]
     #: Card 2, read and written only when ``FLAG = 1``.
     SCALE_CARD = Card(*(Field(n, float, 10) for n in ("stx", "sty", "stz",
                                                       "srx", "sry", "srz")))

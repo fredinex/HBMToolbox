@@ -353,9 +353,9 @@ class SectionBeamKeyword(CardKeyword):
         8: ("ts1", "ts2"),
         9: ("ts1", "ts2", "tt1", "tt2", "print", "itoff"),
         3: ("a", "rampt", "stress"),
-        2: ("a", "iss", "itt", "j", "sa", "ist", "itorm"),
-        13: ("a", "iss", "itt", "j", "sa", "ist", "itorm"),
-        12: ("a", "iss", "itt", "j", "sa", "ist", "itorm"),
+        2: ("a", "iss", "itt", "j", "sas", "ist", "itorm", "sat"),
+        13: ("a", "iss", "itt", "j", "sas", "ist", "itorm", "sat"),
+        12: ("a", "iss", "itt", "j", "sas", "ist", "itorm", "sat"),
         6: ("vol", "iner", "cid", "ca", "offset", "rrcon", "srcon", "trcon"),
         14: ("pr", "iovpr", "iprstr"),
     }

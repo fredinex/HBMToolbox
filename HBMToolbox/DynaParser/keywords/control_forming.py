@@ -135,11 +135,11 @@ class ControlFormingOnestep(_FormingKeyword):
 
 @register
 class ControlFormingOnestepAutoConstraint(_FormingKeyword):
-    """``*CONTROL_FORMING_ONESTEP_AUTO_CONSTRAINT`` (ICON, NODE1, NODE2, NODE3)."""
+    """``*CONTROL_FORMING_ONESTEP_AUTO_CONSTRAINT`` (ICON, NODE1, NODE2, NODE3, PADID, IDRAW)."""
 
     keyword = "*CONTROL_FORMING_ONESTEP_AUTO_CONSTRAINT"
     compare_singleton = True
-    CARDS = [_cf("icon", "node1", "node2", "node3")]
+    CARDS = [_cf("icon", "node1", "node2", "node3", "padid", "unused_c6", "idraw")]
 
 
 @register

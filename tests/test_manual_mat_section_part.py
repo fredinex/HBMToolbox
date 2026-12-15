@@ -126,3 +126,83 @@ def test_mat_fabric_form_24_reads_the_uniaxial_curve_card() -> None:
     assert (fabric["lca"], fabric["lcuab"], fabric["rl"]) == (11, 16, 0.5)
     assert deck.filter("*MAT_ELASTIC")[0]["mid"] == 2
     assert deck.write_string().splitlines()[2:] == text.splitlines()[2:]
+
+
+# -- the draft manual: *PART _FIELD, *PART_MOVE_N2N, *SECTION_BEAM, materials ------------
+
+def test_part_field_count_card_and_history_variable_cards() -> None:
+    deck, text = _read(
+        "*PART_FIELD", "one", _c(1, 2, 3), _c(300),
+        _c(None, 5), _c(11, 21, 12, 22, 13, 23, 14, 24), _c(15, 25),
+        "two", _c(2, 2, 3), _c(301), _c(None, 0),
+        "three", _c(3, 2, 3), _c(302))                 # a deck without the NHV card
+    one, two, three = deck.filter("*PART")
+    assert (one["fidbo"], one["nhv"], one["ihv1"], one["fidhv4"], one["ihv5"],
+            one["fidhv5"]) == (300, 5, 11, 24, 15, 25)
+    assert (two["pid"], two["fidbo"], two["nhv"]) == (2, 301, 0)
+    assert three["pid"] == 3 and three["fidbo"] == 302 and "nhv" not in three.values
+    # each part is written under a keyword line of its own
+    expected = text.replace("\ntwo\n", "\n*PART_FIELD\ntwo\n") \
+        .replace("\nthree\n", "\n*PART_FIELD\nthree\n")
+    assert deck.write_string() == expected
+
+
+def test_part_field_with_one_part_and_no_count_card_is_as_before() -> None:
+    deck, text = _read("*PART_FIELD", "p", _c(1, 2, 3), _c(300))
+    assert deck.write_string() == text
+
+
+def test_part_move_n2n_card() -> None:
+    line = "".join(f"{v:>8}" for v in (7, 101, 102, 1, 1))
+    deck, text = _read("*PART_MOVE_N2N", line, "".join(f"{v:>8}" for v in (8, 103, 104)))
+    first, second = deck.filter("*PART_MOVE_N2N")
+    assert (first["pid"], first["n1"], first["n2"], first["ifset"], first["donow"]) == \
+        (7, 101, 102, 1, 1)
+    assert (second["pid"], second["n2"], second["ifset"]) == (8, 104, None)
+    assert deck.write_string() == text
+    move = f"{5:>8}{0.0:>16}{0.0:>16}{25.0:>16}"
+    plain, = _read("*PART_MOVE", move)[0].filter("*PART_MOVE")
+    assert plain["zmov"] == 25.0 and "n1" not in plain.values
+
+
+def test_section_beam_shear_areas_of_the_resultant_beam_card() -> None:
+    deck, text = _read("*SECTION_BEAM", _c(1, 2), _c(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7, 8.0))
+    beam = deck.filter("*SECTION_BEAM")[0]
+    assert (beam["sas"], beam["ist"], beam["itorm"], beam["sat"]) == (5.0, 6.0, 7, 8.0)
+    assert deck.write_string() == text
+
+
+def test_mat_fields_of_the_draft_manual() -> None:
+    deck, text = _read(
+        "*MAT_RIGID", _c(1, 7.8e-9, 2.1e5, 0.3), _c(0, 0, 0), _c(0, 0, 0, 0, 0, 0, 1), "$",
+        "*MAT_024", _c(2, 7.8e-9, 2.1e5, 0.3, 300.0), _c(0.0, 0.0, 0, 0, 4.0, None, 0.9),
+        _c(), _c(), "$",
+        "*MAT_083", _c(3, 1e-9, 1.0, 2.0, 3.0, 0.0, 0.0, 4), _c(), _c(1.0), _c(),
+        _c(1.0, 1.0, 1.0), "$",
+        "*MAT_156", _c(4, 1e-9, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0), _c(0.0, 1.0, 1.0, 1.0, 0.0, 1),
+        "$",
+        "*MAT_ADD_DAMAGE_GISSMO", _c(5, None, 0, 1.0, 1.0, 0.5, 2.0),
+        _c(0, 0, 0, 0, 0, 0, 0, 0), "$",
+        "*MAT_ADD_EROSION", _c(6), _c(), _c(), _c(), _c(None, 0.5, None, None, 9, 3.0, 4.0),
+        "$")
+    rigid = deck.filter("*MAT_RIGID")[0]
+    assert rigid["bndlco"] == 1
+    assert deck.filter("*MAT_024")[0]["rfiltf"] == 0.9
+    assert deck.filter("*MAT_083")[0]["pdopt"] == 1.0
+    assert deck.filter("*MAT_156")[0]["svrst"] == 1
+    assert deck.filter("*MAT_ADD_DAMAGE_GISSMO")[0]["tetsf"] == 2.0
+    erosion = deck.filter("*MAT_ADD_EROSION")[0]
+    assert (erosion["ffunc"], erosion["diagr"], erosion["edger"]) == (9, 3.0, 4.0)
+    again = DynaParser.read_string(deck.write_string())
+    assert again.write_string() == deck.write_string()
+
+
+def test_mat_general_viscoelastic_moisture_card_starts_with_mref() -> None:
+    deck, text = _read(
+        "*MAT_GENERAL_VISCOELASTIC_MOISTURE", _c(1, 1e-9, 1000.0),
+        _c(0, 0, 0.0, 0.0, 0, 0, 0.0, 0.0),
+        _c(0.01, -1.0, -2.0, -3.0, -0.5), "$")
+    kw = deck.filter("*MAT_GENERAL_VISCOELASTIC_MOISTURE")[0]
+    assert (kw["mref"], kw["alpha"], kw["beta"], kw["gamma"], kw["mst"]) == \
+        (0.01, -1.0, -2.0, -3.0, -0.5)
+    assert deck.write_string() == text

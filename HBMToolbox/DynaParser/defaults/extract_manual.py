@@ -575,8 +575,13 @@ def _our_names(card) -> list[str]:
 
 #: Where the manual's variable name is not ours: ``{keyword: {manual name: our field}}``.
 #: Only renames checked against the manual -- the same position on the card, the same
-#: meaning. Never a guess. None today: the cards use the manual's names.
-ALIASES: dict[str, dict[str, str]] = {}
+#: meaning. Never a guess. The cards use the manual's names; where a later manual
+#: renamed a field, the older manual's name is mapped here (R16 ``MO`` is the draft's
+#: ``MREF``, card 3 column 1 of the ``_MOISTURE`` option).
+ALIASES: dict[str, dict[str, str]] = {
+    "*MAT_076": {"mo": "mref"},
+    "*MAT_GENERAL_VISCOELASTIC": {"mo": "mref"},
+}
 
 
 def _name_matches(manual: str, ours: str, aliases: dict | None = None) -> bool:

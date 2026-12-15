@@ -491,7 +491,7 @@ class MatPiecewiseLinearPlasticity(MaterialKeyword):
     OPTIONS = ("_LOG_INTERPOLATION", "_STOCHASTIC", "_MIDFAIL", "_2D")
     CARDS = [
         _f("#mid", "ro", "e", "pr", "sigy", "etan", "fail", "tdel"),
-        _f("c", "p", "#lcss", "#lcsr", "vp"),
+        _f("c", "p", "#lcss", "#lcsr", "vp", ".", "rfiltf"),
         _f("eps1", "eps2", "eps3", "eps4", "eps5", "eps6", "eps7", "eps8"),
         _f("es1", "es2", "es3", "es4", "es5", "es6", "es7", "es8"),
     ]
@@ -558,7 +558,7 @@ class MatMuscle(MaterialKeyword):
     aliases = ["*MAT_156"]
     CARDS = [
         _f("#mid", "ro", "sno", "srm", "pis", "ssm", "cer", "dmp"),
-        _f("?alm", "?sfr", "?svs", "?svr", "?ssp"),
+        _f("?alm", "?sfr", "?svs", "?svr", "?ssp", "#svrst"),
     ]
 
 
@@ -668,7 +668,7 @@ class MatRigid(MaterialKeyword):
     CARDS = [
         _f("#mid", "ro", "e", "pr", "n", "couple", "m", "$alias"),
         _f("?cmo", "?con1", "?con2", "?spcnid", "xspc", "yspc", "zspc"),
-        _f("?a1", "a2", "a3", "v1", "v2", "v3"),
+        _f("?a1", "a2", "a3", "v1", "v2", "v3", "#bndlco"),
     ]
 
 
@@ -714,7 +714,7 @@ class MatFuChangFoam(MaterialKeyword):
     * without it -- Card 3b: D0, N0, N1, N2, N3, C0, C1, C2,
       then Card 4: C3, C4, C5, AIJ, SIJ, MINR, MAXR, SHAPE
 
-    Card 5 (optional): EXPON, RIULD
+    Card 5 (optional): EXPON, RIULD, PDOPT
     """
 
     keyword = "*MAT_FU_CHANG_FOAM"
@@ -730,7 +730,7 @@ class MatFuChangFoam(MaterialKeyword):
         When(lambda v, n: "_DAMAGE_DECAY" not in n.upper(),
              _f("d0", "n0", "n1", "n2", "n3", "c0", "c1", "c2"),
              _f("c3", "c4", "c5", "aij", "sij", "minr", "maxr", "shape")),
-        OptTail(_f("expon", "riuld")),
+        OptTail(_f("expon", "riuld", "pdopt")),
     ]
 
 
@@ -1093,7 +1093,7 @@ class MatGeneralViscoelastic(MaterialKeyword):
     Card 1: MID, RO, BULK, PCF, EF, TREF, A, B.
     Card 2 (relaxation): LCID, NT, BSTART, TRAMP, LCIDK, NTK, BSTARTK, TRAMPK --
     may be left blank when the Prony-series cards are used instead.
-    Card 3 (``_MOISTURE`` option): MO, ALPHA, BETA, GAMMA, MST.
+    Card 3 (``_MOISTURE`` option): MREF, ALPHA, BETA, GAMMA, MST.
     Then up to 18 Prony-series cards, one (Gi, BETAi, Ki, BETAKi) term each,
     written only up to the last term that holds data.
     """
@@ -1105,7 +1105,7 @@ class MatGeneralViscoelastic(MaterialKeyword):
         Req(_f("#mid", "ro", "bulk", "pcf", "ef", "tref", "a", "b"),
             _f("?lcid", "#nt", "bstart", "tramp", "?lcidk", "#ntk",
                "bstartk", "trampk")),
-        Option("_MOISTURE", _f("mo", "alpha", "beta", "gamma", "mst")),
+        Option("_MOISTURE", _f("mref", "alpha", "beta", "gamma", "mst")),
         OptTail(*[_f(f"?gi{i}", f"?betai{i}", f"?ki{i}", f"?betaki{i}")
                   for i in range(1, 19)]),
     ]
@@ -1211,7 +1211,7 @@ class MatAddErosion(MaterialKeyword):
         _f("?idam", ".", ".", ".", ".", ".", ".", "?lcregd"),
         _f("?lcfld", "nsff", "epsthin", "engcrt", "radcrt",
            "?lceps12", "?lceps13", "?lcepsmx"),
-        _f("dteflt", "volfrac", "mxtmp", "dtmin"),
+        _f("dteflt", "volfrac", "mxtmp", "dtmin", "?ffunc", "diagr", "edger"),
     ]
 
 
@@ -1237,7 +1237,7 @@ class MatAddDamageGissmo(MaterialKeyword):
     # NUMFIP, VOLFRAC. It was modelled without the gap, so every field after MID
     # sat one column early -- DTYP read REFSZ's number and VOLFRAC was dropped.
     CARDS = [
-        _f("#mid", ".", "?dtyp", "refsz", "?numfip", "volfrac"),
+        _f("#mid", ".", "?dtyp", "refsz", "?numfip", "volfrac", "tetsf"),
         _f("?lcsdg", "?ecrit", "dmgexp", "dcrit", "?fadexp",
            "?lcregd", "?instf", "?lcsoft"),
     ]

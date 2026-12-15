@@ -1,0 +1,35 @@
+- **Keywords updated to the next manual (draft).**
+  - New cards and options:
+    - `*CONTROL_DYNAMIC_RELAXATION`: the optional card `DRTMIN` (for `IDRFLG = 1`); the part set and geometry cards follow it as before.
+    - `*PART_MOVE_N2N`: the move by the vector from node `N1` to node `N2` (`PID`, `N1`, `N2`, `IFSET`, `DONOW`, eight columns each, as many as desired).
+    - `*PART` with `_FIELD`: the card `NHV` and `ceil(NHV / 4)` cards of `IHV1`, `FIDHV1` .. `IHV4`, `FIDHV4` (the fields `ihv1`, `fidhv1`, `ihv2` ... numbered through all cards). A deck with `FIDBO` alone stays as it is.
+    - `*CONTROL_CPG`: `IBCHK` and the optional card `ITURB`.
+    - `*CONTACT_AUTOMATIC_..._TIEBREAK`: the card `RFILTF` for `OPTION` 13 or 14 with `PARAM < 0`, after the two cards of that option.
+    - `*BOUNDARY_PRESCRIBED_FINAL_GEOMETRY`: `IBRTH`; with 1 the node cards (2b) have a `BIRTH` time after `DEATH`, both eight columns wide.
+  - New fields:
+    - `*CONTROL_ADAPTIVE` (`ADPTYP` 7): `ADPMIC`, `ADPTGEN`.
+    - `*CONTROL_CONSTRAINED`: `SKPCNRB`.
+    - `*CONTROL_CONTACT`: `DEFBLK`.
+    - `*CONTROL_DISCRETE_ELEMENT`: `HT_COEF`, `ATM_TMP`.
+    - `*CONTROL_FORMING_ONESTEP_AUTO_CONSTRAINT`: `PADID` (a shell set), `IDRAW` (a vector when positive).
+    - `*CONTROL_IMPLICIT_MODES`: `UNITSC`, `BUFSIZ`.
+    - `*CONTROL_MAT`: `IMPCONT`, `PSMAEF` and `RATESET` (part sets).
+    - `*CONTROL_PORE_AIR`: `PA_DR`.
+    - `*CONTROL_TIMESTEP`: `RMAVG` (card 3, column 1).
+    - `*CONTACT_*`, optional card G: `CSPOTHIN`, `IBEAMS2S`, `TIE_OPT`.
+    - `*DAMPING_PART_MASS`: `STRUCT`.
+    - `*DEFINE_COORDINATE_NODES`, `*DEFINE_COORDINATE_SYSTEM`: `TYPE`.
+    - `*SECTION_BEAM` (resultant beam card): `SAT`.
+    - `*SENSOR_CONTROL`: `SIDR`. `*SENSOR_DEFINE_FORCE`: `AIRBPID` (a part).
+    - `*MAT_RIGID`: `BNDLCO`. `*MAT_024`: `RFILTF`. `*MAT_083`: `PDOPT`. `*MAT_156`: `SVRST`.
+    - `*MAT_ADD_DAMAGE_GISSMO`: `TETSF`. `*MAT_ADD_EROSION`: `FFUNC` (a function), `DIAGR`, `EDGER`.
+  - Renamed to the manual's names:
+    - `*SECTION_BEAM`: `sa` is `sas`, the shear area.
+    - `*MAT_076` `_MOISTURE`: the first column of card 3 is `mref` (it was `mo`); the R16
+      default and description are filed under `mref`, and the extractor maps R16 `MO` to it.
+    - `*CONTROL_MPP_DECOMPOSITION_OUTDECOMP`: `itype` (it was `type`).
+  - `*CONTROL_DISCRETE_ELEMENT` card 4: the draft lists only `HT_COEF` and `ATM_TMP`;
+    `CP`, `TC` and `TFAC` (columns 1-3 in R16) are kept so older decks read as before.
+  - `*CONTROL_FORMING_BESTFIT_VECTOR` was already read.
+  - Found by comparing the card tables of the draft with R16 for every implemented
+    keyword; full suite green.

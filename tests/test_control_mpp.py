@@ -43,7 +43,7 @@ CASES = {
     "*CONTROL_MPP_DECOMPOSITION_DISTRIBUTE_ALE_ELEMENTS": ([_row(1)], {"overlap": 1}),
     "*CONTROL_MPP_DECOMPOSITION_ELCOST": ([_row(3)], {"itype": 3}),
     "*CONTROL_MPP_DECOMPOSITION_NUMPROC": ([_row(48)], {"n": 48}),
-    "*CONTROL_MPP_DECOMPOSITION_OUTDECOMP": ([_row(2)], {"type": 2}),
+    "*CONTROL_MPP_DECOMPOSITION_OUTDECOMP": ([_row(2)], {"itype": 2}),
     "*CONTROL_MPP_DECOMPOSITION_PARTS_DISTRIBUTE":
         ([_row(1, 2, -3), _row(4)], {"id1": 1, "id3": -3}),
     "*CONTROL_MPP_DECOMPOSITION_PARTSET_DISTRIBUTE": ([_row(11, 12)], {"id2": 12}),
