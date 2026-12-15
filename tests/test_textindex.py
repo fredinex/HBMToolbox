@@ -141,9 +141,10 @@ def test_a_list_past_the_lines_read_keeps_its_pattern() -> None:
     assert max(fields) == 6
     assert field_at(block, 99, 20, fields=fields).name == "n1"       # an element line
     assert field_at(block, 100, 20, fields=fields).name == "thic2"   # a thickness line
+    assert field_at(block, 100, 20, fields=fields).card == 100
     nodes = b"*NODE\n" + b"       1             0.0             0.0             0.0\n" * 30
     x = field_at(nodes, 25, 20)
-    assert (x.name, x.start, x.width) == ("x", 8, 16)
+    assert (x.name, x.start, x.width, x.card) == ("x", 8, 16, 25)
 
 
 def test_free_format_and_long_format() -> None:

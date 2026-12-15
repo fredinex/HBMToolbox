@@ -485,8 +485,18 @@ def _layout(fields: dict[int, tuple[FieldInfo, ...]], line: int):
                and [f.name for f in fields[tail[k]]] == [f.name for f in fields[tail[k + period]]]
                for k in range(period)):
             base = line - period * -(-(line - last) // period)
-            return fields.get(base)
-    return fields[last]
+            return _shifted(fields.get(base), line - base)
+    return _shifted(fields[last], line - last)
+
+
+def _shifted(infos, lines: int):
+    """``infos`` of a line ``lines`` further down: the card numbers counted on
+    (a list without comments between its rows)."""
+    if not infos or not lines:
+        return infos
+    from dataclasses import replace
+
+    return tuple(replace(info, card=info.card + lines) for info in infos)
 
 
 def field_at(block: bytes, line: int, column: int, *, long: bool = False,
