@@ -35,10 +35,29 @@ import numpy as np
 #: The keywords that frame a deck rather than define anything.
 _MARKERS = frozenset({"*KEYWORD", "*END"})
 
-#: A block larger than this is not parsed for its label: it is a bulk list
-#: (nodes, elements) whose first record names nothing, and parsing it would
-#: cost what the label is meant to save.
+#: A mesh list (``*NODE``, ``*ELEMENT_...``) larger than this is not parsed for
+#: its label: its first record names nothing, and parsing it would cost what
+#: the label is meant to save.
 MAX_LABEL_BYTES = 64 * 1024
+
+#: The same for any other block: a ``*SECTION_BEAM`` repeated 850 times
+#: (90 KB) defines 850 ids and is labelled in 15 ms.
+MAX_LABEL_BYTES_OTHER = 16 * 1024 * 1024
+
+_MESH_LISTS = ("*NODE", "*ELEMENT")
+
+
+def label_limit(name: str, max_bytes: int = MAX_LABEL_BYTES) -> int:
+    """The size above which a block of keyword ``name`` is only counted, not
+    parsed for its label: ``max_bytes`` for a mesh list, else at least
+    :data:`MAX_LABEL_BYTES_OTHER`.
+
+    >>> label_limit("*NODE"), label_limit("*SECTION_BEAM") // 1024 ** 2
+    (65536, 16)
+    """
+    if name.upper().startswith(_MESH_LISTS):
+        return max_bytes
+    return max(max_bytes, MAX_LABEL_BYTES_OTHER)
 
 
 @dataclass
@@ -190,8 +209,9 @@ def block_label(block: bytes, *, max_bytes: int = MAX_LABEL_BYTES) -> BlockLabel
     """The :class:`BlockLabel` of one keyword block (keyword line and body).
 
     The block is parsed alone, so a ``&parameter`` that decides its layout is
-    not resolved; ids written as parameters are given as written. A block over
-    ``max_bytes`` is only counted.
+    not resolved; ids written as parameters are given as written. A mesh list
+    (``*NODE``, ``*ELEMENT_...``) over ``max_bytes`` is only counted, any other
+    block over :func:`label_limit` likewise.
 
     >>> block_label(b"*SET_PART_LIST_TITLE\\nribs\\n        80\\n         1         2\\n")
     BlockLabel(entries=((80, 'ribs'),), rows=3, error=None, kind='part_set')
@@ -199,10 +219,11 @@ def block_label(block: bytes, *, max_bytes: int = MAX_LABEL_BYTES) -> BlockLabel
     ()
     """
     rows = _rows(block)
-    if len(block) > max_bytes:
+    end = block.find(b"\n", 0, 4096)
+    name = _keyword_name(block[:end if end >= 0 else 4096])
+    if len(block) > label_limit(name, max_bytes):
         return BlockLabel(rows=rows)
-    first = block.split(b"\n", 1)[0]
-    if _keyword_name(first) in _MARKERS:
+    if name in _MARKERS:
         return BlockLabel(rows=rows)
     try:
         keywords = _parse_block(block)

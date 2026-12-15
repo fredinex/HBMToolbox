@@ -83,7 +83,13 @@ def test_a_broken_block_reports_instead_of_raising() -> None:
 def test_a_large_block_is_only_counted() -> None:
     block = b"*SET_NODE_LIST\n       100\n" + b"         1         2\n" * 10
     assert block_label(block).entries == ((100, None),)
-    assert block_label(block, max_bytes=50) == BlockLabel(rows=11)
+    assert block_label(block, max_bytes=50).entries == ((100, None),)   # not a mesh list
+    nodes = b"*NODE\n" + b"       1       0.0       0.0       0.0\n" * 10
+    assert block_label(nodes, max_bytes=50) == BlockLabel(rows=10)
+    sections = b"*SECTION_BEAM\n" + b"".join(
+        b"%10d         3\n     210.0\n" % i for i in range(1, 3001))
+    assert len(sections) > 64 * 1024
+    assert len(block_label(sections).entries) == 3000
 
 
 def test_a_table_keyword_names_its_id() -> None:

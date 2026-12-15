@@ -63,6 +63,29 @@ def _is_comment(line: str) -> bool:
     return line.lstrip().startswith("$")
 
 
+def stray_blank(cls, name: str, body: list[str]) -> tuple[int, int] | None:
+    """The first blank line in the ``body`` lines of a ``name`` block (class
+    ``cls``) that truncates the list, as ``(index in body, records ignored)``;
+    ``None`` where there is none (not a list keyword, no blank, or nothing
+    after it)."""
+    if cls is None or not cls.LIST_TRUNCATES_ON_BLANK:
+        return None                                  # not a list keyword: blanks are fine
+    # A blank line some option form reads as a card (the shell's mid-side
+    # thickness card "may be left blank") does not end the list.
+    cards = getattr(cls, "required_blank_lines", None)
+    allowed = set(cards(name, body)) if cards is not None else set()
+    if name.endswith("_TITLE") or getattr(cls, "HAS_HEADING", False):
+        # a title may be left blank: the first line that is not a comment
+        allowed.add(next((k for k, line in enumerate(body) if not _is_comment(line)), 0))
+    blank = next((k for k, line in enumerate(body)
+                  if _is_blank(line) and k not in allowed), None)
+    if blank is None:
+        return None
+    ignored = sum(1 for line in body[blank + 1:]
+                  if not _is_blank(line) and not _is_comment(line))
+    return (blank, ignored) if ignored else None
+
+
 def find_stray_empty_lines(text: str, *, filename: str = "<deck>") -> list[StrayEmptyLine]:
     """Report accidental blank lines that truncate list keywords in ``text``.
 
@@ -79,19 +102,8 @@ def find_stray_empty_lines(text: str, *, filename: str = "<deck>") -> list[Stray
     for b, start in enumerate(stars):
         end = stars[b + 1] if b + 1 < len(stars) else len(lines)
         cls, name = resolve(lines[start])
-        if cls is None or not cls.LIST_TRUNCATES_ON_BLANK:
-            continue                                 # not a list keyword: blanks are fine
-        body = lines[start + 1:end]
-        # A blank line some option form reads as a card (the shell's mid-side
-        # thickness card "may be left blank") does not end the list.
-        cards = getattr(cls, "required_blank_lines", None)
-        allowed = cards(name, body) if cards is not None else set()
-        blank = next((k for k, line in enumerate(body)
-                      if _is_blank(line) and k not in allowed), None)
-        if blank is None:
-            continue
-        ignored = sum(1 for line in body[blank + 1:]
-                      if not _is_blank(line) and not _is_comment(line))
-        if ignored:                                  # records after the blank are lost
+        found = stray_blank(cls, name, lines[start + 1:end])
+        if found is not None:                        # records after the blank are lost
+            blank, ignored = found
             findings.append(StrayEmptyLine(filename, start + 2 + blank, name, ignored))
     return findings

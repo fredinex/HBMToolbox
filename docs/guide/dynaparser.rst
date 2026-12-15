@@ -1614,6 +1614,39 @@ fit; :func:`~HBMToolbox.DynaParser.textindex.find_references` finds the fields
 that name an id of a kind -- the uses of material 7, of curve 12 (a material's
 ``-12`` counts, its ``12`` does not) -- 0.2 to 0.4 s in a 230 MB deck.
 
+Checking and making blocks
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:func:`~HBMToolbox.DynaParser.textcheck.block_problems` finds what is wrong in
+one block, as marks (line, column, width, ``"error"`` or ``"warning"``) a window
+can underline: an unknown keyword, text in a number field, a real number in an
+integer field, a value across a field boundary, two values in one field, a value
+past the card's last column, a blank line that stops a list (the rule of
+:func:`~HBMToolbox.DynaParser.lint.find_stray_empty_lines`), a block the reader
+cannot parse (at the line it fails on) and, if the caller passes the names of the
+defined parameters, a ``&name`` that none defines. A 2 KB block takes a fraction
+of a millisecond. A block above ``BULK_BYTES`` of a list keyword (nodes,
+elements) is screened by column on the bytes with numpy and only the rows that
+fail the screen are checked exactly: a 139 MB element block in about 2 s.
+
+:func:`~HBMToolbox.DynaParser.textcheck.keyword_template` makes a new block for a
+keyword: keyword line, title line, a ``$#`` header over every card and the cards as
+the writer writes a fresh keyword, with ``ident`` put in the field the keyword
+defines. :func:`~HBMToolbox.DynaParser.textcheck.keyword_names` lists the names it
+can make (options spelled out, the contact interface types), each with a one-line
+description. A template read back by :func:`block_problems` has no problems.
+:func:`~HBMToolbox.DynaParser.textcheck.id_problems` warns of the part, material,
+section and curve ids a block names that the caller does not know as defined.
+
+.. code-block:: python
+
+   from HBMToolbox.DynaParser.textcheck import block_problems, keyword_template
+
+   block = keyword_template("*MAT_ELASTIC_TITLE", ident=7)
+   assert block_problems(block) == []
+   for p in block_problems(b"*MAT_ELASTIC\n         1  7.8e-06       abc       0.3\n"):
+       print(p.line, p.column, p.width, p.severity, p.message)
+
 
 .. _sensor-keywords:
 
