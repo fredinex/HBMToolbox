@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import bisect
 import contextvars
+import functools
 import logging
 import re
 import warnings
@@ -426,17 +427,27 @@ def block_fields(block: bytes, *, long: bool = False,
     >>> fields[1][1].description
     'Mass density'
     """
+    kept = _head_lines(block, max_rows)
+    if not kept:
+        return {}
+    end = block.find(b"\n")
+    head = (block if end < 0 else block[:end]).rstrip(b"\r")
+    # what the result depends on: the keyword line, the lines read and where they stand
+    # (a syntax check asks twice for each block, and the blocks of a list look alike)
+    return dict(_fields_of(head, tuple(kept), long))
+
+
+@functools.lru_cache(maxsize=512)
+def _fields_of(head: bytes, kept: tuple, long: bool) -> dict[int, tuple[FieldInfo, ...]]:
+    """:func:`block_fields` of the keyword line ``head`` and the lines ``kept`` (cached:
+    the caller copies the dict, the values are immutable)."""
     from collections import defaultdict, deque
 
     from .core.card import trace_cards
     from .defaults import documented_defaults, documented_description
     from .io import formats
 
-    kept = _head_lines(block, max_rows)
-    if not kept:
-        return {}
-    head = block.split(b"\n", 1)[0].rstrip(b"\r") + b"\n"
-    text = head + b"\n".join(line for _, line in kept) + b"\n"
+    text = head + b"\n" + b"\n".join(line for _, line in kept) + b"\n"
     try:
         keywords = _parse_block(text, long)
         with formats.format_mode("long" if long else "standard"), trace_cards() as trace:
@@ -509,12 +520,28 @@ def _spans(line: bytes, fields) -> list[tuple[int, int]]:
             spans.append((pos, len(token)))
             pos += len(token) + 1
         return spans + [(pos, 0)] * (len(fields) - len(spans))
+    from .io import formats
+
+    mode = formats.active_mode()
     spans, pos = [], 0
     for field in fields:
-        width = len(field.format(None))
+        hit = _WIDTHS.get((id(field), mode))
+        if hit is not None and hit[0] is field:
+            width = hit[1]
+        else:
+            width = len(field.format(None))
+            if len(_WIDTHS) > _WIDTHS_MAX:
+                _WIDTHS.clear()
+            _WIDTHS[id(field), mode] = (field, width)   # the field kept: its id stays its own
         spans.append((pos, width))
         pos += width
     return spans
+
+
+#: ``{(id(field), format mode): (field, width)}`` -- a field's blank column, looked up
+#: for every line of every block checked.
+_WIDTHS: dict[tuple[int, str], tuple[object, int]] = {}
+_WIDTHS_MAX = 50_000
 
 
 def _layout(fields: dict[int, tuple[FieldInfo, ...]], line: int):
@@ -544,9 +571,13 @@ def _shifted(infos, lines: int):
     (a list without comments between its rows)."""
     if not infos or not lines:
         return infos
-    from dataclasses import replace
-
-    return tuple(replace(info, card=info.card + lines) for info in infos)
+    out = []
+    for info in infos:                  # dataclasses.replace is seven times slower
+        new = object.__new__(FieldInfo)
+        new.__dict__.update(info.__dict__)
+        new.__dict__["card"] = info.card + lines
+        out.append(new)
+    return tuple(out)
 
 
 def field_at(block: bytes, line: int, column: int, *, long: bool = False,

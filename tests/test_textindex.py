@@ -216,3 +216,23 @@ def test_find_references_by_kind_and_sign() -> None:
     curves = find_references(text, index, "curve", 12)[0]
     assert [(r.line, r.field.name, r.field.ref_sign) for r in curves] == [(6, "svs", "negative")]
     assert find_references(text, index, "part", 10, limit=2)[1]       # cut short
+
+
+def test_block_fields_kept_per_head_and_given_as_a_copy():
+    block = b"*MAT_ELASTIC\n         1    7.8e-9     210.0       0.3\n"
+    first = block_fields(block)
+    first[1] = ()                                   # the caller's copy only
+    again = block_fields(block)
+    assert [f.name for f in again[1]][:2] == ["mid", "ro"]
+    # the same card under a comment line stands one line lower
+    commented = b"*MAT_ELASTIC\n$ mid\n         1    7.8e-9     210.0       0.3\n"
+    assert sorted(block_fields(commented)) == [2]
+
+
+def test_rows_past_the_read_ones_count_their_cards_on():
+    rows = b"".join(b"%8d%8d%8d%8d%8d%8d\n" % (k, 1, k, k + 1, k + 2, k + 3)
+                    for k in range(1, 30))
+    block = b"*ELEMENT_SHELL\n" + rows
+    info = field_at(block, 25, 0)
+    assert (info.name, info.card) == ("eid", 25)
+    assert field_at(block, 25, 0) == info           # made alike each time
