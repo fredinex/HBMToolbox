@@ -315,10 +315,86 @@ def test_all_points_at_once_find_what_each_alone_finds(height):
     # one large triangle widens every provable ball
     vertices = np.vstack([vertices, [[-5, -5, -2], [12, -5, -2], [-5, 12, -2]]])
     triangles = np.vstack([triangles, [[n * n, n * n + 1, n * n + 2]]])
-    locator = cp.SurfaceLocator(vertices, triangles)
+    locator = cp.SurfaceLocator(vertices, triangles, backend="python")
     points = vertices[rng.integers(0, n * n, 400)] + rng.normal(0, height, (400, 3))
     feet, ids, distances = locator.nearest(points)
     one = [locator._one(p) for p in points]
     assert np.array_equal(feet, np.array([f for f, _, _ in one]))
     assert np.array_equal(distances, np.array([d for _, _, d in one]))
     assert np.array_equal(ids, np.array([t for _, t, _ in one]))
+
+
+# --------------------------------------------------------------------------- #
+# the compiled search answers what the Python one does
+# --------------------------------------------------------------------------- #
+
+def _compiled_or_skip():
+    try:
+        from HBMToolbox.DynaParser import _dynaparser_rs as mod
+    except ImportError:
+        mod = None
+    if mod is None or not hasattr(mod, "GridSurface"):
+        pytest.skip("the compiled extension is not built")
+
+
+def _both(vertices, triangles, points):
+    py = cp.SurfaceLocator(vertices, triangles, backend="python").nearest(points)
+    rs = cp.SurfaceLocator(vertices, triangles, backend="rust").nearest(points)
+    return py, rs
+
+
+def _same(py, rs, exact_ids=True):
+    # where a foot lies on an edge two triangles share, the two compute it a rounding error
+    # apart (the Python dot products are einsum's, the compiled ones plain), and either may
+    # win; the distance is the same then, which is all a caller can rely on
+    if exact_ids:
+        assert (py[1] == rs[1]).all()
+    assert np.allclose(py[0], rs[0], atol=1e-12, rtol=0)
+    assert np.allclose(py[2], rs[2], atol=1e-12, rtol=0)
+
+
+def test_compiled_nearest_equals_python_on_a_random_surface():
+    _compiled_or_skip()
+    rng = np.random.default_rng(5)
+    nx = 14
+    xs, ys = np.meshgrid(np.linspace(0, 1, nx), np.linspace(0, 1, nx), indexing="ij")
+    v = np.stack([xs, ys, 0.1 * rng.standard_normal(xs.shape)], axis=-1).reshape(-1, 3)
+    tris = []
+    for i in range(nx - 1):
+        for j in range(nx - 1):
+            a, b, c, d = i * nx + j, i * nx + j + 1, (i + 1) * nx + j + 1, (i + 1) * nx + j
+            tris += [[a, b, c], [a, c, d]]
+    pts = rng.uniform(-0.3, 1.3, size=(3000, 3))
+    _same(*_both(v, np.array(tris), pts), exact_ids=False)
+
+
+def test_compiled_nearest_equals_python_on_ties_and_degenerates():
+    _compiled_or_skip()
+    # points that lie on a vertex or edge shared by several triangles (equally near: the
+    # lowest index wins), on a flat mesh with a collapsed triangle and a duplicated one
+    v = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0.5, 0.5, 0], [2, 0, 0],
+                  [3, 0, 0], [4, 0, 0]], dtype=float)
+    t = np.array([[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4], [5, 6, 7], [0, 1, 4], [1, 5, 5]])
+    pts = np.array([[0.5, 0.5, 1.0], [0.5, 0.5, -1.0], [0.5, 0.0, 0.5], [1.0, 0.5, 0.3],
+                    [0.0, 0.0, 1.0], [3.0, 0.0, 1.0], [6.0, 1.0, 0.0], [0.5, 0.5, 0.0],
+                    [2.5, 0.0, 0.0], [1.5, 2.0, 0.0]])
+    py, rs = _both(v, t, pts)
+    _same(py, rs)
+    assert rs[1][0] == 0 and rs[1][2] == 0          # the lowest of the equally near
+
+
+def test_compiled_nearest_equals_python_with_many_equal_distances():
+    _compiled_or_skip()
+    # a regular grid of points over a regular mesh: many exact ties
+    n = 6
+    xs, ys = np.meshgrid(np.arange(n, dtype=float), np.arange(n, dtype=float), indexing="ij")
+    v = np.stack([xs, ys, np.zeros_like(xs)], axis=-1).reshape(-1, 3)
+    tris = []
+    for i in range(n - 1):
+        for j in range(n - 1):
+            a, b, c, d = i * n + j, i * n + j + 1, (i + 1) * n + j + 1, (i + 1) * n + j
+            tris += [[a, b, c], [a, c, d]]
+    axis = np.arange(-1, n + 1) * 0.5
+    gx, gy, gz = np.meshgrid(axis, axis, [-1.0, 0.0, 1.0])
+    pts = np.stack([gx.ravel(), gy.ravel(), gz.ravel()], axis=1)
+    _same(*_both(v, np.array(tris), pts))

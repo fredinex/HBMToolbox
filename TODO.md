@@ -75,12 +75,12 @@ repository does not have, and says which.
       bones are clean at 3 and 5 mm. Such a tibia at 3 mm also takes 4 minutes (every
       grid tried). Ways in: let the column's first layers follow the flare, or move a cut
       that lies in a flare towards the shaft (``cut_across`` could say so).
-- [ ] **Mesher run time: what is left in Python.** The smoothing of the hex mesher and the
-      tet mesher's surface remeshing, recovery and refinement are compiled (2026-12-13).
-      Left: the hex mesher's closest-point queries outside the smoothing (pillow, merging;
-      1.7 s of 4.7 s on an organ -- routing `SurfaceLocator.nearest` to the compiled
-      structure is cheap), the tet mesher's Delaunay start (scipy) and seeding, and the
-      feature-line search of the surface remeshing.
+- [ ] **Mesher run time: what is left in Python.** Compiled since 2026-12-15: the hex
+      mesher's closest-point queries and the tet mesher's seeding (a femur at 4 mm: hexes
+      2.3 s, tets 3.3 s). Left in the tet mesher, on that femur: the hull checks
+      `verify.constrained_tets` / `_hull_wedge` (0.7 s over five calls),
+      `hull._self_intersections` (0.35 s) and the Delaunay start (`recover.start_arrays`,
+      scipy, 0.27 s); the feature-line search is negligible.
 - [ ] **The compiled recovery's order hangs on CPython's set layout.** To give the very
       tets of the Python recovery, the Rust code reproduces how CPython lays out a small set
       of ints (the cavity front's order). A Python release that changes that would make the

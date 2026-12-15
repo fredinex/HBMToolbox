@@ -241,3 +241,42 @@ def test_a_capped_thickness_is_the_full_one_up_to_the_cap():
     cap = rng.uniform(0.2, 3.0, 200)
     assert np.array_equal(_thickness(base, d, tri, tmin, cap, pairs=1000),
                           np.where(full <= cap, full, np.inf))
+
+
+def test_seed_queries_agree_between_backends():
+    if _rust_module() is None:
+        pytest.skip("the compiled refinement is not built")
+    from HBMToolbox.Tools.tetmesh._refine_seed import _rust_module as seed_module
+    if seed_module("rust") is None:
+        pytest.skip("the compiled seed queries are not built")
+    hull = grid_box(6, 5, 4, (6.0, 5.0, 4.0), bump=0.2)
+    tri_pts = hull.points[hull.tri_index]
+    rng = np.random.default_rng(9)
+    p = rng.uniform(-1.0, 7.0, size=(4000, 3))
+    # a few exactly on the grid's nodes and the box's faces
+    p[:50] = hull.points[rng.integers(0, len(hull.points), 50)]
+    p[50:80, 0] = 0.0
+    assert (inside_body(p, tri_pts, backend="python")[80:]
+            == inside_body(p, tri_pts, backend="rust:strict")[80:]).all()
+    want = surface_distance(p, tri_pts, 1.5, backend="python")
+    got = surface_distance(p, tri_pts, 1.5, backend="rust:strict")
+    near = want < 1.5
+    assert (got < 1.5).tolist() == near.tolist()
+    assert np.allclose(got[near], want[near], atol=1e-9)
+    assert np.isinf(got[~near]).all()
+
+
+def test_seed_points_agree_between_backends():
+    from HBMToolbox.Tools.tetmesh._refine_seed import _rust_module as seed_module
+    from HBMToolbox.Tools.tetmesh._refine_seed import seed_points
+    from HBMToolbox.Tools.tetmesh.refine import _Uniform
+    if seed_module("rust") is None:
+        pytest.skip("the compiled seed queries are not built")
+    hull = grid_box(5, 4, 4, (5.0, 4.0, 4.0), bump=0.15)
+    size = _Uniform(0.5)
+    args = (hull.points, hull.tri_index, size, hull.points)
+    py = seed_points(*args, spacing=1.0, backend="python")
+    rs = seed_points(*args, spacing=1.0, backend="rust:strict")
+    assert len(py) > 100
+    assert py.shape == rs.shape
+    assert np.array_equal(py, rs)

@@ -128,8 +128,13 @@ class SurfaceLocator:
     time, which on a body-sized base part is the whole of the cost.
     """
 
-    def __init__(self, vertices, triangles) -> None:
+    def __init__(self, vertices, triangles, *, backend: str | None = None) -> None:
         from scipy.spatial import cKDTree
+
+        if backend not in (None, "python", "rust"):
+            raise ValueError(f"unknown backend {backend!r} (None, 'python', 'rust')")
+        self._backend = backend
+        self._rust_surface = None
 
         self.vertices = np.asarray(vertices, dtype=np.float64)
         self.triangles = np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
@@ -158,8 +163,16 @@ class SurfaceLocator:
         farthest of them minus the widest reach) is settled. The others try more
         centres, and the last few the whole ball of :meth:`_one`. Of triangles
         equally near, the lowest index wins.
+
+        With the compiled extension (the default, ``backend`` ``"rust"`` insists on it) the
+        same question is answered by a bounding-volume hierarchy in Rust, with the same
+        point-triangle test and tie rule; ``backend="python"`` keeps the code below.
         """
         points = np.atleast_2d(np.asarray(points, dtype=np.float64))
+        if self._backend != "python":
+            surface = self._compiled()
+            if surface is not None:
+                return surface.nearest(np.ascontiguousarray(points))
         n = points.shape[0]
         feet = np.empty((n, 3), dtype=np.float64)
         triangle_ids = np.empty(n, dtype=np.int64)
@@ -176,6 +189,22 @@ class SurfaceLocator:
         if len(todo):
             self._balls(points, todo, feet, triangle_ids, distances)
         return feet, triangle_ids, distances
+
+    def _compiled(self):
+        """The compiled structure of this surface (made once), or ``None`` without the extension."""
+        if self._rust_surface is None:
+            try:
+                from HBMToolbox.DynaParser import _dynaparser_rs as mod
+            except ImportError:
+                mod = None
+            if mod is None or not hasattr(mod, "GridSurface"):
+                if self._backend == "rust":
+                    raise RuntimeError("the compiled closest-point search is not available "
+                                       "(build it with DynaParser/_rust/build.sh)")
+                return None
+            self._rust_surface = mod.GridSurface(np.ascontiguousarray(self.vertices),
+                                                 np.ascontiguousarray(self.triangles))
+        return self._rust_surface
 
     def _balls(self, points, rows, feet, triangle_ids, distances) -> None:
         """Settle ``rows`` from every triangle in the provable ball, in chunks of

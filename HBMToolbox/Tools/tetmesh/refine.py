@@ -1020,12 +1020,13 @@ class _Uniform:
         return np.full(len(pts), self.cap)
 
 
-def _with_core(prepared: PreparedHull, seeds, tune: Tuning) -> np.ndarray:
+def _with_core(prepared: PreparedHull, seeds, tune: Tuning,
+               backend: str | None = None) -> np.ndarray:
     """``seeds`` and a lattice of points through the rest of the body."""
     seeds = np.empty((0, 3)) if seeds is None else seeds
     core = seed_points(prepared.points, prepared.tri_index, _Uniform(tune.core),
                        np.concatenate([prepared.points, seeds]), spacing=1.0,
-                       skin=tune.seed_skin, gap=tune.seed_gap)
+                       skin=tune.seed_skin, gap=tune.seed_gap, backend=backend)
     # a perfect lattice has many nodes on one sphere, which makes flat tets
     shake = np.random.default_rng(20261211).uniform(-0.05, 0.05, core.shape)
     return np.concatenate([seeds, core + shake * tune.core])
@@ -1057,9 +1058,9 @@ def mesh_hull(prepared: PreparedHull, *, max_volume: float | None = None,
         seeds = offset_seeds(prepared.points, prepared.tri_index, alpha=tune.offset,
                              mode=tune.offset_mode, clear=tune.offset_clear,
                              gap=tune.offset_gap, min_depth=tune.offset_min_depth,
-                             min_thickness=tune.offset_min_thickness)
+                             min_thickness=tune.offset_min_thickness, backend=backend)
     if tune.core > 0.0:
-        seeds = _with_core(prepared, seeds, tune)
+        seeds = _with_core(prepared, seeds, tune, backend)
     left = None if max_seconds is None else max_seconds - (time.perf_counter() - t0)
     start = tetrahedralize(prepared, max_steiner=max_steiner, seeds=seeds, max_seconds=left,
                            backend=backend)

@@ -184,7 +184,8 @@ def _thickness(base: np.ndarray, direction: np.ndarray, tri_pts: np.ndarray, tmi
 
 def offset_seeds(points: np.ndarray, tri: np.ndarray, *, alpha: float = ALPHA, mode: str = "node",
                  clear: float = CLEAR, min_depth: float = MIN_DEPTH, gap: float = GAP,
-                 min_thickness: float = MIN_THICKNESS, jitter: float = JITTER) -> np.ndarray:
+                 min_thickness: float = MIN_THICKNESS, jitter: float = JITTER,
+                 backend: str | None = None) -> np.ndarray:
     """Seed points ``(m, 3)`` strictly inside the hull, one offset layer under the skin.
 
     ``points``/``tri`` are the hull's points and oriented triangles (outward
@@ -192,7 +193,8 @@ def offset_seeds(points: np.ndarray, tri: np.ndarray, *, alpha: float = ALPHA, m
     ``mode`` ``"node"`` or ``"face"``; ``clear``, ``min_depth``, ``gap`` and
     ``min_thickness`` are the safety constants described in the module
     docstring, ``jitter`` the size of the final pseudo-random displacement. The
-    result is deterministic and does not depend on the order of the triangles.
+    result is deterministic and does not depend on the order of the triangles. ``backend``
+    is that of :func:`~._refine_seed.inside_body`.
     """
     points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     tri = np.asarray(tri, dtype=np.int64).reshape(-1, 3)
@@ -214,7 +216,8 @@ def offset_seeds(points: np.ndarray, tri: np.ndarray, *, alpha: float = ALPHA, m
         nonlocal todo
         d = alpha * length[idx] * shrink
         p = base[idx] + direction[idx] * (d / r[idx])[:, None]
-        good = inside_body(p, tri_pts) & (surface_distance(p, tri_pts, reach) >= clear * d)
+        good = (inside_body(p, tri_pts, backend=backend)
+                & (surface_distance(p, tri_pts, reach, backend=backend) >= clear * d))
         depth[idx[good]] = shrink[good]
         seeds[idx[good]] = p[good]
         todo = np.setdiff1d(todo, idx[good], assume_unique=True)

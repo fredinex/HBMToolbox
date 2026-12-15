@@ -209,6 +209,91 @@ impl Surface {
     }
 }
 
+impl Surface {
+    /// How many triangles the ray from `p` along `d` crosses (the parity says whether `p` is
+    /// inside a closed surface). Moller-Trumbore on every triangle whose box the ray meets;
+    /// a triangle parallel to the ray, to within rounding, is not counted.
+    pub fn ray_crossings(&self, p: V3, d: V3) -> usize {
+        if self.nodes.is_empty() {
+            return 0;
+        }
+        let root = &self.nodes[0];
+        let pad = 1e-9 * norm(sub(root.hi, root.lo)).max(1e-300);
+        let mut count = 0;
+        let mut stack = [0u32; 128];
+        let mut top = 1;
+        while top > 0 {
+            top -= 1;
+            let node = &self.nodes[stack[top] as usize];
+            let (mut t0, mut t1) = (0.0f64, f64::INFINITY);
+            let mut miss = false;
+            for k in 0..3 {
+                let (lo, hi) = (node.lo[k] - pad, node.hi[k] + pad);
+                if d[k] == 0.0 {
+                    if p[k] < lo || p[k] > hi {
+                        miss = true;
+                        break;
+                    }
+                } else {
+                    let (mut a, mut b) = ((lo - p[k]) / d[k], (hi - p[k]) / d[k]);
+                    if a > b {
+                        std::mem::swap(&mut a, &mut b);
+                    }
+                    t0 = t0.max(a);
+                    t1 = t1.min(b);
+                }
+            }
+            if miss || t0 > t1 {
+                continue;
+            }
+            if node.leaf {
+                for &t in &self.order[node.left as usize..(node.left + node.right) as usize] {
+                    let t = t as usize;
+                    let e1 = sub(self.b[t], self.a[t]);
+                    let e2 = sub(self.c[t], self.a[t]);
+                    let pv = cross(d, e2);
+                    let det = dot(e1, pv);
+                    if !(det.abs() > 1e-14 * norm(e1) * norm(e2)) {
+                        continue;
+                    }
+                    let inv = 1.0 / det;
+                    let tv = sub(p, self.a[t]);
+                    let u = dot(tv, pv) * inv;
+                    let qv = cross(tv, e1);
+                    let v = dot(qv, d) * inv;
+                    let s = dot(e2, qv) * inv;
+                    if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && s > 0.0 {
+                        count += 1;
+                    }
+                }
+            } else {
+                stack[top] = node.right;
+                stack[top + 1] = node.left;
+                top += 2;
+            }
+        }
+        count
+    }
+}
+
+/// `f(i)` for `i in 0..n`, in order, on as many threads as the work is worth.
+pub fn par_map<T: Send, F: Fn(usize) -> T + Sync>(n: usize, f: F) -> Vec<T> {
+    const PART: usize = 2048;
+    let threads = std::thread::available_parallelism().map(|k| k.get()).unwrap_or(1).min(8);
+    let parts = (n / PART).min(threads);
+    if parts <= 1 {
+        return (0..n).map(f).collect();
+    }
+    let size = n.div_ceil(parts);
+    let f = &f;
+    std::thread::scope(|s| {
+        let handles: Vec<_> = (0..parts)
+            .map(|k| s.spawn(move || (k * size..((k + 1) * size).min(n)).map(f).collect::<Vec<T>>()))
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().expect("surface query thread")).collect()
+    })
+}
+
 /// Ericson, Real-Time Collision Detection 5.1.5; the regions in the order of the Python
 /// version.
 fn closest_on_triangle(p: V3, a: V3, b: V3, c: V3) -> V3 {

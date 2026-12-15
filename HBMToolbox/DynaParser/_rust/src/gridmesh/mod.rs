@@ -5,7 +5,7 @@
 
 mod quality;
 mod smoother;
-mod surface;
+pub(crate) mod surface;
 
 use numpy::{IntoPyArray, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
@@ -62,7 +62,7 @@ impl GridSurface {
         -> PyResult<(Bound<'py, PyArray2<f64>>, Bound<'py, numpy::PyArray1<i64>>, Bound<'py, numpy::PyArray1<f64>>)> {
         let p = points_of(&points, "points")?;
         let s = self.inner.clone();
-        let out: Vec<(V3, usize, f64)> = py.detach(move || p.iter().map(|&x| s.nearest(x)).collect());
+        let out: Vec<(V3, usize, f64)> = py.detach(move || surface::par_map(p.len(), |i| s.nearest(p[i])));
         let feet = to_array(py, out.iter().map(|o| o.0).collect())?;
         let ids = out.iter().map(|o| o.1 as i64).collect::<Vec<_>>().into_pyarray(py);
         let d = out.iter().map(|o| o.2).collect::<Vec<_>>().into_pyarray(py);

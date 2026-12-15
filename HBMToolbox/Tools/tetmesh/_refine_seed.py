@@ -48,14 +48,43 @@ MIN_GAP = 0.7
 MAX_CANDIDATES = 3_000_000
 
 
-def inside_body(points: np.ndarray, tri_pts: np.ndarray, chunk: int = 2000) -> np.ndarray:
+#: The ray of :func:`inside_body`; the compiled version casts the same one.
+_RAY = np.array([0.5612984, 0.3141592, 0.7654321])
+_RAY /= np.linalg.norm(_RAY)
+
+
+def _rust_module(backend: str | None):
+    """The extension module with the seed queries, ``None`` for the Python ones.
+
+    ``backend`` is that of :func:`~.refine.refine`: ``"python"`` keeps the NumPy code,
+    ``"rust:strict"`` insists on the compiled one, otherwise it is used when it is there.
+    """
+    if backend not in (None, "python", "rust", "rust:strict"):
+        raise ValueError(f"unknown backend {backend!r} (None, 'python', 'rust', 'rust:strict')")
+    if backend == "python":
+        return None
+    try:
+        from HBMToolbox.DynaParser import _dynaparser_rs as mod
+    except ImportError:
+        mod = None
+    if mod is not None and hasattr(mod, "seed_inside"):
+        return mod
+    if backend == "rust:strict":
+        raise RuntimeError("the compiled seed queries are not available "
+                           "(build it with DynaParser/_rust/build.sh)")
+    return None
+
+
+def inside_body(points: np.ndarray, tri_pts: np.ndarray, chunk: int = 2000, *,
+                backend: str | None = None) -> np.ndarray:
     """Is each of ``points`` inside the closed surface of triangles ``tri_pts`` ``(m, 3, 3)``?
 
     Parity of the crossings of a ray in a fixed, skew direction (Moller-Trumbore
     against the triangles near the ray, in chunks of points). A point that happens to lie on
     a triangle's edge or plane in the ray's way counts as it falls; seeds are
     kept far from the skin, so such a point is thrown away by the distance rule
-    anyway, and a miscount would only lose or add one seed.
+    anyway, and a miscount would only lose or add one seed. The compiled version (``backend``,
+    see :func:`_rust_module`) counts the same crossings with a bounding-volume hierarchy.
     """
     from scipy.spatial import cKDTree
 
@@ -63,8 +92,11 @@ def inside_body(points: np.ndarray, tri_pts: np.ndarray, chunk: int = 2000) -> n
     out = np.zeros(len(points), bool)
     if not len(points) or not len(tri_pts):
         return out
-    d = np.array([0.5612984, 0.3141592, 0.7654321])
-    d /= np.linalg.norm(d)
+    rs = _rust_module(backend)
+    if rs is not None:
+        return rs.seed_inside(np.ascontiguousarray(points),
+                              np.ascontiguousarray(tri_pts, dtype=np.float64).reshape(-1, 3), _RAY)
+    d = _RAY
     v0 = tri_pts[:, 0]
     e1 = tri_pts[:, 1] - v0
     e2 = tri_pts[:, 2] - v0
@@ -95,16 +127,26 @@ def inside_body(points: np.ndarray, tri_pts: np.ndarray, chunk: int = 2000) -> n
     return out
 
 
-def surface_distance(points: np.ndarray, tri_pts: np.ndarray, reach: float) -> np.ndarray:
+def surface_distance(points: np.ndarray, tri_pts: np.ndarray, reach: float, *,
+                     backend: str | None = None) -> np.ndarray:
     """Distance of each of ``points`` to the nearest triangle, where that is below ``reach``.
 
     Points that have no triangle within ``reach`` get ``inf``. Only the triangles
     whose centroid lies within ``reach`` plus their own radius of a point are
     measured (a k-d tree on the centroids), with the exact closest-point
-    construction for a point and a triangle.
+    construction for a point and a triangle. The compiled version (``backend``) asks the
+    nearest triangle of a hierarchy instead, and gives ``inf`` for every distance of
+    ``reach`` or more (the Python one may give the distance it found, which is then not below
+    ``reach`` either).
     """
     from scipy.spatial import cKDTree
 
+    points = np.asarray(points, dtype=float).reshape(-1, 3)
+    rs = _rust_module(backend)
+    if rs is not None and len(points) and len(tri_pts):
+        return rs.seed_distance(np.ascontiguousarray(points),
+                                np.ascontiguousarray(tri_pts, dtype=np.float64).reshape(-1, 3),
+                                float(reach))
     centroid = tri_pts.mean(axis=1)
     radius = np.linalg.norm(tri_pts - centroid[:, None], axis=2).max(axis=1)
     tree = cKDTree(centroid)
@@ -161,7 +203,7 @@ def bcc_lattice(lo: np.ndarray, hi: np.ndarray, spacing: float) -> np.ndarray:
 
 def seed_points(hull_points: np.ndarray, tri: np.ndarray, size, existing: np.ndarray, *,
                 spacing: float = SPACING, skin: float = SKIN_DISTANCE,
-                gap: float = MIN_GAP) -> np.ndarray:
+                gap: float = MIN_GAP, backend: str | None = None) -> np.ndarray:
     """Seed points ``(m, 3)`` inside the hull, coarse levels first.
 
     ``size`` is the :class:`~.refine._Sizing` (``at_many`` gives the field,
@@ -170,7 +212,8 @@ def seed_points(hull_points: np.ndarray, tri: np.ndarray, size, existing: np.nda
     point is ``spacing * size``; level ``k`` has the lattice spacing
     ``d0 / sqrt(2)**k`` and serves the points whose target lies in
     ``[d_k, sqrt(2) d_k)`` (level 0: everything above ``d0``). ``spacing``,
-    ``skin`` and ``gap`` replace the module constants of the same meaning.
+    ``skin`` and ``gap`` replace the module constants of the same meaning; ``backend`` is
+    that of :func:`inside_body`.
     """
     from scipy.spatial import cKDTree
 
@@ -208,13 +251,17 @@ def seed_points(hull_points: np.ndarray, tri: np.ndarray, size, existing: np.nda
                 target = spacing * size.at_many(cand)
                 sel = (target >= d) & (target < upper)
                 cand, target = cand[sel], target[sel]
+                # the cheap filters first, the gap to earlier points on what is left of the box
+                if len(cand):
+                    inside = inside_body(cand, tri_pts, backend=backend)
+                    cand, target = cand[inside], target[inside]
                 if len(cand):
                     want = skin * target / spacing
-                    keep = surface_distance(cand, tri_pts, float(want.max())) >= want
-                    keep &= tree_all.query(cand)[0] >= gap * target / spacing
-                    cand = cand[keep]
+                    near = surface_distance(cand, tri_pts, float(want.max()), backend=backend)
+                    keep = near >= want
+                    cand, target = cand[keep], target[keep]
                 if len(cand):
-                    cand = cand[inside_body(cand, tri_pts)]
+                    cand = cand[tree_all.query(cand, workers=-1)[0] >= gap * target / spacing]
                 if len(cand):
                     order = np.lexsort((cand[:, 2], cand[:, 1], cand[:, 0]))
                     cand = cand[order]

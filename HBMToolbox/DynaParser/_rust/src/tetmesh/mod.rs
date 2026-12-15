@@ -14,6 +14,7 @@ mod recover;
 mod recover_geom;
 mod refiner;
 mod remesh;
+mod seed;
 mod sizing;
 
 use numpy::{IntoPyArray, PyArray2, PyArrayMethods, PyReadonlyArray2};
@@ -122,5 +123,6 @@ pub fn refine_tets<'py>(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(refine_tets, m)?)?;
     m.add_function(wrap_pyfunction!(recover::recover_tets, m)?)?;
+    seed::register(m)?;
     remesh::register(m)
 }
