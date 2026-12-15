@@ -178,7 +178,7 @@ def test_a_reference_too_wide_for_its_column_is_refused() -> None:
 
     field = Field("lcid", int, 8)
 
-    assert field.format(ParameterRef("lc", "&lc")) == "     &lc"
+    assert field.format(ParameterRef("lc", "&lc")) == "&lc     "            # left-justified
     assert field.format(ParameterRef("curveid", "&curveid")) == "&curveid"   # exactly 8
     with pytest.raises(FieldOverflowError, match="needs 10 columns"):
         field.format(ParameterRef("very_long", "&very_long"))

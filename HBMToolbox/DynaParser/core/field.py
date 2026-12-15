@@ -230,7 +230,7 @@ class Field:
         >>> Field("nid", int).format(42)
         '      42'
         >>> Field("rho", float).format(ParameterRef("dens", "&dens"))
-        '   &dens'
+        '&dens   '
         >>> Field("_r4", float, reserved=True).format(0.0)   # unused gap: blank
         '        '
         >>> try:
@@ -265,7 +265,9 @@ class Field:
                 raise formats.FieldOverflowError(
                     f"{value.raw} needs {len(value.raw)} columns, the field has "
                     f"{width}", value=value, width=width, field=self.name)
-            return value.raw.rjust(width)
+            # Left-justified, whatever the column holds: a reference is a name
+            # (LS-DYNA reads "&name" anywhere in its columns).
+            return value.raw.ljust(width)
         # Character fields are left-justified (the LS-DYNA convention for
         # alphanumeric entries: titles, *MAT_RIGID's ALIAS, sensor type names);
         # numbers stay right-justified.

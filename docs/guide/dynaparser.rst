@@ -392,7 +392,8 @@ one expression; one too long for its card is written that way. An
 is resolved through them; one that does not resolve is reported.
 
 Any number on a card may be a ``&parameter``; it is kept as written and
-written back so. Where the value decides which cards follow -- a material's
+written back so, left-justified in its column (``-&lc`` too) wherever it is
+read from. Where the value decides which cards follow -- a material's
 FORM, a section's NIP / ICOMP / ELFORM, a FLAG, IRCS, NSIDEX, a VAD -- the
 reader, the writer and the unit conversion read it as its value
 (``deck.layout_parameters()``), against the parameters defined above it, the

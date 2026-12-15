@@ -31,13 +31,14 @@ def _history_id(token: str) -> int | ParameterRef:
 
 
 def _history_id_text(value, width: int) -> str:
-    """``value`` right-aligned in ``width`` columns -- a ``&parameter`` too.
+    """``value`` in ``width`` columns: an id right-aligned, a ``&parameter``
+    left-aligned (as every reference is written, see :meth:`Field.format`).
 
     >>> _history_id_text(ParameterRef("N_ClL", "&N_ClL"), 10), _history_id_text(12, 10)
-    ('    &N_ClL', '        12')
+    ('&N_ClL    ', '        12')
     """
     if isinstance(value, ParameterRef):
-        return f"{value.raw:>{width}}"
+        return f"{value.raw:<{width}}"
     return f"{int(value):{width}d}"
 
 

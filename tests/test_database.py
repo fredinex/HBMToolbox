@@ -379,7 +379,9 @@ def test_a_parameter_history_id_reads_and_writes_as_written() -> None:
     assert _one(deck, "*DATABASE_HISTORY_NODE").ids[1] == ParameterRef("N_ClL", "&N_ClL")
     again = DynaParser.read_string(deck.write_string())
     assert again.compare(deck)
-    assert "    &N_ClL" in deck.write_string()
+    written = deck.write_string()
+    assert "&N_ClL    Clavicle left" in written         # left-justified
+    assert "       200&N_ClL           201" in written
 
 
 def test_a_renumbering_moves_the_numbers_and_names_the_parameters() -> None:

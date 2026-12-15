@@ -281,7 +281,7 @@ def test_spring_muscle_loadcurve_fields() -> None:
     # id, or a (possibly signed) parameter reference.
     src = (
         "*KEYWORD\n*MAT_SPRING_MUSCLE\n"
-        "         7       1.0     100.0       0.0     -&act     500.0        -5       1.0\n"
+        "         7       1.0     100.0       0.0-&act          500.0        -5       1.0\n"
         "       0.0       1.5       0.0\n$\n*END\n"
     )
     deck = DynaParser.read_string(src)
