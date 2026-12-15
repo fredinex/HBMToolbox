@@ -193,3 +193,33 @@ def test_id_problems():
 
 def test_an_include_block_is_not_read():
     assert block_problems(b"*INCLUDE\nno/such/file.k\n") == []
+
+
+def _thickness_block(n: int) -> bytes:
+    rows = []
+    for i in range(1, n + 1):
+        rows.append(b"%8d%8d%8d%8d%8d%8d" % (i, 1, i, i + 1, i + 2, i + 3))
+        rows.append(b"%16.4f%16.4f%16.4f%16.4f%16.4f" % (0.5, 0.5, 0.5, 0.5, 0.0))
+    return b"*ELEMENT_SHELL_THICKNESS\n" + b"\n".join(rows) + b"\n"
+
+
+def test_a_long_list_of_two_card_records_is_checked_by_column() -> None:
+    block = _thickness_block(5000)
+    assert len(block) > BULK_BYTES
+    assert block_problems(block) == []                # no record cut at a chunk end
+    lines = block.split(b"\n")
+    lines[4001] = lines[4001][:20] + b"x" + lines[4001][21:]          # a thickness card
+    found = block_problems(b"\n".join(lines))
+    assert [(p.line, p.severity) for p in found] == [(4001, "error")]
+    short = b"\n".join(block.split(b"\n")[:-2]) + b"\n"           # the last thickness card lost
+    assert [p.message for p in block_problems(short)] == ["the last record has 1 of its 2 cards"]
+
+
+def test_a_block_parsed_alone_does_not_log_its_includes(caplog) -> None:
+    import logging
+
+    from HBMToolbox.DynaParser.textindex import block_label
+    with caplog.at_level(logging.INFO):
+        block_label(b"*INCLUDE\nsub/missing.k\n")
+        block_problems(b"*INCLUDE\nsub/missing.k\n")
+    assert not [r for r in caplog.records if "could not be found" in r.getMessage()]

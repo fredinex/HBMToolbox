@@ -344,32 +344,70 @@ _SPACE = _allowed(b" \t\r")
 _CHUNK = 100_000
 
 
+def _shape(infos) -> tuple:
+    return tuple((f.start, f.width, f.type) for f in sorted(infos, key=lambda f: f.start))
+
+
+def _cards(layout: dict) -> list | None:
+    """The cards of one record of a list block, in order -- the period of the
+    layout's lines (``*ELEMENT_SHELL_THICKNESS``: connectivity, thickness) --
+    or ``None`` when the lines read repeat no pattern."""
+    keys = sorted(layout)
+    if not keys:
+        return None
+    shapes = [_shape(layout[k]) for k in keys]
+    for period in range(1, len(shapes) // 2 + 1):
+        if all(shapes[i] == shapes[i % period] for i in range(len(shapes))):
+            return [sorted(layout[keys[i]], key=lambda f: f.start) for i in range(period)]
+    return None
+
+
+def _screen(mat: np.ndarray, space: np.ndarray, ordered) -> np.ndarray:
+    """The rows of ``mat`` (characters, one row per line) that fail the column
+    screen of the card ``ordered``."""
+    bad = np.zeros(len(mat), bool)
+    prev_type = "text"
+    for info in ordered:
+        seg = mat[:, info.start:info.start + info.width]
+        if info.type == "integer":
+            bad |= ~_INT_CHARS[seg].all(axis=1)
+        elif info.type in ("real", "number"):
+            bad |= ~_REAL_CHARS[seg].all(axis=1)
+        if info.type != "text" and info.width > 2:
+            ns = ~space[:, info.start:info.start + info.width]
+            bad |= (ns[:, :-2] & ~ns[:, 1:-1] & ns[:, 2:]).any(axis=1)
+        if info.start and info.type != "text" and prev_type != "text":
+            glued = ~space[:, info.start - 1] & ~space[:, info.start]
+            bad |= glued & space[:, info.start:info.start + info.width].any(axis=1)
+        prev_type = info.type
+    return bad
+
+
 def _bulk_problems(block: bytes, cls, name: str, long: bool, parameters,
                    max_problems: int) -> list[Problem]:
     """:func:`block_problems` of a long list block, by column on the bytes.
 
-    The layout is the one of the first rows (all alike, or only the first
-    thousand lines are checked); rows are screened in numpy -- characters a
-    field cannot hold, two values in one field, a value glued across a field
-    boundary, a line past the card -- and only the rows that fail the screen
-    are checked exactly.
+    The layout is the one of the first rows -- one card per record (nodes,
+    elements), or several repeating (an element and its thickness card: data
+    line ``k`` has card ``k mod n``, comment and blank lines not counted).
+    Rows are screened in numpy -- characters a field cannot hold, two values in
+    one field, a value glued across a field boundary, a line past the card --
+    and only the rows that fail the screen are checked exactly.
     """
     head = block[:block.find(b"\n") + 1]
+    cards = None
     for where in (0, 1, 2, 3):                       # the start, then a few places further in
         at = len(block) * where // 4
         at = block.find(b"\n", at) + 1 if where else len(head)
-        layout = block_fields(head + block[at:at + 4000], long=long)
-        shapes = {tuple((f.start, f.width, f.type) for f in sorted(infos, key=lambda f: f.start))
-                  for infos in layout.values()}
-        if len(shapes) == 1:
+        cards = _cards(block_fields(head + block[at:at + 4000], long=long))
+        if cards is not None:
             break
-    if len(shapes) != 1:                              # not a plain list: its head only
+    if cards is None:                                 # not a plain list: its head only
         cut = block.find(b"\n", min(len(block), 100_000)) + 1 or len(block)
         return block_problems(block[:cut], long=long, parameters=parameters,
                               max_problems=max_problems)
-    infos = next(iter(layout.values()))
-    ordered = sorted(infos, key=lambda f: f.start)
-    limit = max(160 if long else 80, max(f.start + f.width for f in ordered))
+    period = len(cards)
+    limit = max(160 if long else 80, max(f.start + f.width for c in cards for f in c))
     data = np.frombuffer(block, np.uint8)
     nl = np.flatnonzero(data == 10)
     starts = np.concatenate(([0], nl + 1))
@@ -379,6 +417,7 @@ def _bulk_problems(block: bytes, cls, name: str, long: bool, parameters,
     cols = np.arange(limit + 1)
     problems: list[Problem] = []
     blank_rows: list[int] = []
+    counted = 0                                       # data lines before this chunk
     for lo in range(1, len(starts), _CHUNK):
         time.sleep(0)                                 # let a window's thread have the interpreter
         s, e = starts[lo:lo + _CHUNK], ends[lo:lo + _CHUNK]
@@ -388,28 +427,26 @@ def _bulk_problems(block: bytes, cls, name: str, long: bool, parameters,
         comment = mat[:, 0] == 36
         blank = space.all(axis=1)
         blank_rows.extend((lo + np.flatnonzero(blank)).tolist())
+        is_data = ~blank & ~comment
+        card_of = (counted + np.cumsum(is_data) - 1) % period
+        counted += int(is_data.sum())
         bad = (e - s - (data[np.maximum(e - 1, 0)] == 13)) > limit    # a trailing \r is no column
-        prev_type = "text"
-        for info in ordered:
-            seg = mat[:, info.start:info.start + info.width]
-            if info.type == "integer":
-                bad |= ~_INT_CHARS[seg].all(axis=1)
-            elif info.type in ("real", "number"):
-                bad |= ~_REAL_CHARS[seg].all(axis=1)
-            if info.type != "text" and info.width > 2:
-                ns = ~space[:, info.start:info.start + info.width]
-                bad |= (ns[:, :-2] & ~ns[:, 1:-1] & ns[:, 2:]).any(axis=1)
-            if info.start and info.type != "text" and prev_type != "text":
-                glued = ~space[:, info.start - 1] & ~space[:, info.start]
-                bad |= glued & space[:, info.start:info.start + info.width].any(axis=1)
-            prev_type = info.type
-        bad &= ~blank & ~comment
+        for c, ordered in enumerate(cards):
+            rows = np.flatnonzero(card_of == c) if period > 1 else slice(None)
+            if period > 1:
+                bad[rows] |= _screen(mat[rows], space[rows], ordered)
+            else:
+                bad |= _screen(mat, space, ordered)
+        bad &= is_data
         for r in np.flatnonzero(bad):
             row = lo + int(r)
             line = block[int(starts[row]):int(ends[row])].rstrip(b"\r")
-            problems.extend(_check_line(row, line, ordered, long, parameters))
+            problems.extend(_check_line(row, line, cards[int(card_of[r])], long, parameters))
         if len(problems) >= max_problems:
             break
+    if counted % period:
+        problems.append(Problem(len(starts) - 1, 0, 0, "error",
+                                f"the last record has {counted % period} of its {period} cards"))
     if blank_rows and cls.LIST_TRUNCATES_ON_BLANK:
         body = [line.decode("utf-8", "replace") for line in _split(block)[1:]]
         found = stray_blank(cls, name, body)

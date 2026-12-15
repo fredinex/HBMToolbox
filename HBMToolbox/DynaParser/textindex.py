@@ -25,6 +25,8 @@ Nothing here reads files, holds a deck or knows a window.
 from __future__ import annotations
 
 import bisect
+import contextvars
+import logging
 import re
 import warnings
 from collections.abc import Iterator
@@ -191,6 +193,22 @@ def _defined(kw) -> tuple[tuple[tuple[int | str | None, str | None], ...], str |
     return (((None, title),) if title else ()), None
 
 
+#: Set while a block is parsed alone: the reader's notes about it (an include
+#: not followed, a parser fallback) are about the piece, not a deck, and stay
+#: out of the log.
+_QUIET = contextvars.ContextVar("textindex_quiet", default=False)
+
+
+class _QuietFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not _QUIET.get()
+
+
+_FILTER = _QuietFilter()
+for _name in ("HBMToolbox.DynaParser.io.reader", "HBMToolbox.DynaParser._backend"):
+    logging.getLogger(_name).addFilter(_FILTER)
+
+
 def _parse_block(block: bytes, long: bool = False) -> list:
     """The keywords of ``block`` parsed alone (``*KEYWORD`` / ``*END`` left out);
     what the reader raises comes through."""
@@ -199,9 +217,13 @@ def _parse_block(block: bytes, long: bool = False) -> list:
     text = block.decode("utf-8", errors="replace")
     if long:
         text = "*KEYWORD LONG=Y\n" + text
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        deck = read_string(text)
+    token = _QUIET.set(True)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            deck = read_string(text)
+    finally:
+        _QUIET.reset(token)
     return [kw for kw in deck.keywords if kw.name.upper() not in _MARKERS]
 
 
