@@ -28,3 +28,6 @@ Comparing and linting
 
 .. automodule:: HBMToolbox.DynaParser.lint
    :members: find_stray_empty_lines, StrayEmptyLine
+
+.. automodule:: HBMToolbox.DynaParser.textindex
+   :members: keyword_index, KeywordIndex, block_label, BlockLabel, label_blocks

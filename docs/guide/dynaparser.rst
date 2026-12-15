@@ -1577,6 +1577,23 @@ where LS-DYNA reads the blank as the end of the list and silently drops every
 record after it. A blank *card* inside a fixed-card keyword (a material, section,
 ...) is left alone -- there it legitimately means "use the defaults".
 
+For a program that shows a deck *as text* -- an editor -- parsing is too slow
+to follow each keystroke. :mod:`HBMToolbox.DynaParser.textindex` works on the
+bytes: :func:`~HBMToolbox.DynaParser.textindex.keyword_index` finds every
+keyword line (offset, line number, name; a twentieth of a second for a 230 MB
+deck), and :func:`~HBMToolbox.DynaParser.textindex.block_label` parses one block
+alone and says what it defines -- ``(id, title)`` per item, a ``&parameter`` id
+as written, an error message instead of an exception for a half-typed block.
+:func:`~HBMToolbox.DynaParser.textindex.label_blocks` yields them a block at a
+time, so a window can fill its overview while it stays responsive::
+
+    from HBMToolbox.DynaParser.textindex import keyword_index, label_blocks
+
+    data = open("model.k", "rb").read()
+    index = keyword_index(data)
+    for i, label in label_blocks(data, index):
+        print(index.lines[i] + 1, index.names[i], label.entries)
+
 
 .. _sensor-keywords:
 
