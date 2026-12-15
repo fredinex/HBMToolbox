@@ -25,6 +25,7 @@ Nothing here reads files, holds a deck or knows a window.
 from __future__ import annotations
 
 import bisect
+import re
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -129,11 +130,15 @@ class BlockLabel:
     ``None``. ``rows`` is the number of lines after the keyword line, a title
     line included (comments and blank lines not counted).
     ``error`` is set when the block did not parse; ``entries`` is then empty.
+    ``kind`` is the kind of id the entries are (``"part"``, ``"curve"``, ...,
+    the names of :mod:`~HBMToolbox.DynaParser.model.ids`), ``None`` when the
+    block defines none.
     """
 
     entries: tuple[tuple[int | str | None, str | None], ...] = ()
     rows: int = 0
     error: str | None = None
+    kind: str | None = None
 
 
 def _rows(block: bytes) -> int:
@@ -143,8 +148,8 @@ def _rows(block: bytes) -> int:
     return sum(1 for line in lines if line.strip() and not line.startswith(b"$"))
 
 
-def _defined(kw) -> tuple[tuple[int | str | None, str | None], ...]:
-    """The ``(id, title)`` of a parsed keyword: the first id it defines."""
+def _defined(kw) -> tuple[tuple[tuple[int | str | None, str | None], ...], str | None]:
+    """``((id, title), ...), kind`` of a parsed keyword: the first id it defines."""
     from .core.field import ParameterRef
     from .model.ids import DEFINES, refs_for
 
@@ -157,14 +162,28 @@ def _defined(kw) -> tuple[tuple[int | str | None, str | None], ...]:
         value = (values.get(getattr(ref, "name", None))
                  if isinstance(values, dict) else None)
         if isinstance(value, ParameterRef):
-            return ((value.raw.strip(), title),)
+            return ((value.raw.strip(), title),), ref.kind
         try:
             ident = ref.read_one(kw)
         except (AttributeError, KeyError, TypeError, ValueError):
             ident = None
         if ident is not None:
-            return ((int(ident), title),)
-    return ((None, title),) if title else ()
+            return ((int(ident), title),), ref.kind
+    return (((None, title),) if title else ()), None
+
+
+def _parse_block(block: bytes, long: bool = False) -> list:
+    """The keywords of ``block`` parsed alone (``*KEYWORD`` / ``*END`` left out);
+    what the reader raises comes through."""
+    from .io.reader import read_string
+
+    text = block.decode("utf-8", errors="replace")
+    if long:
+        text = "*KEYWORD LONG=Y\n" + text
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        deck = read_string(text)
+    return [kw for kw in deck.keywords if kw.name.upper() not in _MARKERS]
 
 
 def block_label(block: bytes, *, max_bytes: int = MAX_LABEL_BYTES) -> BlockLabel:
@@ -175,7 +194,7 @@ def block_label(block: bytes, *, max_bytes: int = MAX_LABEL_BYTES) -> BlockLabel
     ``max_bytes`` is only counted.
 
     >>> block_label(b"*SET_PART_LIST_TITLE\\nribs\\n        80\\n         1         2\\n")
-    BlockLabel(entries=((80, 'ribs'),), rows=3, error=None)
+    BlockLabel(entries=((80, 'ribs'),), rows=3, error=None, kind='part_set')
     >>> block_label(b"*NODE\\n       1       0.0       0.0       0.0\\n").entries
     ()
     """
@@ -185,20 +204,345 @@ def block_label(block: bytes, *, max_bytes: int = MAX_LABEL_BYTES) -> BlockLabel
     first = block.split(b"\n", 1)[0]
     if _keyword_name(first) in _MARKERS:
         return BlockLabel(rows=rows)
-    from .io.reader import read_string
-
-    text = block.decode("utf-8", errors="replace")
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            deck = read_string(text)
+        keywords = _parse_block(block)
     except Exception as exc:  # noqa: BLE001 -- a half-typed block may break anything
         return BlockLabel(rows=rows, error=f"{type(exc).__name__}: {exc}")
     entries: list[tuple[int | str | None, str | None]] = []
-    for kw in deck.keywords:
-        if kw.name.upper() not in _MARKERS:
-            entries.extend(_defined(kw))
-    return BlockLabel(tuple(entries), rows)
+    kind = None
+    for kw in keywords:
+        found, found_kind = _defined(kw)
+        entries.extend(found)
+        kind = kind or found_kind
+    return BlockLabel(tuple(entries), rows, kind=kind)
+
+
+# ---------------------------------------------------------------------------
+# fields
+# ---------------------------------------------------------------------------
+
+#: An id-list column (``id1`` .. ``id8``): it names what the list holds.
+_ID_COLUMN = re.compile(r"^id\d+$")
+
+#: The parts of a block parsed for its fields: more is a bulk list whose rows
+#: all have the layout of the first ones.
+_FIELD_ROWS = 8
+
+
+@dataclass(frozen=True)
+class FieldInfo:
+    """One field of a card line, where it stands and what it is.
+
+    ``start`` and ``width`` are the columns (from 0) the field takes on its
+    line -- in a free-format line (commas) those of its value. ``card`` is the
+    line's number among the block's data lines (from 1; comments not counted).
+    ``type`` is ``"integer"``, ``"real"``, ``"number"`` (either) or ``"text"``.
+    ``description`` and ``default`` are the manual's (``""`` / ``None`` where
+    it gives none); ``ref`` the kind of id the field names (``"part"``,
+    ``"curve"``, ...) or ``None``, and ``defines`` whether the block defines
+    that id rather than refers to it.
+    """
+
+    keyword: str
+    name: str
+    start: int
+    width: int
+    card: int
+    type: str
+    description: str = ""
+    default: object = None
+    ref: str | None = None
+    defines: bool = False
+
+
+def _type_name(field) -> str:
+    from .core.field import number
+
+    kind = field.ftype
+    if kind is number:
+        return "number"
+    if kind is int:
+        return "integer"
+    if kind is float:
+        return "real"
+    return "text"
+
+
+def _references(kw) -> dict[str | None, tuple[str, bool]]:
+    """``{field name: (id kind, defines)}`` of a parsed keyword."""
+    from .model.ids import DEFINES, ColumnRef, HeaderRef, ValueRef, refs_for
+
+    out: dict[str | None, tuple[str, bool]] = {}
+    try:
+        refs = refs_for(kw) or ()
+    except Exception:  # noqa: BLE001 -- a reference that needs more than the block
+        refs = ()
+    for ref in refs:
+        name = getattr(ref, "name", None)
+        if not isinstance(ref, (ValueRef, ColumnRef, HeaderRef)) or not isinstance(name, str):
+            name = None                     # an id list (a set's members)
+        if name not in out:
+            out[name] = (ref.kind, ref.role == DEFINES)
+    return out
+
+
+def _head_lines(block: bytes, count: int) -> list[tuple[int, bytes]]:
+    """``(line number in the block, text)`` of the first ``count`` lines after
+    the keyword line that are not comments -- found without splitting the whole
+    block (a mesh block may be 100 MB)."""
+    out: list[tuple[int, bytes]] = []
+    pos = block.find(b"\n")
+    lineno = 0
+    while pos >= 0 and len(out) < count:
+        start = pos + 1
+        pos = block.find(b"\n", start)
+        end = len(block) if pos < 0 else pos
+        lineno += 1
+        if start >= len(block):
+            break
+        line = block[start:end].rstrip(b"\r")
+        if not line.startswith(b"$"):
+            out.append((lineno, line))
+    return out
+
+
+def _line_of(block: bytes, line: int) -> bytes | None:
+    """Line ``line`` (from 0) of ``block``, without its line end, or ``None``."""
+    pos = 0
+    for _ in range(line):
+        pos = block.find(b"\n", pos)
+        if pos < 0:
+            return None
+        pos += 1
+    if pos > len(block) or (pos == len(block) and line):
+        return None
+    end = block.find(b"\n", pos)
+    return block[pos:len(block) if end < 0 else end].rstrip(b"\r")
+
+
+def _tokens(line: bytes, fields, spans) -> list[str]:
+    """The values of ``line`` in the columns ``spans`` (stripped)."""
+    if b"," in line:
+        return [t.strip().decode("latin-1") for t in line.split(b",")]
+    return [line[a:a + w].strip().decode("latin-1") for a, w in spans]
+
+
+def _same(a: str, b: str) -> bool:
+    """Two field texts with the same value: equal, both numbers of one value,
+    or blank against zero (the writer puts a default where the input left none)."""
+    if a == b:
+        return True
+    try:
+        return float((a or "0").replace("d", "e").replace("D", "e")) \
+            == float((b or "0").replace("d", "e").replace("D", "e"))
+    except ValueError:
+        return False
+
+
+def _matches(source: bytes, written: str, fields) -> bool:
+    """Whether the input line ``source`` is the card the writer wrote as ``written``.
+
+    An id list's line is one of integers alone: the writer sorts the ids, so
+    the values of a line need not come back on it."""
+    mine = _tokens(source, fields, _spans(source, fields))
+    if fields and all(_ID_COLUMN.match(f.name) for f in fields):
+        return all(t.lstrip("-").isdigit() or t.startswith("&") or not t for t in mine)
+    spans = _spans(written.encode("latin-1", "replace"), fields)
+    theirs = _tokens(written.encode("latin-1", "replace"), fields, spans)
+    n = max(len(mine), len(theirs))
+    mine += [""] * (n - len(mine))
+    theirs += [""] * (n - len(theirs))
+    return all(_same(x, y) for x, y in zip(mine, theirs, strict=True))
+
+
+def block_fields(block: bytes, *, long: bool = False,
+                 max_rows: int = _FIELD_ROWS) -> dict[int, tuple[FieldInfo, ...]]:
+    """The fields of each card line of one keyword block.
+
+    ``{line number in the block (the keyword line is 0): fields left to right}``
+    for every line whose layout is known; title lines, comments and lines the
+    block's keyword does not read have none. The block is parsed alone and
+    written back, noting which card each line comes from
+    (:func:`~HBMToolbox.DynaParser.core.card.trace_cards`); each line of the
+    block is then paired with the written card of the same values (a card the
+    writer adds, defaults only, is passed over). A block that does not parse
+    gives ``{}``. Of a long list (nodes, elements) only the first ``max_rows``
+    data lines are read -- :func:`field_at` continues their pattern. ``long``
+    reads the block as ``*KEYWORD LONG=Y`` does.
+
+    >>> fields = block_fields(b"*MAT_ELASTIC\\n         1    7.8e-9     210.0       0.3\\n")
+    >>> [(f.name, f.start, f.width, f.type) for f in fields[1]][:3]
+    [('mid', 0, 10, 'integer'), ('ro', 10, 10, 'real'), ('e', 20, 10, 'real')]
+    >>> fields[1][1].description
+    'Mass density'
+    """
+    from collections import defaultdict, deque
+
+    from .core.card import trace_cards
+    from .defaults import documented_defaults, documented_description
+    from .io import formats
+
+    kept = _head_lines(block, max_rows)
+    if not kept:
+        return {}
+    head = block.split(b"\n", 1)[0].rstrip(b"\r") + b"\n"
+    text = head + b"\n".join(line for _, line in kept) + b"\n"
+    try:
+        keywords = _parse_block(text, long)
+        with formats.format_mode("long" if long else "standard"), trace_cards() as trace:
+            written = [line for kw in keywords for line in kw.write()]
+    except Exception:  # noqa: BLE001 -- a half-typed block may break anything
+        return {}
+    if not keywords:
+        return {}
+    kw = keywords[0]
+    name = kw.name.upper()
+    refs = _references(kw)
+    defaults = documented_defaults(type(kw))
+    # the written data lines, each with the fields of the card that made it
+    # (looked up by its text: a table writes its column groups one after the other)
+    noted: dict[str, deque] = defaultdict(deque)
+    for line, fields in trace:
+        noted[line.rstrip()].append(fields)
+    produced: list[tuple[str, tuple | None]] = []
+    for line in written:
+        if line.startswith(("*", "$")):
+            continue
+        queue = noted.get(line.rstrip())
+        produced.append((line, queue.popleft() if queue else None))
+    # each line of the block paired with the next written card of its values
+    with formats.format_mode("long" if long else "standard"):   # the columns' widths
+        return _pair(kept, produced, name, kw, refs, defaults, documented_description)
+
+
+def _pair(kept, produced, name, kw, refs, defaults, describe) -> dict[int, tuple[FieldInfo, ...]]:
+    """The block's lines (``kept``) each paired with the next written card
+    (``produced``) of its values -- a few ahead at most."""
+    out: dict[int, tuple[FieldInfo, ...]] = {}
+    w = 0
+    for card, (lineno, line) in enumerate(kept, start=1):
+        for ahead in range(w, min(w + 4, len(produced))):
+            text_w, fields = produced[ahead]
+            if fields is None:
+                if not line.strip() or text_w.strip() == line.decode("latin-1").strip():
+                    w = ahead + 1           # a title or text line: no fields
+                    break
+                continue
+            if _matches(line, text_w, fields):
+                w = ahead + 1
+                out[lineno] = _infos(name, type(kw), line, fields, card, refs, defaults,
+                                     describe)
+                break
+    return out
+
+
+def _infos(name, cls, line, fields, card, refs, defaults, describe) -> tuple[FieldInfo, ...]:
+    infos = []
+    for field, (start, width) in zip(fields, _spans(line, fields), strict=False):
+        if getattr(field, "reserved", False) or field.name.startswith("_"):
+            continue
+        ref, defines = refs.get(field.name, (None, False))
+        if ref is None and _ID_COLUMN.match(field.name):
+            ref, defines = refs.get(None, (None, False))
+        infos.append(FieldInfo(name, field.name, start, width, card, _type_name(field),
+                               describe(cls, field.name), defaults.get(field.name),
+                               ref, defines))
+    return tuple(infos)
+
+
+def _spans(line: bytes, fields) -> list[tuple[int, int]]:
+    """``(start, width)`` of each field on ``line``: the commas' values in free
+    format, else the fields' columns (their widths in the current format)."""
+    if b"," in line:
+        spans, pos = [], 0
+        for token in line.split(b","):
+            spans.append((pos, len(token)))
+            pos += len(token) + 1
+        return spans + [(pos, 0)] * (len(fields) - len(spans))
+    spans, pos = [], 0
+    for field in fields:
+        width = len(field.format(None))
+        spans.append((pos, width))
+        pos += width
+    return spans
+
+
+def _layout(fields: dict[int, tuple[FieldInfo, ...]], line: int):
+    """The fields of ``line``: its own, or -- past the lines read -- those of the
+    line the read ones' repeating pattern puts in its place (a list's rows, an
+    element's two cards)."""
+    if line in fields:
+        return fields[line]
+    if not fields:
+        return None
+    lines = sorted(fields)
+    last = lines[-1]
+    if line <= last:
+        return None
+    for period in range(1, len(lines) // 2 + 1):
+        tail = lines[-2 * period:]
+        if all(tail[k + period] - tail[k] == period
+               and [f.name for f in fields[tail[k]]] == [f.name for f in fields[tail[k + period]]]
+               for k in range(period)):
+            base = line - period * -(-(line - last) // period)
+            return fields.get(base)
+    return fields[last]
+
+
+def field_at(block: bytes, line: int, column: int, *, long: bool = False,
+             fields: dict[int, tuple[FieldInfo, ...]] | None = None,
+             text: bytes | None = None) -> FieldInfo | None:
+    """The field at ``column`` (from 0) of ``line`` (from 0, the keyword line
+    being 0) of one keyword block, or ``None`` (a comment, a title, a column
+    past the card). ``fields`` is :func:`block_fields` of the block, when the
+    caller keeps it; ``text`` the line itself, when the caller has it (else it
+    is looked up in ``block``). A line past the ones read for ``fields``
+    continues their pattern: a list's rows are all alike.
+
+    >>> block = b"*PART\\nFemur\\n      1000         1         7\\n"
+    >>> f = field_at(block, 2, 25)
+    >>> f.name, f.ref, f.defines, field_at(block, 2, 5).defines
+    ('mid', 'material', False, True)
+    >>> field_at(block, 1, 0) is None               # the title line
+    True
+    """
+    if fields is None:
+        fields = block_fields(block, long=long)
+    if text is None:
+        text = _line_of(block, line)
+    if text is None or text.startswith(b"$") or not text.strip():
+        return None
+    infos = _layout(fields, line)
+    if not infos:
+        return None
+    if b"," in text:                    # free format: the value the column is in
+        index = text[:column].count(b",")
+        ordered = sorted(infos, key=lambda f: f.start)
+        return ordered[index] if index < len(ordered) else None
+    for info in infos:
+        if info.start <= column < info.start + info.width:
+            return info
+    return None
+
+
+def header_line(fields: tuple[FieldInfo, ...] | list[FieldInfo]) -> str:
+    """A ``$#`` comment naming ``fields`` above their columns, right-aligned as
+    numbers are (the first one shortened by the two ``$#`` characters).
+
+    >>> header_line(block_fields(b"*PART\\nx\\n         1         2         3\\n")[2])
+    '$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid'
+    """
+    out = ""
+    for info in sorted(fields, key=lambda f: f.start):
+        if info.start < len(out):
+            continue
+        out = out.ljust(info.start)
+        width = info.width - (2 if info.start == 0 else 0)
+        text = info.name[:width].rjust(width)
+        out = ("$#" + text) if info.start == 0 else out + text
+    if not out.startswith("$#"):
+        out = "$#" + out[2:]
+    return out
 
 
 def label_blocks(data: bytes, index: KeywordIndex, start: int = 0,

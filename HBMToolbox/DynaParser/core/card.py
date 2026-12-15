@@ -8,8 +8,53 @@ optional card groups (``CardGroup``) and the columnar bulk-data body
 
 from __future__ import annotations
 
+import contextlib
+from contextvars import ContextVar
+
 from ..io import formats
 from .field import Field
+
+#: While :func:`trace_cards` runs: the list every card line written is noted in,
+#: as ``(line, fields)`` -- so a reader of a block's text can tell which field
+#: stands in which columns (:mod:`~HBMToolbox.DynaParser.textindex`).
+_TRACE: ContextVar[list | None] = ContextVar("card_trace", default=None)
+
+
+@contextlib.contextmanager
+def trace_cards():
+    """Note every card and table line written inside the block.
+
+    Yields the list ``(line, fields)`` pairs are appended to, in the order the
+    lines are written (``fields`` the :class:`Field` objects left to right).
+    The bulk tables' Rust text path is skipped meanwhile, so their rows are
+    noted too.
+
+    >>> card = Card(Field("nid", int), Field("x", float))
+    >>> with trace_cards() as lines:
+    ...     _ = card.format({"nid": 1, "x": 2.0})
+    >>> [(line, [f.name for f in fields]) for line, fields in lines]
+    [('       1     2.0', ['nid', 'x'])]
+    """
+    lines: list = []
+    token = _TRACE.set(lines)
+    try:
+        yield lines
+    finally:
+        _TRACE.reset(token)
+
+
+def tracing() -> list | None:
+    """The list :func:`trace_cards` notes lines in, or ``None`` outside it."""
+    return _TRACE.get()
+
+
+def note_lines(lines, fields) -> None:
+    """Note ``lines`` as written with ``fields`` (left to right), for a writer
+    that formats its lines itself rather than through :meth:`Card.format`;
+    nothing outside :func:`trace_cards`."""
+    trace = _TRACE.get()
+    if trace is not None:
+        trace.extend((line, tuple(fields)) for line in lines)
 
 
 class Card:
@@ -102,8 +147,13 @@ class Card:
         empty line. Used by keywords (e.g. materials) whose cards are mandatory.
         """
         if free:
-            return ",".join(f.format(values.get(f.name)).strip() for f in self.fields)
-        line = "".join(f.format(values.get(f.name)) for f in self.fields)
-        if zero_blank and not line.strip():           # an otherwise-empty card line
-            line = "".join(f.format(f.zero_value()) for f in self.fields)
-        return line.rstrip()
+            line = ",".join(f.format(values.get(f.name)).strip() for f in self.fields)
+        else:
+            line = "".join(f.format(values.get(f.name)) for f in self.fields)
+            if zero_blank and not line.strip():       # an otherwise-empty card line
+                line = "".join(f.format(f.zero_value()) for f in self.fields)
+            line = line.rstrip()
+        trace = _TRACE.get()
+        if trace is not None:
+            trace.append((line, self.fields))
+        return line

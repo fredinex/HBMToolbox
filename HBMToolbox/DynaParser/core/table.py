@@ -509,11 +509,25 @@ class TableBody:
         columns, the numpy fallback -- returns ``None``, and the caller falls back
         to :meth:`write`. Byte-for-byte ``"\n".join(self.write(fields))``.
         """
+        from .card import tracing
+
+        if tracing() is not None:           # noted row by row in write
+            return None
         fields = self.fields if fields is None else fields
         return _rust_format_text(fields, self)
 
     def write(self, fields: list[Field] | None = None, free: bool = False) -> list[str]:
         """Render the columns back to card lines."""
+        from .card import tracing
+
+        lines = self._write(fields, free)
+        trace = tracing()
+        if trace is not None:
+            row_fields = self.fields if fields is None else fields
+            trace.extend((line, row_fields) for line in lines)
+        return lines
+
+    def _write(self, fields: list[Field] | None, free: bool) -> list[str]:
         fields = self.fields if fields is None else fields
         if self._n == 0:                    # empty table -> no data lines
             return []

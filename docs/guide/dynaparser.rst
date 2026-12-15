@@ -1594,6 +1594,20 @@ time, so a window can fill its overview while it stays responsive::
     for i, label in label_blocks(data, index):
         print(index.lines[i] + 1, index.names[i], label.entries)
 
+:func:`~HBMToolbox.DynaParser.textindex.field_at` says which field stands at a
+line and column of a block -- name, columns, type, the manual's description
+and default, and the kind of id it names (``mid`` names a ``material``; a
+set's member columns ``id1`` .. ``id8`` the set's kind), and whether the block
+defines that id or refers to it. It parses the block alone and writes it back,
+noting which card wrote each line
+(:func:`~HBMToolbox.DynaParser.core.card.trace_cards`), then pairs the block's
+lines with the written cards of the same values; free-format lines go by their
+commas. Only the first lines of a mesh block are read: rows past them continue
+their pattern (an element and its thickness card in turn).
+:func:`~HBMToolbox.DynaParser.textindex.block_fields` gives the fields of all
+lines at once, :func:`~HBMToolbox.DynaParser.textindex.header_line` the ``$#``
+comment naming a card's columns.
+
 
 .. _sensor-keywords:
 

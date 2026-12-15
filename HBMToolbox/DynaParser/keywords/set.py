@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..core.card import Card
+from ..core.card import Card, note_lines, tracing
 from ..core.field import Field
 from ..core.keyword import Keyword
 from ..core.registry import register
@@ -78,10 +78,20 @@ def _format_id_lines(values, width: int) -> list[str]:
     blob = (cell * len(ids)) % tuple(ids)
     if len(blob) != len(ids) * width:        # an id overran its column
         cells = [cell % v for v in ids]
-        return ["".join(cells[i:i + _ENTRIES_PER_LINE])
-                for i in range(0, len(cells), _ENTRIES_PER_LINE)]
-    row = width * _ENTRIES_PER_LINE
-    return [blob[i:i + row] for i in range(0, len(blob), row)]
+        lines = ["".join(cells[i:i + _ENTRIES_PER_LINE])
+                 for i in range(0, len(cells), _ENTRIES_PER_LINE)]
+    else:
+        row = width * _ENTRIES_PER_LINE
+        lines = [blob[i:i + row] for i in range(0, len(blob), row)]
+    if tracing() is not None:
+        note_lines(lines, _id_fields(width))
+    return lines
+
+
+def _id_fields(width: int) -> tuple[Field, ...]:
+    """The columns of an id-list card, ``id1`` .. ``id8`` (for the trace of
+    :func:`~HBMToolbox.DynaParser.core.card.trace_cards`)."""
+    return tuple(Field(f"id{k}", int, width) for k in range(1, _ENTRIES_PER_LINE + 1))
 
 
 def sorted_ids(values) -> list[int]:

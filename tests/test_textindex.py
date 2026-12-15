@@ -1,6 +1,14 @@
 """The raw-text keyword index (DynaParser.textindex)."""
 
-from HBMToolbox.DynaParser.textindex import BlockLabel, block_label, keyword_index, label_blocks
+from HBMToolbox.DynaParser.textindex import (
+    BlockLabel,
+    block_fields,
+    block_label,
+    field_at,
+    header_line,
+    keyword_index,
+    label_blocks,
+)
 
 DECK = (b"$ a header comment\n"
         b"*KEYWORD\n"
@@ -85,3 +93,80 @@ def test_a_table_keyword_names_its_id() -> None:
     label = block_label(block)
     assert label.error is None
     assert label.entries == ((700, None),)
+
+
+def test_labels_say_what_kind_of_id_a_block_defines() -> None:
+    index = keyword_index(DECK)
+    labels = dict(label_blocks(DECK, index))
+    assert labels[2].kind == "part" and labels[3].kind == "material"
+    assert labels[4].kind is None                               # *NODE: a list
+
+
+def test_fields_of_a_material_and_a_part() -> None:
+    block = keyword_index(DECK).block(DECK, 2)                  # *PART, two parts
+    fields = block_fields(block)
+    assert 1 not in fields and 3 not in fields                  # the title lines
+    names = [f.name for f in fields[2]]
+    assert names[:4] == ["pid", "secid", "mid", "eosid"]
+    assert fields[4][0].card == 4 and fields[2][0].card == 2
+    mid = field_at(block, 4, 25)
+    assert (mid.name, mid.ref, mid.defines) == ("mid", "material", False)
+    assert (mid.start, mid.width) == (20, 10)
+    assert field_at(block, 2, 3).defines                        # the part's own id
+    assert field_at(block, 2, 95) is None                       # past the card
+    assert field_at(block, 0, 0) is None                        # the keyword line
+
+
+def test_set_members_name_what_the_set_holds() -> None:
+    block = (b"*SET_NODE_LIST\n"
+             b"        77\n"
+             b"         9         3         5\n"
+             b"$ a comment between\n"
+             b"         4\n")
+    fields = block_fields(block)
+    sid = field_at(block, 1, 5, fields=fields)
+    assert (sid.name, sid.ref, sid.defines) == ("sid", "node_set", True)
+    member = field_at(block, 2, 15, fields=fields)
+    assert (member.name, member.ref, member.defines) == ("id2", "node", False)
+    assert field_at(block, 3, 2, fields=fields) is None        # the comment
+    assert field_at(block, 4, 5, fields=fields).name == "id1"
+
+
+def test_a_list_past_the_lines_read_keeps_its_pattern() -> None:
+    # two cards per element: the pattern goes on past the lines read
+    element = (b"       1       1       1       2       3       4\n"
+               b"             1.0             1.0             1.0             1.0\n")
+    block = b"*ELEMENT_SHELL_THICKNESS\n" + element * 50
+    fields = block_fields(block, max_rows=6)
+    assert max(fields) == 6
+    assert field_at(block, 99, 20, fields=fields).name == "n1"       # an element line
+    assert field_at(block, 100, 20, fields=fields).name == "thic2"   # a thickness line
+    nodes = b"*NODE\n" + b"       1             0.0             0.0             0.0\n" * 30
+    x = field_at(nodes, 25, 20)
+    assert (x.name, x.start, x.width) == ("x", 8, 16)
+
+
+def test_free_format_and_long_format() -> None:
+    free = b"*MAT_ELASTIC\n1,7.8e-9,210.0,0.3\n"
+    assert field_at(free, 1, 10).name == "e"                    # the third value
+    assert field_at(free, 1, 0).name == "mid"
+    long = (b"*MAT_ELASTIC\n"
+            b"                   1              7.8e-9               210.0\n")
+    e = field_at(long, 1, 45, long=True)
+    assert (e.name, e.start, e.width) == ("e", 40, 20)
+
+
+def test_a_contact_id_card_and_a_broken_block() -> None:
+    block = (b"*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID\n"
+             b"        12 skin contact\n"
+             b"         5         0         2\n"
+             b"\n\n")
+    assert field_at(block, 1, 4).name == "cid"
+    assert field_at(block, 2, 4).name == "surfa"
+    assert block_fields(b"*MAT_ELASTIC\n         x  garbage\n") == {}
+
+
+def test_a_header_line_names_the_columns() -> None:
+    fields = block_fields(b"*NODE\n       1             0.0             0.0             0.0\n")
+    # TC and RC are written only when set, so the card shows four columns
+    assert header_line(fields[1]) == "$#   nid               x               y               z"

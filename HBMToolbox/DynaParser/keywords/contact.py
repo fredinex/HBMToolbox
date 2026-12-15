@@ -21,7 +21,7 @@ syntax, the MPP cards are kept verbatim and re-emitted in place.
 
 from __future__ import annotations
 
-from ..core.card import Card
+from ..core.card import Card, note_lines
 from ..core.cards import Cards
 from ..core.field import Field, number
 from ..core.generic import RawBlockKeyword
@@ -575,6 +575,7 @@ class ContactKeyword(FieldAccess, Keyword):
             lines = [self._id_last(self.name)]
             cid = "" if self.cid is None else f"{self.cid:10d}"
             lines.append(f"{cid}{self.title or ''}".rstrip())
+            note_lines(lines[-1:], (Field("cid", int, 10), Field("heading", str, 70)))
         else:
             lines = [self.name]
             if self.title is not None:

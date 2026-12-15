@@ -30,4 +30,5 @@ Comparing and linting
    :members: find_stray_empty_lines, StrayEmptyLine
 
 .. automodule:: HBMToolbox.DynaParser.textindex
-   :members: keyword_index, KeywordIndex, block_label, BlockLabel, label_blocks
+   :members: keyword_index, KeywordIndex, block_label, BlockLabel, label_blocks,
+             block_fields, field_at, FieldInfo, header_line

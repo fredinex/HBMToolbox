@@ -9,7 +9,7 @@ none.
 
 from __future__ import annotations
 
-from ..core.card import Card
+from ..core.card import Card, note_lines, tracing
 from ..core.cards import Cards
 from ..core.field import Field
 from ..core.keyword import Keyword
@@ -238,7 +238,15 @@ class ConstrainedInterpolationKeyword(Keyword):
         return cls(name, values, data[1:])
 
     def write(self) -> list[str]:
-        return [self.name, self.CARD1.format(self.values), *self.extra.write()]
+        card1 = self.CARD1.format(self.values)          # noted first, as written
+        extra = self.extra.write()
+        if tracing() is not None:           # the independent-node cards' columns
+            step = 2 if self.is_local else 1
+            for i, line in enumerate(extra):
+                names = self.INDEPENDENT_FIELDS if i % step == 0 else self.LOCAL_FIELDS
+                note_lines([line], [Field(n, int if n in ("inid", "idof", "cidi") else float, 10)
+                                    for n in names])
+        return [self.name, card1, *extra]
 
     #: The columns of an independent-node card (Card 2), and of the local-system
     #: card that follows each with the ``_LOCAL`` option (Card 3).
