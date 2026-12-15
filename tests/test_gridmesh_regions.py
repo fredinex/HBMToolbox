@@ -67,6 +67,28 @@ def test_a_body_meshed_by_regions_shares_the_nodes_on_its_cuts():
     assert "region 1: overlay grid" in text and "nodes shared on 2 cut(s)" in text
 
 
+def test_a_cut_in_an_eccentric_flare_keeps_its_column_to_the_body():
+    """A shaft that widens into a bulb leaning to one side, cut in the flare: the body leans
+    back over one side of the cut's section, so a column of the section's footprint leaves
+    it after a layer. The column ends there, and the first grid does."""
+    def radius(s):
+        t = np.clip((0.4 - s) / 0.3, 0.0, 1.0)
+        return 6.0 + 5.0 * (3 * t * t - 2 * t ** 3)
+
+    points, triangles, _ = tube(radius, length=45.0, n=48, stations=46)
+    lean = np.clip((18.0 - points[:, 2]) / 13.5, 0.0, 1.0)
+    points[:, 0] += 3.0 * (3 * lean ** 2 - 2 * lean ** 3)
+    nrm = (0, 0, 1)
+    cuts = [((3.0 * (3 * (11 / 13.5) ** 2 - 2 * (11 / 13.5) ** 3), 0, 7.0), nrm),
+            ((0, 0, 32.0), nrm)]
+    result = gm.compute_body(points, triangles, 2.0, cuts=cuts)
+    report = result.report
+    assert result.ok, report.text()
+    assert report.negative_cells == 0 and report.min_jacobian > 0.45
+    line = next(t for t in report.text().splitlines() if t.lstrip().startswith("region 1"))
+    assert "grids tried" not in line
+
+
 def test_the_regions_of_the_cuts_before_meshing():
     points, triangles, _ = bulb_ends()
     cuts = [((0, 0, 15.0), (0, 0, 1)), ((0, 0, 45.0), (0, 0, 1))]

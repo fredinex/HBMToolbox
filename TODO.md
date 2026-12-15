@@ -68,13 +68,17 @@ repository does not have, and says which.
       `_264` BETA / LCI) will each need their depth table.
       *Waits on:* those materials becoming modelled keywords.
 
-- [ ] **Hex mesher by regions: a cut where an end widens.** Cut at 15 % of their
-      length (2026-12-14), the humerus, radius, tibia and femur of a body model keep a few
-      poor or folded elements in the first grid layer behind the cut, where the end flares
-      out from the cut's section; cut in the shaft (a quarter of the length), all six long
-      bones are clean at 3 and 5 mm. Such a tibia at 3 mm also takes 4 minutes (every
-      grid tried). Ways in: let the column's first layers follow the flare, or move a cut
-      that lies in a flare towards the shaft (``cut_across`` could say so).
+      their length (2026-12-15), humerus and radius are clean at 3 and 5 mm (the column
+      over the cut now ends where the body leaves its footprint), tibia and femur at 5 mm
+      too; at 3 mm the tibia keeps 20 to 30 folded or poor elements and the femur 2, all in
+      the first pillow layer between the column and the cut's ring, and the tibia takes
+      4 minutes (all 16 grids tried, 5 to 10 s each, none better). Cause as far as found:
+      the swept region's section has a ring cell 2 to 3 sizes wide where its core and the
+      hull's outline differ (a tibia section 47 by 43 mm, core 33 by 24), so the pillow
+      elements between the column's side and the ring are flat and wide, and the smoother
+      cannot make them valid. Ways in: let the interface lay out a wider core (a larger
+      ``nx`` x ``ny`` for that cut), or give the overlay column the core's own outline
+      instead of the lattice rectangle.
 - [ ] **Mesher run time: what is left in Python.** Compiled since 2026-12-15: the hex
       mesher's closest-point queries and the tet mesher's seeding (a femur at 4 mm: hexes
       2.3 s, tets 3.3 s). Left in the tet mesher, on that femur: the hull checks

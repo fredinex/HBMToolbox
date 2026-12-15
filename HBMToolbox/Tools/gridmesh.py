@@ -554,6 +554,9 @@ _CUT_TRIES = ((0.3, 0.95, 4, 6), (0.3, 0.95, 5, 8), (0.4, 0.95, 4, 6), (0.2, 0.9
 #: How far a surface node of a region at a cut may slide, in sizes: further than elsewhere,
 #: as the body may widen fast over the cut while the core keeps to its column.
 _CUT_SLIDE = 3.0
+#: Grids tried in a row without a better mesh, after which a region at a cut is left with
+#: the best so far: a body none of the grids suits is not helped by the next.
+_STALE_TRIES = 8
 
 
 def _region_overlay(points, triangles, size, cut, normal_in, smooth, shape, max_seconds, t0,
@@ -568,12 +571,19 @@ def _region_overlay(points, triangles, size, cut, normal_in, smooth, shape, max_
     of the column's bottom face and of its first side layer fall on the cut's core and ring:
     they are put there and stay. Grid positions from :data:`_CUT_TRIES` are tried, each also
     on a region squared to the cut's core (:func:`_squaring`) when its cells are oblong or
-    slanted, until no element is below :data:`TARGET_JACOBIAN`; the best is kept."""
+    slanted, until no element is below :data:`TARGET_JACOBIAN`; the best is kept (and the
+    search ends after :data:`_STALE_TRIES` grids in a row that do not better it). The column
+    ends below the first layer in which its footprint leaves the body, as a body that leans or
+    narrows behind the cut would have it."""
     best = None
     notes: list[str] = []
     tries = [(t, squared) for t in _CUT_TRIES for squared in (False, True)]
+    stale = 0
     for n_try, ((gap, fit, column, grow), squared) in enumerate(tries):
         if max_seconds is not None and time.perf_counter() - t0 > max_seconds and best:
+            break
+        if stale >= _STALE_TRIES:
+            notes.append(f"stopped after {n_try} grids: none better in {stale}")
             break
         if n_try:
             phase(f"Meshing the region again on another grid ({n_try + 1} of {len(tries)})")
@@ -588,6 +598,9 @@ def _region_overlay(points, triangles, size, cut, normal_in, smooth, shape, max_
         rank = (-int((sj <= 0).sum()), -int((sj < TARGET_JACOBIAN).sum()), float(sj.min()))
         if best is None or rank > best[0]:
             best = (rank, mesh, kind, n_try)
+            stale = 0
+        else:
+            stale += 1
         if rank[1] == 0:
             break
     if best is None:
@@ -638,12 +651,17 @@ def _cut_attempt(points, triangles, size, cut, normal_in, gap, fit, column, grow
     height = max(r, column)
     if k0 + height + 1 >= occ.shape[2]:
         return None
+    # the column keeps to the body: it ends below the first layer in which a cell of its
+    # footprint lies outside (a body that leans or narrows behind the cut), but holds the
+    # ring's layers
+    outside = (score[i_cells, j_cells, k0:k0 + height] < 0).any(axis=(0, 1))
+    height = int(outside.argmax()) if outside.any() else height
+    if height < max(r, 1):
+        return None                                         # the cut's own layers leave the body
     frozen = np.zeros_like(occ)
     frozen[:, :, :k0 + height] = True
     occ[:, :, :k0 + height] = False
     occ[i_cells, j_cells, k0:k0 + height] = True
-    if (score[i_cells, j_cells, k0:k0 + height] < 0).any():
-        return None                                         # the column leaves the body
     foot = np.zeros(occ.shape[:2], dtype=bool)
     foot[i_cells, j_cells] = True
     for m in range(1, grow + 1):
