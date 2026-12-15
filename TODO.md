@@ -68,6 +68,7 @@ repository does not have, and says which.
       `_264` BETA / LCI) will each need their depth table.
       *Waits on:* those materials becoming modelled keywords.
 
+- [ ] **Hex mesher by regions: tibia and femur at 3 mm, cut in a flare.** Cut at 15 % of
       their length (2026-12-15), humerus and radius are clean at 3 and 5 mm (the column
       over the cut now ends where the body leaves its footprint), tibia and femur at 5 mm
       too; at 3 mm the tibia keeps 20 to 30 folded or poor elements and the femur 2, all in
