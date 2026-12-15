@@ -17,6 +17,7 @@ from ..core.field import Field, number, whole
 from ..core.registry import register
 from ..core.structured import CardKeyword
 from ..core.table import TableBody
+from ..io import formats
 
 #: The ``*PART`` keyword options, in the manual's OPTION1..OPTION6 order. Only
 #: ``_INERTIA``, ``_REPOSITION``, ``_CONTACT``, ``_PRINT``, ``_ATTACHMENT_NODES``
@@ -173,7 +174,13 @@ class PartKeyword(CardKeyword):
     @classmethod
     def _nhv_of(cls, line: str) -> int | None:
         """``NHV`` when ``line`` reads as the field count card (column 1 blank,
-        a non-negative count in column 2), else ``None``."""
+        a non-negative count in column 2, nothing after it), else ``None``.
+
+        Nothing may follow column 2: the next part's heading could otherwise
+        pass for the card when it starts with ten blanks and a number."""
+        text = formats.strip_comment(line)
+        if not formats.is_free_format(text) and text[2 * formats.eff_width(10):].strip():
+            return None
         try:
             row = cls.FIELD_NHV_CARD.parse(line)
         except ValueError:

@@ -152,6 +152,15 @@ def test_part_field_with_one_part_and_no_count_card_is_as_before() -> None:
     assert deck.write_string() == text
 
 
+def test_part_field_heading_that_starts_like_a_count_card_stays_a_heading() -> None:
+    # ten blanks, a number in column 2 and text after it: the next part's title
+    heading = _c(None, 2) + "        left femur"
+    deck, _ = _read("*PART_FIELD", "p", _c(1, 2, 3), _c(300), heading, _c(2, 2, 3), _c(301))
+    first, second = deck.filter("*PART")
+    assert "nhv" not in first.values
+    assert second.title == heading and second["pid"] == 2
+
+
 def test_part_move_n2n_card() -> None:
     line = "".join(f"{v:>8}" for v in (7, 101, 102, 1, 1))
     deck, text = _read("*PART_MOVE_N2N", line, "".join(f"{v:>8}" for v in (8, 103, 104)))
