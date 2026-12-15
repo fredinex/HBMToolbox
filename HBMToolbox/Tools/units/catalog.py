@@ -277,6 +277,19 @@ def _tiebreak_quantity(dimension):
     return resolve
 
 
+def _diem_q1(k):
+    """``*MAT_ADD_EROSION`` DIEM pair ``k``'s Q1 (R9 manual): the plastic
+    displacement at failure for DETYP = 0 -- negative, the id of a table of it --
+    or the fracture energy (energy per area) for DETYP = 1."""
+    def resolve(deck, keyword):
+        detyp = whole(deck.resolve(keyword.values.get(f"detyp_{k}"))) or 0
+        if detyp == 1:
+            return NRG / A
+        value = deck.resolve(keyword.values.get(f"q1_{k}"))
+        return NONE if isinstance(value, (int, float)) and value < 0 else LENGTH
+    return resolve
+
+
 def _tiebreak_param(deck, keyword):
     """An AUTOMATIC TIEBREAK's PARAM: by OPTION a flag (2, 4), the critical
     distance CCRIT (6, 8), a friction angle in degrees (7, 10), the damage
@@ -877,6 +890,11 @@ CURVE_USES: dict[str, dict[str, CurveUse]] = {
                          table_abscissa=N, nested={3: (N, N)}),
     },
     "*MAT_ADD_EROSION": {
+        # IDAM != 0 (R10 and before): the GISSMO curves as on *MAT_ADD_DAMAGE_GISSMO.
+        "lcsdg": _curve(N, N, "failure strain vs triaxiality", table_abscissa=N),
+        "ecrit": _curve(N, N, "critical plastic strain vs triaxiality", table_abscissa=N),
+        "fadexp": _curve(L, N, "fading exponent vs element size"),
+        "lcsrs": _curve(RT, N, "failure-strain scale factor vs strain rate"),
         "lcregd": _curve(L, N, "mesh regularisation factor vs element size"),
         "lcfld": _curve(N, N, "the forming limit diagram (strain vs strain)",
                         table_abscissa=_fld_filed_under),
@@ -2326,6 +2344,17 @@ FIELD_DIMENSIONS.update({
         "ffunc": ID, "diagr": N, "edger": N,
         **{name: ID for name in ("lcregd", "lcfld", "lceps12", "lceps13",
                                  "lcepsmx")},
+        # The damage model of R10 and before (IDAM != 0), as on
+        # *MAT_ADD_DAMAGE_GISSMO: strains, exponents, factors -- and a size.
+        "dmgtyp": N, "ecrit": N, "dmgexp": N, "dcrit": N, "fadexp": N,
+        "sizflg": N, "refsz": L, "nahsv": N, "shrf": N, "biaxf": N,
+        "lcsdg": ID, "lcsrs": ID,
+        # DIEM pairs (IDAM < 0): P1 a curve; P2 a factor or a flag, P3 a flag;
+        # Q1 a plastic displacement (DETYP = 0) or a fracture energy (1).
+        **{name: value for k in range(1, 11) for name, value in (
+            (f"dityp_{k}", N), (f"p1_{k}", ID), (f"p2_{k}", N), (f"p3_{k}", N),
+            (f"detyp_{k}", N), (f"dctyp_{k}", N), (f"q1_{k}", _diem_q1(k)),
+            (f"q2_{k}", N))},
     },
     "*MAT_ADD_DAMAGE_GISSMO": {
         "dtyp": N, "refsz": L, "numfip": N, "volfrac": N, "tetsf": N,

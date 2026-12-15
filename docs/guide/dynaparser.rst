@@ -195,7 +195,11 @@ The parser targets the keywords an occupant / HBM crash model uses. By family:
   ``_GENERAL_NONLINEAR`` / ``_MUSCLE``, ``DAMPER_VISCOUS``,
   ``CABLE_DISCRETE_BEAM``, ``NONLINEAR_ELASTIC_DISCRETE_BEAM`` /
   ``NONLINEAR_PLASTIC_DISCRETE_BEAM``), ``SPOTWELD``, ``SEATBELT``, and the
-  ``MAT_ADD_EROSION`` / ``MAT_ADD_DAMAGE_GISSMO`` add-ons.
+  ``MAT_ADD_EROSION`` / ``MAT_ADD_DAMAGE_GISSMO`` add-ons. ``MAT_ADD_EROSION``
+  also reads the damage model of R10 and before, which LS-DYNA still accepts:
+  ``IDAM`` non-zero with ``DMGTYP`` .. ``FADEXP`` on card 3, the GISSMO card
+  (``SIZFLG`` .. ``BIAXF``) for ``IDAM > 0`` or ``|IDAM|`` DIEM card pairs
+  (``dityp_k`` .. ``q2_k``) for ``IDAM < 0``, before cards 4 and 5.
 - **Sets** -- ``*SET_{NODE,PART,SHELL,SOLID}`` in their ``_LIST`` / ``_GENERATE``
   / ``_GENERAL`` / ``_ADD`` forms, plus ``*SET_SEGMENT`` (resolve any of them to
   explicit ids with

@@ -226,6 +226,78 @@ class OptTail(_Rule):
         return list(self.cards[:max(self._last_filled(values) + 2, self.shown)])
 
 
+def _damage_count(values) -> int:
+    """``*MAT_ADD_EROSION`` IDAM as a number of card pairs: one GISSMO card for a
+    positive value, |IDAM| DIEM pairs for a negative one, none for 0 / blank."""
+    idam = values.get("idam")
+    if isinstance(idam, float) and idam.is_integer():
+        idam = int(idam)
+    return idam if isinstance(idam, int) and not isinstance(idam, bool) else 0
+
+
+class _ErosionTail(_Rule):
+    """``*MAT_ADD_EROSION`` cards 3 and on.
+
+    Card 3 is optional; R10 and before carried the damage model on it: IDAM > 0
+    is GISSMO, with one more card, IDAM < 0 is |IDAM| DIEM card pairs. LS-DYNA
+    still reads them (the R11+ manuals: "still available for backward
+    compatibility", the fields now on ``*MAT_ADD_DAMAGE_GISSMO`` / ``_DIEM``).
+    Those cards come right after card 3, then the optional cards 4 and 5. Card 3
+    is written whenever a later card is -- blank, if need be -- so the others
+    keep their places; the damage cards are written whenever IDAM asks for them.
+    """
+
+    def __init__(self, cls) -> None:
+        self.owner = cls
+        self.cards = [cls.DAMAGE_CARD, cls.GISSMO_CARD,
+                      *(c for k in range(1, cls.DIEM_NAMED + 1) for c in cls.diem_cards(k)),
+                      *cls.TAIL_CARDS]
+        self.controls = tuple(f.name for c in [cls.DAMAGE_CARD, *cls.TAIL_CARDS]
+                              for f in c.fields)
+
+    def _damage_cards(self, values) -> list[Card]:
+        n = _damage_count(values)
+        if n > 0:
+            return [self.owner.GISSMO_CARD]
+        return [c for k in range(1, -n + 1) for c in self.owner.diem_cards(k)]
+
+    def read(self, data, i, values, name):
+        if i >= len(data):
+            return i
+        values.update(self.owner.DAMAGE_CARD.parse(data[i]))
+        i = _parse_cards(self._damage_cards(values), data, i + 1, values)
+        for card in self.owner.TAIL_CARDS:
+            if i >= len(data):
+                break
+            values.update(card.parse(data[i]))
+            i += 1
+        return i
+
+    def _tail_count(self, values) -> int:
+        tail = self.owner.TAIL_CARDS
+        return max((k + 1 for k, c in enumerate(tail) if _card_has_value(c, values)),
+                   default=0)
+
+    def write(self, values, name):
+        damage = self._damage_cards(values)
+        tail = self._tail_count(values)
+        if not (damage or tail or _card_has_value(self.owner.DAMAGE_CARD, values)):
+            return []
+        # A card 3 held only for its place is written as before R11 dropped the
+        # damage fields: IDAM and LCREGD zero, the old GISSMO columns blank (a
+        # zero there would contradict DMGEXP's and FADEXP's default of 1.0).
+        card3 = self.owner.DAMAGE_CARD
+        first = (card3.format(values) if _card_has_value(card3, values)
+                 else card3.format({"idam": 0, "lcregd": 0}))
+        return [first, *(c.format(values, zero_blank=True)
+                         for c in [*damage, *self.owner.TAIL_CARDS[:tail]])]
+
+    def active(self, values, name):
+        shown = min(self._tail_count(values) + 1, len(self.owner.TAIL_CARDS))
+        return [self.owner.DAMAGE_CARD, *self._damage_cards(values),
+                *self.owner.TAIL_CARDS[:shown]]
+
+
 class MaterialKeyword(FieldAccess, Keyword):
     """Base for material keywords.
 
@@ -1194,10 +1266,18 @@ class MatAddErosion(MaterialKeyword):
     """``*MAT_ADD_EROSION`` -- add failure/erosion criteria to another material.
 
     Not a constitutive model: it references the material id ``mid`` it applies
-    to. All five cards are field-modelled -- the two required ones (the failure
-    values) and the three optional ones (the IDAM damage selector, the forming
-    and strain criteria, and the thermal/flow criteria), each written only when
+    to. All cards are field-modelled -- the two required ones (the failure
+    values) and the optional ones (the IDAM damage selector, the forming and
+    strain criteria, and the thermal/flow criteria), each written only when
     filled. ``mid`` is exposed like any material.
+
+    The damage model of R10 and before, which LS-DYNA still reads, is read and
+    written when a deck uses it (R9 manual): card 3 then carries DMGTYP, LCSDG,
+    ECRIT, DMGEXP, DCRIT and FADEXP; IDAM > 0 (GISSMO) adds the card SIZFLG,
+    REFSZ, NAHSV, LCSRS, SHRF, BIAXF, and IDAM < 0 adds ``|IDAM|`` DIEM card pairs
+    (``dityp_k, p1_k, p2_k, p3_k`` and ``detyp_k, dctyp_k, q1_k, q2_k``), all
+    before cards 4 and 5 (see :class:`_ErosionTail`). R11 moved these to
+    ``*MAT_ADD_DAMAGE_GISSMO`` / ``*MAT_ADD_DAMAGE_DIEM``.
     """
 
     keyword = "*MAT_ADD_EROSION"
@@ -1206,13 +1286,34 @@ class MatAddErosion(MaterialKeyword):
         _f("#mid", "excl", "mxpres", "mneps", "effeps", "voleps", "numfip", "ncs"),
         _f("mnpres", "sigp1", "sigvm", "mxeps", "epssh", "sigth", "impulse", "failtm"),
     ]
-    #: Optional Cards 3-5 (damage / field / thermal criteria), written when filled.
-    OPTIONAL_CARDS = [
-        _f("?idam", ".", ".", ".", ".", ".", ".", "?lcregd"),
+    #: Card 3 as R10 and before read it: IDAM, the GISSMO fields DMGTYP .. FADEXP
+    #: (blank since R11, which moved them to ``*MAT_ADD_DAMAGE_GISSMO``), LCREGD.
+    DAMAGE_CARD = _f("?idam", "?dmgtyp", "?lcsdg", "?ecrit", "dmgexp", "dcrit", "?fadexp",
+                     "?lcregd")
+    #: IDAM > 0 (GISSMO, R9 manual): element size, history output, rate and
+    #: biaxial factors.
+    GISSMO_CARD = _f("?sizflg", "refsz", "?nahsv", "?lcsrs", "shrf", "biaxf")
+    #: Optional Cards 4-5 (forming and strain criteria; thermal and flow criteria).
+    TAIL_CARDS = [
         _f("?lcfld", "nsff", "epsthin", "engcrt", "radcrt",
            "?lceps12", "?lceps13", "?lcepsmx"),
         _f("dteflt", "volfrac", "mxtmp", "dtmin", "?ffunc", "diagr", "edger"),
     ]
+    #: How many DIEM card pairs (IDAM < 0) have named fields for the editor and
+    #: the unit catalog; any number is read and written.
+    DIEM_NAMED = 10
+
+    @staticmethod
+    def diem_cards(k: int) -> list[Card]:
+        """The ``k``-th (from 1) DIEM card pair of IDAM < 0 (R9 manual Cards 5-6):
+        damage initiation ``DITYP, P1, P2, P3`` and evolution ``DETYP, DCTYP, Q1,
+        Q2``, fields suffixed ``_k``."""
+        return [_f(f"?dityp_{k}", f"?p1_{k}", f"p2_{k}", f"p3_{k}"),
+                _f(f"?detyp_{k}", f"?dctyp_{k}", f"?q1_{k}", f"q2_{k}")]
+
+    @classmethod
+    def _rules(cls) -> list[_Rule]:
+        return [Req(*cls.CARDS), _ErosionTail(cls)]
 
 
 @register

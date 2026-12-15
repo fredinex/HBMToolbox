@@ -321,6 +321,60 @@ def _gissmo_row(*vals) -> str:
     return "".join(str(v).rjust(10) for v in vals)
 
 
+_EROSION_HEAD = ("*KEYWORD\n*MAT_ADD_EROSION\n"
+                 + _gissmo_row(1, "0.0", "0.0", "0.0", 0.3) + "\n"
+                 + _gissmo_row(*["0.0"] * 8) + "\n")
+
+
+def test_mat_add_erosion_reads_the_r9_gissmo_cards_for_idam_positive() -> None:
+    # R9 manual: card 3 IDAM DMGTYP LCSDG ECRIT DMGEXP DCRIT FADEXP LCREGD, for
+    # IDAM > 0 the card SIZFLG REFSZ NAHSV LCSRS SHRF BIAXF, then cards 4 and 5.
+    src = (_EROSION_HEAD
+           + _gissmo_row(1, 1, 100, -200, "2.0", "0.5", -300, 7) + "\n"
+           + _gissmo_row(0, "1.5", 8, -400, "0.6", "0.7") + "\n"
+           + _gissmo_row(5, "", "0.1") + "\n$\n*END\n")
+    deck = DynaParser.read_string(src)
+    kw = deck.filter("*MAT_ADD_EROSION")[0]
+    assert (kw["idam"], kw["dmgtyp"], kw["lcsdg"], kw["ecrit"], kw["dmgexp"], kw["dcrit"],
+            kw["fadexp"], kw["lcregd"]) == (1, 1, 100, -200, 2.0, 0.5, -300, 7)
+    assert (kw["refsz"], kw["nahsv"], kw["lcsrs"], kw["shrf"], kw["biaxf"]) == \
+        (1.5, 8, -400, 0.6, 0.7)
+    assert kw["lcfld"] == 5 and kw["epsthin"] == 0.1     # card 4 after the GISSMO card
+    assert deck.write_string() == src
+    from HBMToolbox.DynaParser.model.ids import refs_for
+    curves = {r.name for r in refs_for(kw) if hasattr(r, "applies")
+              and kw.values.get(r.name) is not None and r.applies(kw)}
+    assert {"lcsdg", "ecrit", "fadexp", "lcsrs", "lcregd", "lcfld"} <= curves
+
+
+def test_mat_add_erosion_reads_the_r9_diem_pairs_for_idam_negative() -> None:
+    src = (_EROSION_HEAD
+           + _gissmo_row(-2, 0) + "\n"
+           + _gissmo_row(0, 500, "", "1.0") + "\n" + _gissmo_row(0, 1, -600, "1.0") + "\n"
+           + _gissmo_row(1, "0.2", "1.0") + "\n" + _gissmo_row(1, 0, "25.0") + "\n"
+           + _gissmo_row(1, "", "0.1") + "\n$\n*END\n")
+    deck = DynaParser.read_string(src)
+    kw = deck.filter("*MAT_ADD_EROSION")[0]
+    assert (kw["dityp_1"], kw["p1_1"], kw["p3_1"]) == (0, 500, 1.0)
+    assert (kw["detyp_1"], kw["dctyp_1"], kw["q1_1"], kw["q2_1"]) == (0, 1, -600, 1.0)
+    assert (kw["dityp_2"], kw["p1_2"], kw["p2_2"]) == (1, 0.2, 1.0)
+    assert (kw["detyp_2"], kw["q1_2"]) == (1, 25.0)     # a fracture energy, no table
+    assert kw["lcfld"] == 1 and kw["epsthin"] == 0.1
+    assert deck.write_string() == src
+    from HBMToolbox.DynaParser.model.ids import refs_for
+    named = {r.name for r in refs_for(kw) if hasattr(r, "applies") and r.applies(kw)}
+    assert {"p1_1", "q1_1", "p1_2"} <= named and "q1_2" not in named
+
+
+def test_mat_add_erosion_blank_card3_before_card4_is_written_as_before() -> None:
+    # A card 3 held only for its place: IDAM and LCREGD zero, the old GISSMO
+    # columns blank (DMGEXP / FADEXP default to 1.0, a zero would contradict).
+    src = (_EROSION_HEAD + "\n" + _gissmo_row(5, "0.0", "0.1") + "\n*END\n")
+    out = DynaParser.read_string(src).write_string()
+    assert out.splitlines()[4] == _gissmo_row(0, *[""] * 6, 0)
+    assert DynaParser.read_string(out).write_string() == out
+
+
 def test_mat_add_damage_gissmo_required_cards_modelled() -> None:
     # Cards 1-2 only: id + damage-driver / softening parameters, fully field-modelled.
     # Card 1's second column is unused in the manual, so DTYP is the third.

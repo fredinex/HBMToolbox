@@ -1764,6 +1764,14 @@ def _spotweld_function(kw) -> bool:
     return "_DAMAGE-FAILURE" in kw.name.upper() and _spotweld_opt(kw) == 0
 
 
+def _diem_plastic_displacement(k: int):
+    """``*MAT_ADD_EROSION`` DIEM pair ``k``: Q1 is the plastic displacement at
+    failure (negative: a table of it) for DETYP = 0, a fracture energy for 1."""
+    def when(kw) -> bool:
+        return (_integral(kw.values.get(f"detyp_{k}")) or 0) == 0
+    return when
+
+
 def _ogden_curves(kw) -> bool:
     """``*MAT_OGDEN_RUBBER``'s MUi / ALPHAi are curves of temperature for N = -1."""
     return _integral(kw.values.get("n")) == -1
@@ -1857,7 +1865,15 @@ def _material_curves(mat) -> dict[type, tuple[NumberRef, ...]]:
         mat.MatAddErosion: (
             refs(NEGATIVE, "sigp1", "sigvm", "mxeps")
             + refs(ANY_SIGN, "lcregd", "lcfld", "lceps12", "lceps13", "lcepsmx",
-                   "ffunc")),             # FFUNC: a *DEFINE_FUNCTION, which shares the curve ids
+                   "ffunc")               # FFUNC: a *DEFINE_FUNCTION, which shares the curve ids
+            # The damage model of R10 and before (IDAM != 0): GISSMO's curves as on
+            # *MAT_ADD_DAMAGE_GISSMO, and per DIEM pair P1 (always a curve or
+            # table) and Q1 (negative: a table, for DETYP = 0).
+            + refs(ANY_SIGN, "lcsdg", "lcsrs")
+            + refs(NEGATIVE, "ecrit", "fadexp")
+            + tuple(ref for k in range(1, mat.MatAddErosion.DIEM_NAMED + 1)
+                    for ref in refs(ANY_SIGN, f"p1_{k}")
+                    + refs(NEGATIVE, f"q1_{k}", when=_diem_plastic_displacement(k)))),
         # LCSDG negative is a *DEFINE_FUNCTION id, which shares the curve ids.
         mat.MatAddDamageGissmo: (
             refs(ANY_SIGN, "lcsdg", "lcregd", "lcsoft", "lcsrs", "lcdlim")
