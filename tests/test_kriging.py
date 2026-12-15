@@ -598,7 +598,7 @@ def _single_surface_model() -> str:
               "*SET_PART", f10i(10), f10i(4),
               "*SET_PART", f10i(11), f10i(5),
               "*SET_PART_ADD", f10i(20), f10i(10) + f10i(11),
-              # single-surface contact: SSID=20 (part set, STYP=2), no master side
+              # single-surface contact: SURFA=20 (part set, STYP=2), no master side
               "*CONTACT_AUTOMATIC_SINGLE_SURFACE",
               f10i(20) + " " * 10 + f10i(2), "", "*END", ""]
     return "\n".join(lines)
@@ -2232,11 +2232,11 @@ def test_a_hex_under_two_tets_is_not_a_surface_in_kriging_either() -> None:
 
 # -- enforceContacts: the global contact forms --------------------------------------------
 @pytest.mark.parametrize("contact", [
-    # blank SSID on a single surface: every part
+    # blank SURFA on a single surface: every part
     "*CONTACT_AUTOMATIC_SINGLE_SURFACE\n         0         0         0\n",
-    # SSTYP 5: every part
+    # SURFATYP 5: every part
     "*CONTACT_AUTOMATIC_SINGLE_SURFACE\n         0         0         5\n",
-    # SSTYP 6: every part but those of set 30 (empty here)
+    # SURFATYP 6: every part but those of set 30 (empty here)
     "*SET_PART\n        30\n         9\n"
     "*CONTACT_AUTOMATIC_SINGLE_SURFACE\n        30         0         6\n",
     # part tree branch 40 holding both parts
@@ -2602,15 +2602,15 @@ def test_the_morphs_node_table_is_what_node_by_node_gives() -> None:
 
 
 # -- enforceContacts(thickness=True) ----------------------------------------------
-def _thick_text(thickness: float = 0.4, sst: float | None = None, mst: float | None = None,
+def _thick_text(thickness: float = 0.4, sast: float | None = None, sbst: float | None = None,
                 slave_z: float = 1.0) -> str:
-    """`_contact_model` with a shell thickness on the sections (and SST / MST)."""
+    """`_contact_model` with a shell thickness on the sections (and SAST / SBST)."""
     text = _contact_model().replace(
         "*SECTION_SHELL\n" + _f10i(1) + _f10i(2),
         "*SECTION_SHELL\n" + _f10i(1) + _f10i(2) + "\n" + "".join(
             f"{thickness:>10}" for _ in range(4)))
-    if sst is not None or mst is not None:
-        card = f"{1.0:>10}{1.0:>10}{sst or 0.0:>10}{mst or 0.0:>10}"
+    if sast is not None or sbst is not None:
+        card = f"{1.0:>10}{1.0:>10}{sast or 0.0:>10}{sbst or 0.0:>10}"
         text = text.replace(_f10i(5) + _f10i(4) + _f10i(3) + _f10i(3) + "\n\n",
                             _f10i(5) + _f10i(4) + _f10i(3) + _f10i(3) + "\n\n" + card + "\n")
     return text
@@ -2644,8 +2644,8 @@ def test_enforce_contacts_thickness_adds_to_the_offset() -> None:
 
 
 def test_enforce_contacts_thickness_uses_the_card_override() -> None:
-    # SST 0.2 for SURFA (the slave's side), MST 0.6 for SURFB (the master facet)
-    out = _thick_run(_thick_text(0.4, sst=0.2, mst=0.6), thickness=True)
+    # SAST 0.2 for SURFA (the slave's side), SBST 0.6 for SURFB (the master facet)
+    out = _thick_run(_thick_text(0.4, sast=0.2, sbst=0.6), thickness=True)
     assert abs(_slave_zmin(out) - 0.4) < 1e-2                   # (0.2 + 0.6) / 2
 
 

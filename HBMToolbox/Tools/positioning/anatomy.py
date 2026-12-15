@@ -843,7 +843,7 @@ def discover(deck, spec: AnatomySpec) -> Anatomy:
         label = contact_label(kw)
         sides = []
         ok = True
-        for role, sid_f, typ_f in (("slave", "ssid", "sstyp"), ("master", "msid", "mstyp")):
+        for role, sid_f, typ_f in (("slave", "surfa", "surfatyp"), ("master", "surfb", "surfbtyp")):
             sid, typ = graph.value(kw[sid_f]), graph.value(kw[typ_f])
             if not contact_side_resolvable(sid, typ):
                 an.skipped.append(Skip(label, f"{role} side ({typ_f.upper()} {kw[typ_f]}, "

@@ -7,6 +7,7 @@ from HBMToolbox import DynaParser
 from HBMToolbox.DynaParser.model.keyword_catalogue import (
     FRAMING,
     catalogue,
+    columns,
     creatable,
     deck_rows,
     entries,
@@ -68,7 +69,7 @@ def test_the_families_are_the_first_token_and_hold_the_known_keywords():
 
 
 def test_a_row_drops_what_names_the_same_keyword():
-    assert row_name("*SET_NODE_LIST_TITLE") == "*SET_NODE_LIST"     # the class name
+    assert row_name("*SET_NODE_LIST_TITLE") == "*SET_NODE"          # a set: its kind
     assert row_name("*CONSTRAINED_SPOTWELD_ID_FILTERED_FORCE") == \
         "*CONSTRAINED_SPOTWELD_FILTERED_FORCE"
     # Read into the class of a keyword its name begins with, it is that
@@ -80,8 +81,8 @@ def test_a_row_drops_what_names_the_same_keyword():
     for name, row in (("*NODE_THICKNESS_SET_GENERATE", "*NODE_THICKNESS"),
                       ("*PART_INERTIA_CONTACT", "*PART"),
                       ("*ELEMENT_SHELL_THICKNESS", "*ELEMENT_SHELL"),
-                      ("*SET_NODE_LIST_TITLE", "*SET_NODE_LIST"),
-                      ("*SET_NODE", "*SET_NODE_LIST")):
+                      ("*SET_NODE_LIST_TITLE", "*SET_NODE"),
+                      ("*SET_NODE", "*SET_NODE")):
         assert row_name(name, resolve(name)[0]) == row, name
     assert known_rows()["NODE"] == ("*NODE", "*NODE_THICKNESS", "*NODE_TRANSFORM")
     assert "*PART_CONTACT_INERTIA" not in known_rows()["PART"]
@@ -114,7 +115,7 @@ def test_the_catalogue_counts_the_decks_keywords_in_their_rows(deck):
     table = catalogue(deck)
     assert table["PART"]["*PART"] == 2
     assert "*PART_CONTACT_INERTIA" not in table["PART"]               # an option of *PART
-    assert table["SET"]["*SET_NODE_LIST"] == 2                       # _LIST, _TITLE: options
+    assert table["SET"]["*SET_NODE"] == 2                            # _LIST, _TITLE: options
     assert table["MAT"]["*MAT"] == 1                            # *MAT_001: a material
     assert table["CONTACT"]["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"] == 1   # _ID dropped
     assert table["ELEMENT"]["*ELEMENT_BEAM"] == 1 and table["ELEMENT"]["*ELEMENT_SOLID"] == 0
@@ -125,9 +126,10 @@ def test_the_catalogue_counts_the_decks_keywords_in_their_rows(deck):
 
 def test_entries_are_sorted_by_their_own_id_and_blocks_come_last(deck):
     rows = deck_rows(deck)
-    sets = entries(rows["*SET_NODE_LIST"])
-    # _TITLE is the title column, no option.
-    assert [(e.id, e.title, e.options) for e in sets] == [(4, "", ""), (5, "nodes", "")]
+    sets = entries(rows["*SET_NODE"])
+    # _TITLE is the title column, no option; the set's form is its type.
+    assert [(e.id, e.title, e.options) for e in sets] == [(4, "", "_LIST"),
+                                                          (5, "nodes", "_LIST")]
     assert all(e.file and e.rows is None for e in sets)
     node, = entries(rows["*NODE"])
     assert node.id is None and node.rows == 2
@@ -146,22 +148,30 @@ def test_the_catalogue_takes_the_rows_it_was_given_and_says_what_can_be_made(dec
     assert not creatable("*FOO_UNKNOWN")
 
 
-def test_a_set_list_is_its_set_one_row_whichever_spelling() -> None:
-    """*SET_PART and *SET_PART_LIST are one keyword (one class): one row, under
-    the _LIST name LS-DYNA asks for -- what New makes."""
+def test_sets_are_one_row_per_kind_of_member_whichever_form() -> None:
+    """Every form of a node set (_LIST, _LIST_GENERATE, _ADD, _GENERAL, the
+    bare *SET_NODE) is the row *SET_NODE, its form the entry's type; a new
+    one is made under the _LIST name LS-DYNA asks for."""
     rows = known_rows()["SET"]
-    assert {"*SET_NODE_LIST", "*SET_PART_LIST", "*SET_SHELL_LIST", "*SET_SOLID_LIST",
-            "*SET_NODE_LIST_GENERATE"} <= set(rows)
-    assert not {"*SET_NODE", "*SET_PART", "*SET_SHELL", "*SET_SOLID"} & set(rows)
+    assert {"*SET_BEAM", "*SET_NODE", "*SET_PART", "*SET_SEGMENT", "*SET_SHELL",
+            "*SET_SOLID"} == set(rows)
+    assert all(creatable(r) for r in rows)
     deck = DynaParser.read_string("*KEYWORD\n*SET_PART_LIST\n         1\n         1         2\n"
                                   "*SET_PART_TITLE\nx\n         2\n         3\n"
-                                  "*SET_SOLID\n         4\n         5\n*END\n")
+                                  "*SET_PART_ADD\n         6\n         1         2\n"
+                                  "*SET_SOLID\n         4\n         5\n"
+                                  "*SET_NODE_LIST_GENERATE\n         3\n        10        20\n"
+                                  "*SET_NODE_GENERAL\n         8\n      PART         1\n*END\n")
     found = deck_rows(deck)
-    assert [(e.id, e.title) for e in entries(found["*SET_PART_LIST"])] == [(1, ""), (2, "x")]
-    assert [e.id for e in entries(found["*SET_SOLID_LIST"])] == [4]
+    assert [(e.id, e.title, e.options) for e in entries(found["*SET_PART"])] == [
+        (1, "", "_LIST"), (2, "x", "_LIST"), (6, "", "_ADD")]
+    assert [(e.id, e.options) for e in entries(found["*SET_SOLID"])] == [(4, "_LIST")]
+    assert [(e.id, e.options) for e in entries(found["*SET_NODE"])] == [
+        (3, "_LIST_GENERATE"), (8, "_GENERAL")]
+    assert "Type" in [c.label for c in columns("*SET_NODE", entries(found["*SET_NODE"]))]
     # A spelling read is written as read: *SET_SOLID stays *SET_SOLID.
-    assert [k.write()[0] for k in deck.keywords[1:-1]] == [
-        "*SET_PART_LIST", "*SET_PART_TITLE", "*SET_SOLID"]
+    assert [k.write()[0] for k in deck.keywords[1:-1]][:4] == [
+        "*SET_PART_LIST", "*SET_PART_TITLE", "*SET_PART_ADD", "*SET_SOLID"]
     # Others that share a class are keywords of their own, not spellings.
     from HBMToolbox.DynaParser.core.registry import resolve
     assert row_name("*DATABASE_GLSTAT", resolve("*DATABASE_GLSTAT")[0]) == "*DATABASE_GLSTAT"

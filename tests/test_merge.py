@@ -86,8 +86,8 @@ def test_a_reference_the_source_does_not_define_is_left_for_the_master() -> None
     report = master.merge(source)
     assert report.external == {"part": [7]} and report.unresolved == {}
     contact_kw = next(kw for kw in master.keywords if kw.name.startswith("*CONTACT"))
-    assert contact_kw.values["ssid"] == 8 + report.offsets.get("part", 0)
-    assert contact_kw.values["msid"] == 7                     # still the master's part
+    assert contact_kw.values["surfa"] == 8 + report.offsets.get("part", 0)
+    assert contact_kw.values["surfb"] == 7                     # still the master's part
 
 
 def test_an_explicit_offset_that_clashes_is_refused_and_nothing_changes() -> None:
@@ -351,8 +351,8 @@ def test_a_parameter_with_two_values_refuses_the_merge() -> None:
 
 
 # -- "all parts" ---------------------------------------------------------------------------
-def _contact(name: str, ssid=0, msid=0, sstyp=0, mstyp=0) -> str:
-    return (f"*CONTACT_{name}\n" + "".join(f"{v:>10}" for v in (ssid, msid, sstyp, mstyp))
+def _contact(name: str, surfa=0, surfb=0, surfatyp=0, surfbtyp=0) -> str:
+    return (f"*CONTACT_{name}\n" + "".join(f"{v:>10}" for v in (surfa, surfb, surfatyp, surfbtyp))
             + "\n" + f"{0.1:>10}\n\n")
 
 

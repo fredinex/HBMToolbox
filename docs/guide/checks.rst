@@ -199,7 +199,7 @@ that reads like an answer:
    * - ``Node2ShellProjector.skipped``
      - nodes without a coordinate, which were not projected.
    * - ``KrigingControlPoints.skipped``
-     - tied contacts whose side type (SSTYP 5-7, ...) is not resolved -- the kriged
+     - tied contacts whose side type (SURFATYP 5-7, ...) is not resolved -- the kriged
        parts are then not held to that partner.
    * - ``KrigingInterpolator.contacts_skipped``
      - contacts ``enforceContacts`` could not enforce: a side that does not resolve
@@ -296,8 +296,8 @@ The subtlety is *which* thickness. The checker resolves it the way LS-DYNA does:
 the geometric shell thickness first
 (:class:`~HBMToolbox.Tools.thickness.ShellThickness` -- from the section, the
 element, or nodal ``*ELEMENT_SHELL_THICKNESS``), then the contact's own optional
-override (``SST`` / ``MST``, used when > 0 instead of the true thickness), then the
-contact's scale factors (``SFST`` / ``SFMT``). A contact with a thickness override
+override (``SAST`` / ``SBST``, used when > 0 instead of the true thickness), then the
+contact's scale factors (``SFSAT`` / ``SFSBT``). A contact with a thickness override
 can therefore penetrate where the geometry alone looks fine, and vice versa.
 
 A node the deck gives **no** thickness at all -- no nodal value, and a part whose
@@ -312,7 +312,7 @@ carry the difference either, since a ``*NODE_THICKNESS`` of 0 is a stated zero, 
 
     not checked -- plate contact: 12 node(s), tested side: no resolved contact thickness
 
-Nothing is lost where an ``SST`` / ``MST`` override supplied the thickness anyway --
+Nothing is lost where an ``SAST`` / ``SBST`` override supplied the thickness anyway --
 the check never needed the geometry there, so those nodes are not reported. This is
 a **node-level** skip: unlike the side-level ones below it leaves the contact itself
 checked, so a report can be short of coverage without any contact being missing
@@ -353,7 +353,7 @@ Two parts against each other
 :meth:`~HBMToolbox.Tools.penetration.PenetrationChecker.run_parts` asks the same
 of two groups of parts as if an ``*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE`` joined
 them -- whether or not the deck has one -- at the parts' own shell thicknesses
-(``thickness=`` overrides both sides, as ``SST``/``MST`` would). One group alone
+(``thickness=`` overrides both sides, as ``SAST``/``SBST`` would). One group alone
 is checked against itself, as a single-surface contact.
 :meth:`~HBMToolbox.Tools.penetration.PenetrationChecker.contacts_between` names
 the deck's contacts that do hold the two against each other: a penetration
@@ -380,13 +380,13 @@ What is and is not checked
   restrict). **Tied contacts are skipped** -- their surfaces are meant to be
   coincident, so they would all report as penetrating.
 * Both **two-sided** contacts and **single-surface / self-contact** are handled. A
-  blank ``MSID`` is what marks the single-surface form -- the manual is explicit
+  blank ``SURFB`` is what marks the single-surface form -- the manual is explicit
   that "SURFB side is not applicable for single surface contact types".
 * A side resolves to parts, part sets and shell sets, and to the **global** forms a
   model's one big contact is usually written with, which name the surface by what
-  they *exclude*: ``SSTYP`` 5 (include all non-spot-weld parts), ``SSTYP`` 6 (a part
-  set of *exempted* parts, everything else in), ``SSTYP`` 7 (a ``*SET_PART_TREE``
-  branch) and a blank ``SSID`` on a single-surface contact (includes all parts).
+  they *exclude*: ``SURFATYP`` 5 (include all non-spot-weld parts), ``SURFATYP`` 6 (a part
+  set of *exempted* parts, everything else in), ``SURFATYP`` 7 (a ``*SET_PART_TREE``
+  branch) and a blank ``SURFA`` on a single-surface contact (includes all parts).
   "All" means every part with shells or solids, less the ``*MAT_SPOTWELD`` parts.
 * A **one-way** contact (``NODES_TO_SURFACE``, ``ONE_WAY``, ``BEAMS_TO_SURFACE``)
   checks SURFA's nodes against SURFB only, as the solver does; any other two-sided
@@ -410,7 +410,7 @@ What is and is not checked
   to each pair before choosing the deepest hit per node or edge. ``rel_tol=0`` leaves ``tol`` alone.
 
 **Solids** take part with the free faces of their elements, at a contact
-thickness of zero (``SST`` / ``MST`` are "only for contact with shell elements").
+thickness of zero (``SAST`` / ``SBST`` are "only for contact with shell elements").
 A thick-shell part (``*ELEMENT_TSHELL``) is read the same way: eight nodes between
 two faces, a solid to a contact.
 Against a solid part a node is also penetrating when it lies *inside* it: the sign
@@ -442,7 +442,7 @@ set lists it -- and one on neither is reported as unresolved.
 In a **single-surface** contact (``SINGLE_SURFACE``, ``AUTOMATIC_SINGLE_SURFACE``,
 ``AUTOMATIC_GENERAL``, ``ERODING_SINGLE_SURFACE``) the default shell thickness is
 capped at 40% of the element's shortest edge (R16 ``*CONTROL_CONTACT``); ``SSTHK =
-1``, ``SOFT = 2`` or a stated ``SST`` turn the cap off.
+1``, ``SOFT = 2`` or a stated ``SAST`` turn the cap off.
 
 **Edges.** ``*CONTACT_AUTOMATIC_GENERAL`` "checks the entire length of the beam for
 penetration, not just the nodes" and the exterior shell edges likewise (all edges
@@ -519,7 +519,7 @@ names connects anything:
 ``empty_surface``
    A contact side that resolves and holds nothing -- a part set whose parts carry
    no elements. The sides named by what they include or leave out count too:
-   SSTYP 5 (every non-spot-weld part), 6 (all but an exempted part set) and 7 (a
+   SURFATYP 5 (every non-spot-weld part), 6 (all but an exempted part set) and 7 (a
    ``*SET_PART_TREE`` branch and its sub-branches); a branch that only partly
    resolves and comes out empty is listed in ``skipped``. A side that does not
    resolve at all is ``validate()``'s finding, not this one's.

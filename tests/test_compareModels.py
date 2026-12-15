@@ -84,8 +84,8 @@ def test_contact_field_changes_are_now_compared(tmp_path, capsys) -> None:
                                            "         3                   2\n"))
     assert cm.main([a, b, "-v"]) == 1
     out = capsys.readouterr().out
-    assert "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID (1): 1 changed [sstyp]" in out
-    assert "sstyp: 3 -> 2" in out            # the exact field, from -v
+    assert "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID (1): 1 changed [surfatyp]" in out
+    assert "surfatyp: 3 -> 2" in out            # the exact field, from -v
 
 
 def test_only_scopes_the_keyword_tally_too(tmp_path, capsys) -> None:

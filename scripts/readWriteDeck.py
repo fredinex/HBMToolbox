@@ -44,7 +44,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="check for initial contact penetrations and edge "
                              "intersections, using the resolved contact thickness "
                              "(section / element / nodal, plus the contact's "
-                             "SST/MST/SFST/SFMT)")
+                             "SAST/SBST/SFSAT/SFSBT)")
     parser.add_argument("--no-section-comments", dest="section_comments",
                         action="store_false",
                         help="do not write the $ section banner comments")

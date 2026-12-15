@@ -24,7 +24,7 @@ option chosen in the editor (:func:`row_variants`) -- and so are
 ``*CONSTRAINED_EXTRA_NODES_NODE`` / ``_SET``, two classes
 (:data:`JOINED_ROWS`). Not the names that share only their family
 (``*DATABASE_GLSTAT`` and ``*DATABASE_ELOUT`` are output files of their own),
-nor the sets, whose forms their own editor switches, nor names whose common
+nor names whose common
 part is another keyword (``*DEFINE_TABLE_3D`` .. ``_9D``). A material's number is
 its name (``*MAT_024`` is ``*MAT_PIECEWISE_LINEAR_PLASTICITY``). A family the
 parser reads by prefix alone (``*CONTACT_``) keeps its types apart, losing only
@@ -39,6 +39,11 @@ materials are looked at as one list, so every ``*MAT_<type>`` is the row
 ``options``. The additions to a
 material (``*MAT_ADD_EROSION``, ``*MAT_ADD_DAMAGE_GISSMO``) are no material
 type and keep rows of their own.
+
+**Sets are one row per kind of member** (:func:`set_row`): ``*SET_NODE_LIST``,
+``*SET_NODE_LIST_GENERATE``, ``*SET_NODE_ADD`` and ``*SET_NODE_GENERAL`` are the
+row ``*SET_NODE``, their form the entry's ``options`` (``_LIST_GENERATE``) -- a
+model's node sets are looked at as one list, whatever form each is written in.
 
 **An entry's id** is the one the keyword defines (:data:`~.ids.DEFINES`), read
 through the id registry (:func:`~.ids.refs_for`): a part's PID, a set's SID,
@@ -155,7 +160,7 @@ def row_name(name: str, cls=None) -> str:
     >>> from HBMToolbox.DynaParser.core.registry import resolve
     >>> [row_name(n, resolve(n)[0]) for n in ("*NODE_THICKNESS_SET_GENERATE",
     ...                                       "*SET_NODE_LIST_TITLE", "*DATABASE_GLSTAT")]
-    ['*NODE_THICKNESS', '*SET_NODE_LIST', '*DATABASE_GLSTAT']
+    ['*NODE_THICKNESS', '*SET_NODE', '*DATABASE_GLSTAT']
     >>> row_name("*CONSTRAINED_SPOTWELD_ID_FILTERED_FORCE")   # no class: _ID / _TITLE only
     '*CONSTRAINED_SPOTWELD_FILTERED_FORCE'
     """
@@ -220,8 +225,22 @@ def row_variants(row: str) -> tuple[str, ...]:
     return tuple(sorted(names))
 
 
+def set_row(row: str) -> str:
+    """The row of a set keyword's row: ``*SET_`` and its kind of member.
+
+    >>> set_row("*SET_NODE_LIST_GENERATE"), set_row("*SET_SEGMENT"), set_row("*PART")
+    ('*SET_NODE', '*SET_SEGMENT', '*PART')
+    """
+    head, *tokens = row.split("_")
+    if head != "*SET" or len(tokens) < 2:
+        return row
+    return f"{head}_{tokens[0]}"
+
+
 def _one_row(row: str) -> str:
     """``row``, or the one row of its family where that is listed as one."""
+    if family_of(row) == "SET":
+        return set_row(row)
     group = ONE_ROW_FAMILIES.get(family_of(row))
     if group is None:
         return row
@@ -536,7 +555,7 @@ def _own_id_label(classes) -> str | None:
 
 def _reference_fields(classes) -> list[str]:
     """The fields naming one other thing by its id -- a part's SECID and MID,
-    a contact's SSID and MSID -- in card order. Not the bulk ones (a column
+    a contact's SURFA and SURFB -- in card order. Not the bulk ones (a column
     of node ids) and not the fields that are a number or an id
     (``NumberRef``: a material's E may name a curve)."""
     from HBMToolbox.DynaParser.model import ids
@@ -624,9 +643,8 @@ def columns(row: str, listed) -> list[Column]:
     if any(_title_possible(c) for c in classes) or any(e.title for e in listed):
         out.append(Column("title", "Title"))
     if any(e.options for e in listed):
-        out.append(Column("options", "Type" if row in {s for s, _ in
-                                                       ONE_ROW_FAMILIES.values()}
-                          else "Options"))
+        typed = row in {s for s, _ in ONE_ROW_FAMILIES.values()} or family_of(row) == "SET"
+        out.append(Column("options", "Type" if typed else "Options"))
     card = [] if id_label or len(classes) > 1 else _card_fields(classes)
     if not id_label and len(classes) > 1:
         # Keywords of several kinds without an id (the *CONTROL_ cards): no

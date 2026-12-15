@@ -424,7 +424,7 @@ class PartCompositeKeyword(PartKeyword):
 
     keyword = "*PART_COMPOSITE"
     aliases = _composite_aliases()[1:]
-    #: Its options are spelled out in :attr:`aliases`; *PART's are not its own.
+    #: Its options are spelled out in :attr:`aliases`; ``*PART``'s are not its own.
     OPTIONS = ()
     GROUPABLE = False
     SHELL_CARD = Card(Field("pid", int, 10), Field("elform", int, 10), Field("shrf", float, 10),

@@ -1284,8 +1284,8 @@ FIELD_DIMENSIONS: dict[str, dict[str, object]] = {
         # The three standard cards.
         "fs": N, "fd": N, "dc": PER_VELOCITY, "vc": STR, "vdc": N,
         "bt": T, "dt": T,
-        "sfs": N, "sfm": N, "sst": L, "mst": L,
-        "sfst": N, "sfmt": N, "fsf": N, "vsf": N,
+        "sfsa": N, "sfsb": N, "sast": L, "sbst": L,
+        "sfsat": N, "sfsbt": N, "fsf": N, "vsf": N,
         # Optional Card A -- flags, a curve id and two scale factors.
         "soft": N, "sofscl": N, "lcidab": ID, "maxpar": N, "sbopt": N,
         "depth": N, "bsort": N, "frcfrq": N,

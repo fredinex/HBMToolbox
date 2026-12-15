@@ -55,7 +55,7 @@ def test_find_references_names_each_place():
     assert lines == sorted([
         "*ELEMENT_SHELL column 'pid': 3 (2x)",
         "*SET_PART_LIST 100 ids: 3",
-        "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID 'contact on rib' field 'ssid': 3",
+        "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID 'contact on rib' field 'surfa': 3",
         "*DAMPING_PART_STIFFNESS 3 field 'pid': 3",
         "*CONSTRAINED_RIGID_BODIES field 'pidc': 3",
     ])
@@ -88,7 +88,7 @@ def test_part_references_groups_everything():
         "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID 'contact on rib'",
         "*DAMPING_PART_STIFFNESS 3"]
     via = {str(r) for r in refs.via_sets}
-    assert "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID 'on the set' field 'ssid': 100" in via
+    assert "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID 'on the set' field 'surfa': 100" in via
     assert any(r.startswith("*BOUNDARY_SPC_SET") and r.endswith(": 300") for r in via)
     assert refs.complete and refs.ok
     assert refs.summary().endswith("not in the deck: 77")

@@ -25,7 +25,7 @@ Tied contacts (``_ID`` cards titled as below)::
     tie patellar tendon        node set 102 -> part set 201 (parts 3, 4)
     tie ligament to femur      node set 103 -> part 1
     tie ligament to tibia      node set 104 -> part 3
-    tie unresolvable           SSTYP 5 (all) -> part 1 (cannot be resolved)
+    tie unresolvable           SURFATYP 5 (all) -> part 1 (cannot be resolved)
 
 ``build_model(patella=True)`` adds the knee for the bone-positioning tests: part 5,
 *Patella* (a bone floating above the patellar tendon), tied to the tendon's x = 15
@@ -114,9 +114,9 @@ def _set(keyword: str, sid: int, ids) -> str:
     return f"*{keyword}\n{sid:10d}\n" + "\n".join(rows) + "\n"
 
 
-def _tie(title: str, cid: int, ssid: int, msid: int, sstyp: int, mstyp: int) -> str:
+def _tie(title: str, cid: int, surfa: int, surfb: int, surfatyp: int, surfbtyp: int) -> str:
     return (f"*CONTACT_TIED_NODES_TO_SURFACE_ID\n{cid:10d}{title}\n"
-            f"{ssid:10d}{msid:10d}{sstyp:10d}{mstyp:10d}\n")
+            f"{surfa:10d}{surfb:10d}{surfatyp:10d}{surfbtyp:10d}\n")
 
 
 def build_model(*, contacts: bool = True, patella: bool = False, shared: bool = False,

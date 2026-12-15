@@ -353,7 +353,7 @@ def contact_label(kw) -> str:
 
 
 def contact_side_resolvable(sid, styp) -> bool:
-    """Whether a contact side (id, SSTYP/MSTYP code) is one :func:`contact_side_nodes` resolves."""
+    """Whether a contact side (id, type code) is one :func:`contact_side_nodes` resolves."""
     return KrigingControlPoints._side_resolvable(sid, styp)
 
 
@@ -400,7 +400,7 @@ class KrigingControlPoints:
         self.tied_nodes: list[int] = []
         #: Tied contacts :meth:`addTiedPoints` could not follow, as
         #: :class:`~HBMToolbox.Tools.report.Skip` records: a side whose type
-        #: (SSTYP 5-7, a box, ...) is not resolved here. The kriged parts are
+        #: (SURFATYP 5-7, a box, ...) is not resolved here. The kriged parts are
         #: then not held to that contact's partner, and nothing else would say so.
         self.skipped: list = []
         if initial is not None or current is not None:
@@ -479,7 +479,7 @@ class KrigingControlPoints:
             return np.asarray([getter(n) for n in ids], dtype=np.float64)
         return np.asarray([source[n] for n in ids], dtype=np.float64)
 
-    #: ``*CONTACT`` SSTYP/MSTYP code -> the entity kind the side's id selects.
+    #: ``*CONTACT`` SURFATYP/SURFBTYP code -> the entity kind the side's id selects.
     _CONTACT_SIDE = {0: "segment_set", 1: "shell_set", 2: "part_set",
                      3: "part", 4: "node_set"}
 
@@ -535,7 +535,7 @@ class KrigingControlPoints:
         ``deck`` and their current (deformed) coordinates from ``current`` -- so the
         kriged parts follow the motion of the master surface they are tied to.
 
-        The slave/master sides are resolved from the contact's SSTYP/MSTYP codes
+        The slave/master sides are resolved from the contact's SURFATYP/SURFBTYP codes
         (node set, part, part set, shell-element set or segment set). Returns
         ``self``; the master node ids used are kept on :attr:`tied_nodes`.
 
@@ -563,21 +563,22 @@ class KrigingControlPoints:
             if not (isinstance(kw, ContactKeyword) and "TIED" in kw.name.upper()):
                 continue
             name = _contact_label(kw)
-            ssid, sstyp, msid, mstyp = (graph.value(kw[f])        # &parameters by value
-                                        for f in ("ssid", "sstyp", "msid", "mstyp"))
-            if not self._side_resolvable(ssid, sstyp):
-                self.skipped.append(Skip(name, f"tied SURFA side (SSTYP {kw['sstyp']}) "
+            surfa, surfatyp, surfb, surfbtyp = (
+                graph.value(kw[f])        # &parameters by value
+                for f in ("surfa", "surfatyp", "surfb", "surfbtyp"))
+            if not self._side_resolvable(surfa, surfatyp):
+                self.skipped.append(Skip(name, f"tied SURFA side (SURFATYP {kw['surfatyp']}) "
                                                "not resolved: its nodes are unknown"))
                 continue
-            slaves = self._contact_side_nodes(graph, ssid, sstyp)
+            slaves = self._contact_side_nodes(graph, surfa, surfatyp)
             relevant = sorted(slaves & kriged)
             if not relevant:
                 continue
-            if not self._side_resolvable(msid, mstyp):
+            if not self._side_resolvable(surfb, surfbtyp):
                 self.skipped.append(Skip(name, f"ties kriged nodes to a SURFB side "
-                                               f"(MSTYP {kw['mstyp']}) not resolved here"))
+                                               f"(SURFBTYP {kw['surfbtyp']}) not resolved here"))
                 continue
-            master_ids = sorted(self._contact_side_nodes(graph, msid, mstyp))
+            master_ids = sorted(self._contact_side_nodes(graph, surfb, surfbtyp))
             if not master_ids:
                 continue
             master_xyz = graph.node_coordinates_of(master_ids)
@@ -2568,7 +2569,7 @@ class KrigingInterpolator:
         self._enforce_contacts = False
         #: Contacts :meth:`enforceContacts` could not enforce, as
         #: :class:`~HBMToolbox.Tools.report.Skip` records (a side type not
-        #: resolved here: SSTYP 5-7, a box, ...), filled when the surfaces are built.
+        #: resolved here: SURFATYP 5-7, a box, ...), filled when the surfaces are built.
         self.contacts_skipped: list = []
         self._contact_opts: dict[str, float] = {}
         self._contact_reference = None
@@ -2956,7 +2957,7 @@ class KrigingInterpolator:
             thicknesses :class:`~HBMToolbox.Tools.PenetrationChecker` measures a
             contact at: the shell thickness (or beam diameter; 0 for a solid node)
             of the node and, for the facet, the mean of its corners', each with the
-            card's ``SST`` / ``MST`` override and ``SFST`` / ``SFMT`` scale of its
+            card's ``SAST`` / ``SBST`` override and ``SFSAT`` / ``SFSBT`` scale of its
             side; a solid's free face is 0. A morph that resolved its contacts then
             leaves no penetration for that checker to report. Fixed at the start,
             like the initial gap.
@@ -3099,8 +3100,8 @@ class KrigingInterpolator:
         A contact card is read as :class:`~HBMToolbox.Tools.penetration.PenetrationChecker`
         reads it (``&parameters`` by value, the same side forms): a side is a part,
         a part set, a shell / segment / node set, or -- as a body model's one big
-        contact is usually written -- every part (a blank SSID on a single surface,
-        SSTYP / MSTYP 5), every part but an exempted set (6) or a
+        contact is usually written -- every part (a blank SURFA on a single surface,
+        SURFATYP / SURFBTYP 5), every part but an exempted set (6) or a
         ``*SET_PART_TREE`` branch (7).
 
         Two-sided contacts: kriged nodes on either side are projected onto the
@@ -3211,20 +3212,21 @@ class KrigingInterpolator:
             if only is not None and id(kw) not in only:
                 continue
             card = _Card(kw, graph)                          # &parameters by value
-            ssid, sstyp, msid, mstyp = (card[f] for f in ("ssid", "sstyp", "msid", "mstyp"))
-            # An unresolved &parameter reads as None but is not blank: kw["msid"] says
+            surfa, surfatyp, surfb, surfbtyp = (
+                card[f] for f in ("surfa", "surfatyp", "surfb", "surfbtyp"))
+            # An unresolved &parameter reads as None but is not blank: kw["surfb"] says
             # which. A blank SURFB is the single-surface form -- unless SURFBTYP is 5.
-            two_sided = checker._two_sided(card) or (msid is None and kw["msid"] is not None)
+            two_sided = checker._two_sided(card) or (surfb is None and kw["surfb"] is not None)
             # ... and a blank SURFA of the single-surface form is every part, which an
             # unresolved one is not: it names a side this cannot find
-            all_parts = not two_sided and not checker._defined(kw["ssid"])
+            all_parts = not two_sided and not checker._defined(kw["surfa"])
             a_parts, a_nodes, a_ok = ((None, set(), False)
-                                      if ssid is None and kw["ssid"] is not None
-                                      else side(ssid, sstyp, all_parts))
+                                      if surfa is None and kw["surfa"] is not None
+                                      else side(surfa, surfatyp, all_parts))
             b_parts, b_nodes, b_ok = ((None, set(), True) if not two_sided
-                                      else side(msid, mstyp))
+                                      else side(surfb, surfbtyp))
             unresolved = [f"{name} (type {typ})" for name, ok, typ in
-                          (("SURFA", a_ok, sstyp), ("SURFB", b_ok, mstyp)) if not ok]
+                          (("SURFA", a_ok, surfatyp), ("SURFB", b_ok, surfbtyp)) if not ok]
             if unresolved:
                 self.contacts_skipped.append(Skip(
                     _contact_label(kw), f"{' and '.join(unresolved)} not resolved here: "
@@ -3232,10 +3234,10 @@ class KrigingInterpolator:
                 continue
 
             if two_sided:
-                s_thk, m_thk = (card["sst"], card["sfst"]), (card["mst"], card["sfmt"])
+                s_thk, m_thk = (card["sast"], card["sfsat"]), (card["sbst"], card["sfsbt"])
                 for own, own_parts, own_id, own_typ, opp, opp_parts, opp_id, opp_typ in (
-                    (a_nodes, a_parts, ssid, sstyp, b_nodes, b_parts, msid, mstyp),
-                    (b_nodes, b_parts, msid, mstyp, a_nodes, a_parts, ssid, sstyp),
+                    (a_nodes, a_parts, surfa, surfatyp, b_nodes, b_parts, surfb, surfbtyp),
+                    (b_nodes, b_parts, surfb, surfbtyp, a_nodes, a_parts, surfa, surfatyp),
                 ):
                     slaves = sorted(own & kriged)
                     if not slaves:
@@ -3272,7 +3274,7 @@ class KrigingInterpolator:
                 masters = [p for p in a_parts or () if p not in kriged_parts]
                 facets = self._part_facets(masters) if (slaves and masters) else None
                 tris, orient = detached(*facets) if facets else ([], None)
-                thk = (card["sst"], card["sfst"])
+                thk = (card["sast"], card["sfsat"])
                 if len(tris):
                     surf = _MasterSurface(tris, orient)
                     if thick:

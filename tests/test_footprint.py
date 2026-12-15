@@ -75,7 +75,7 @@ def test_parts_materials_sections_and_bulk_blocks_their_parts() -> None:
 
 def test_contacts_constraints_and_boundaries_what_they_name() -> None:
     deck = _deck()
-    # SSTYP 0: segment set 10; MSTYP 2: part set 8 = part 2
+    # SURFATYP 0: segment set 10; SURFBTYP 2: part set 8 = part 2
     assert _of(deck, "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE")[:2] == ([5, 6, 7, 8], [2])
     assert _of(deck, "*BOUNDARY_SPC_SET")[0] == [1, 2, 3]
     assert _of(deck, "*BOUNDARY_SPC_NODE")[0] == [5]

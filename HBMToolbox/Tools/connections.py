@@ -82,7 +82,7 @@ from .report import CheckReport
 
 _NO_NODES = np.empty(0, dtype=np.int64)
 
-#: SSTYP / MSTYP codes that name a side by the parts it takes in or leaves out
+#: SURFATYP / SURFBTYP codes that name a side by the parts it takes in or leaves out
 #: (see :meth:`ConnectionAudit._part_form`).
 _PART_FORMS = frozenset({5, 6, 7})
 
@@ -177,9 +177,9 @@ class ConnectionAudit:
     def _surfaces(self, kw, report: ConnectionReport) -> None:
         name = PenetrationChecker._contact_name(kw)
         report.contacts_checked += 1
-        sides = [("SURFA", kw["ssid"], kw["sstyp"])]
+        sides = [("SURFA", kw["surfa"], kw["surfatyp"])]
         if PenetrationChecker._two_sided(kw):
-            sides.append(("SURFB", kw["msid"], kw["mstyp"]))
+            sides.append(("SURFB", kw["surfb"], kw["surfbtyp"]))
         for label, sid, styp in sides:
             code = int(self.deck.graph.value(styp) or 0)
             if isinstance(sid, ParameterRef):
@@ -206,7 +206,7 @@ class ConnectionAudit:
                     f"{label} {kind.replace('_', ' ')} {int(sid)} holds no nodes"))
 
     def _part_form(self, name, label, sid, code, report: ConnectionReport) -> None:
-        """The sides named by what they include or leave out, SSTYP 5 to 7.
+        """The sides named by what they include or leave out, SURFATYP 5 to 7.
 
         5 is every non-spot-weld part (SURFA ignored), 6 every non-spot-weld part
         outside the exempted part set, 7 the parts of a ``*SET_PART_TREE`` branch
@@ -296,10 +296,10 @@ class ConnectionAudit:
         if not PenetrationChecker._two_sided(kw):
             return None
         value = self.deck.graph.value
-        kind = KrigingControlPoints._CONTACT_SIDE.get(int(value(kw["sstyp"]) or 0))
-        tracked = ([] if kind is None or not PenetrationChecker._defined(kw["ssid"])
-                   else self._surface_nodes(kind, int(value(kw["ssid"]) or 0)).tolist())
-        reference = self._reference(kw["msid"], kw["mstyp"])
+        kind = KrigingControlPoints._CONTACT_SIDE.get(int(value(kw["surfatyp"]) or 0))
+        tracked = ([] if kind is None or not PenetrationChecker._defined(kw["surfa"])
+                   else self._surface_nodes(kind, int(value(kw["surfa"]) or 0)).tolist())
+        reference = self._reference(kw["surfb"], kw["surfbtyp"])
         if not tracked or reference is None:
             return None
         segments = reference.segments
@@ -315,13 +315,13 @@ class ConnectionAudit:
         distance = np.abs(signed)
 
         thickness = self._sides.thickness
-        sast, sbst = kw["sst"], kw["mst"]
+        sast, sbst = kw["sast"], kw["sbst"]
         # A node off the shells has thickness 0 ("for solid elements, the node
         # thickness is zero"), and SAST / SFSA are the shells' -- a positive SAST
         # does not thicken a solid's node or a spot weld's.
         node_t, on_shell = thickness.of_nodes_resolved(tracked)
         node_t = np.where(on_shell,
-                          PenetrationChecker._contact_thk(node_t, sast, kw["sfst"]), 0.0)
+                          PenetrationChecker._contact_thk(node_t, sast, kw["sfsat"]), 0.0)
         # A shell segment's thickness is its corners'; a solid face's is its
         # element's volume over its own area (R16 *CONTACT, Remark 4).
         corners = segments.shape[1] - (segments[:, 3] == segments[:, 2])
@@ -336,7 +336,7 @@ class ConnectionAudit:
         on_solid = np.isfinite(reference.thickness) & ~on_shell
         segment_t = np.where(on_solid, np.nan_to_num(reference.thickness),
                              PenetrationChecker._contact_thk(
-                                 corner_t.sum(axis=1) / corners, sbst, kw["sfmt"]))
+                                 corner_t.sum(axis=1) / corners, sbst, kw["sfsbt"]))
         # A stated SBST replaces the segment's own thickness, so an unknown one
         # costs nothing there.
         known = (on_shell | np.isfinite(reference.thickness))[segment] \

@@ -109,10 +109,10 @@ _OPTIONAL_CARDS = [
 
 _CARDS = [
     Card(
-        Field("ssid", int, 10), Field("msid", int, 10),
-        Field("sstyp", int, 10), Field("mstyp", int, 10),
-        Field("sboxid", int, 10), Field("mboxid", int, 10),
-        Field("spr", int, 10), Field("mpr", int, 10),
+        Field("surfa", int, 10), Field("surfb", int, 10),
+        Field("surfatyp", int, 10), Field("surfbtyp", int, 10),
+        Field("saboxid", int, 10), Field("sbboxid", int, 10),
+        Field("sapr", int, 10), Field("sbpr", int, 10),
     ),
     Card(
         Field("fs", float, 10), Field("fd", float, 10),
@@ -121,9 +121,9 @@ _CARDS = [
         Field("bt", float, 10), Field("dt", float, 10),
     ),
     Card(
-        Field("sfs", float, 10), Field("sfm", float, 10),
-        Field("sst", float, 10), Field("mst", float, 10),
-        Field("sfst", float, 10), Field("sfmt", float, 10),
+        Field("sfsa", float, 10), Field("sfsb", float, 10),
+        Field("sast", float, 10), Field("sbst", float, 10),
+        Field("sfsat", float, 10), Field("sfsbt", float, 10),
         Field("fsf", float, 10), Field("vsf", float, 10),
     ),
 ]

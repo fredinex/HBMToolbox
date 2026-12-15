@@ -84,17 +84,18 @@
    "isym": 0,
    "lcidab": 0,
    "maxpar": 1.025,
-   "mpr": 0,
    "penchk": 0,
    "pstiff": 0,
    "q2tri": 0,
    "region": 0,
+   "sapr": 0,
    "sbopt": 2,
-   "sfm": 1.0,
-   "sfmt": 1.0,
+   "sbpr": 0,
    "sfnbr": 0.0,
-   "sfs": 1.0,
-   "sfst": 1.0,
+   "sfsa": 1.0,
+   "sfsat": 1.0,
+   "sfsb": 1.0,
+   "sfsbt": 1.0,
    "sharec": 0,
    "shledg": 0,
    "shloff": 0.0,
@@ -104,7 +105,6 @@
    "snlog": 0,
    "sofscl": 0.1,
    "soft": 0,
-   "spr": 0,
    "srnde": 0,
    "ssftyp": 0,
    "swtpr": 0,
@@ -115,6 +115,10 @@
    "vc": 0.0,
    "vdc": 0.0,
    "vsf": 1.0
+  },
+  "*CONTACT_FORCE_TRANSDUCER": {
+   "sapr": 0,
+   "sbpr": 0
   },
   "*CONTROL_2D_REMESHING_REGION": {
    "par1": 0.0,
@@ -2322,8 +2326,8 @@
  },
  "manual": {
   "extracted": "2026-12-15",
-  "fields": 1891,
-  "keywords": 214,
+  "fields": 1893,
+  "keywords": 215,
   "sources": [
    "LS-DYNA_Manual_Vol_II_R16.pdf",
    "LS-DYNA_Manual_Vol_I_R16.pdf"
@@ -2333,8 +2337,8 @@
    "default stated by the variable list": 168,
    "dropped: same field, different defaults on several cards": 7,
    "field default not a plain number": 55,
-   "matched cards": 548,
-   "mismatched: no card of ours has these fields": 230,
+   "matched cards": 549,
+   "mismatched: no card of ours has these fields": 229,
    "skipped: ambiguous alignment": 24,
    "skipped: ambiguous alignment (variable/type rows differ)": 52,
    "skipped: card not in the Card Summary": 32,
@@ -2343,7 +2347,7 @@
    "skipped: no Variable/Type rows": 7,
    "skipped: no keyword in page header (restart data etc.)": 44,
    "tables": 3880,
-   "unmatched cards": 3173
+   "unmatched cards": 3172
   },
   "version": "R16",
   "zero_means_default_fields": 10

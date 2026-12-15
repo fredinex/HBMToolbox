@@ -941,7 +941,7 @@ node is matched to the nearest node of the contact's **master** surface, and tha
 master node becomes a control point -- initial position from the model, current
 from the target. So a part that hangs off the surrounding structure by a tied
 contact rather than a merged mesh still follows it. Both sides are resolved from
-the contact's ``SSTYP``/``MSTYP`` codes, so node sets, parts, part sets, shell-element
+the contact's ``SURFATYP``/``SURFBTYP`` codes, so node sets, parts, part sets, shell-element
 sets and segment sets all work.
 
 This matters because ``addMeshedPoints`` finds nothing for such a part: it shares
@@ -978,11 +978,11 @@ surface as soon as the prescribed motion alone no longer presses it into it.
 The contact cards are read as :class:`~HBMToolbox.Tools.PenetrationChecker` reads
 them, ``&parameters`` by value. A side may be a part, a part set, a shell, segment or
 node set, or -- the way a body model's one big contact is usually written -- every
-part: a blank ``SSID`` on a single surface, ``SSTYP``/``MSTYP`` 5, 6 (all but an
+part: a blank ``SURFA`` on a single surface, ``SURFATYP``/``SURFBTYP`` 5, 6 (all but an
 exempted part set) or 7 (a ``*SET_PART_TREE`` branch). On a single surface the kriged
 parts of the side are held off its other parts. A solid master contributes its free
 faces, tetrahedra (four or ten nodes, either layout) and wedges included. A side
-that does not resolve (an undefined branch, or an ``SSID`` that names a
+that does not resolve (an undefined branch, or an ``SURFA`` that names a
 ``&parameter`` the deck does not define -- that is not the blank of every part) is
 listed in ``contacts_skipped``.
 
@@ -1035,7 +1035,7 @@ its free border -- there is no side: a node that passes the rim is not in contac
 unless it comes within its required gap of it, and one that was held and slides
 off the rim is released. The required gap includes the contact thickness: half the
 node's and half the facet's are added to ``offset`` -- shell thickness or beam
-diameter, the card's ``SST`` / ``MST`` override and ``SFST`` / ``SFMT`` scale of
+diameter, the card's ``SAST`` / ``SBST`` override and ``SFSAT`` / ``SFSBT`` scale of
 each side, 0 for a solid -- so :class:`~HBMToolbox.Tools.PenetrationChecker`, which measures at the
 contact thicknesses, then finds nothing left. ``thickness=False``
 (``--noContactThickness``) holds the nodes on the mid-surfaces instead.

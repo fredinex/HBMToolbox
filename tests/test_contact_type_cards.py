@@ -137,7 +137,7 @@ def test_a_block_that_ends_before_its_card_4_is_not_padded() -> None:
 
 def test_a_contact_made_in_code_writes_its_card_4() -> None:
     contact = ContactKeyword("*CONTACT_TIEBREAK_SURFACE_TO_SURFACE",
-                             {"ssid": 1, "msid": 2, "nfls": 5.0, "sfls": 4.0})
+                             {"surfa": 1, "surfb": 2, "nfls": 5.0, "sfls": 4.0})
     lines = contact.write()
     assert len(lines) == 5
     assert lines[4].startswith(f"{5.0:>10}{4.0:>10}")

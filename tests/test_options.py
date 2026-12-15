@@ -21,7 +21,7 @@ def test_interpolation_ityp_is_node_or_node_set() -> None:
 
 
 def test_contact_sstyp_lists_the_set_types() -> None:
-    options = dict(documented_options("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", "sstyp"))
+    options = dict(documented_options("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", "surfatyp"))
     assert options["2"].startswith("Part set") and options["3"] == "Part ID"
 
 

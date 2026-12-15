@@ -95,12 +95,12 @@ def test_a_tied_contact_with_an_unresolved_side_is_reported() -> None:
     model = read_string(_TIED)
     cp = KrigingControlPoints().addTiedPoints(model, [5], model.graph)
     assert cp.tied_nodes == []
-    assert "SSTYP 5" in cp.skipped[0].why
+    assert "SURFATYP 5" in cp.skipped[0].why
 
 
 def test_an_unresolved_surfb_is_not_mistaken_for_a_single_surface() -> None:
-    """An MSTYP that does not resolve (a part tree branch the deck does not define;
-    MSTYP 5 is resolved now) must not read as a blank SURFB, a self contact."""
+    """An SURFBTYP that does not resolve (a part tree branch the deck does not define;
+    SURFBTYP 5 is resolved now) must not read as a blank SURFB, a self contact."""
     tied = "*CONTACT_TIED_SURFACE_TO_SURFACE\n         5         4         5         3\n"
     text = _TIED.replace(tied,
                          "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE\n"

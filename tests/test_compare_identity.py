@@ -143,14 +143,14 @@ def test_the_heuristic_remains_for_a_keyword_the_registry_has_no_declaration_for
 # -- *CONTACT_..._ID --------------------------------------------------------------- #
 
 _CONTACT = ("*CONTACT_AUTOMATIC_SINGLE_SURFACE{option}\n{heading}"
-            "{ssid:>10}         0         0         0         0         0         0         0\n"
+            "{surfa:>10}         0         0         0         0         0         0         0\n"
             "         0         0         0         0         0         0         0         0\n")
 
 
-def _contact(option: str = "", cid: int | None = None, ssid: int = 3,
+def _contact(option: str = "", cid: int | None = None, surfa: int = 3,
              heading: str = "") -> str:
     head = "" if cid is None else f"{cid:>10}{heading}\n"
-    return _CONTACT.format(option=option, heading=head, ssid=ssid)
+    return _CONTACT.format(option=option, heading=head, surfa=surfa)
 
 
 def test_a_contact_that_gained_the_id_option_is_one_entity() -> None:
@@ -167,17 +167,17 @@ def test_a_contact_that_lost_the_id_option_is_one_entity() -> None:
 
 
 def test_a_contact_that_gained_an_id_and_changed_a_field() -> None:
-    report = _diffs(_contact(ssid=3), _contact("_ID", 7, ssid=4))
+    report = _diffs(_contact(surfa=3), _contact("_ID", 7, surfa=4))
     fields = _fields(report)
     assert ("changed", "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID 7", "cid") in fields
-    assert any(d.field == "values.ssid" and (d.old, d.new) == (3, 4)
+    assert any(d.field == "values.surfa" and (d.old, d.new) == (3, 4)
                for d in report.differences)
     assert not [d for d in report.differences if d.kind in ("added", "removed")]
 
 
 def test_contacts_gaining_the_id_in_another_order_meet_their_counterparts() -> None:
-    old = _contact(ssid=3) + _contact(ssid=4)
-    new = _contact("_ID", 8, ssid=4) + _contact("_ID", 7, ssid=3)
+    old = _contact(surfa=3) + _contact(surfa=4)
+    new = _contact("_ID", 8, surfa=4) + _contact("_ID", 7, surfa=3)
     report = _diffs(old, new)
     assert sorted(_fields(report)) == [
         ("changed", "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID 7", "cid"),

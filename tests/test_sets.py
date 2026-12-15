@@ -323,7 +323,7 @@ def test_a_reduction_trims_a_branch_and_keeps_the_contact_naming_it() -> None:
     branches = {kw.sid: kw.components.tolist() for kw in out.filter("*SET_PART_TREE")}
     assert branches == {7: [-1, 8], 8: [-2]}           # 9 held only part 3: gone
     contacts = [kw for kw in out.keywords if kw.name.startswith("*CONTACT")]
-    assert [int(kw["ssid"]) for kw in contacts] == [7]  # its contact with it
+    assert [int(kw["surfa"]) for kw in contacts] == [7]  # its contact with it
     assert not out.validate().dangling
 
 

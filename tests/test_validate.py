@@ -139,7 +139,7 @@ def _deck(*blocks: str):
 
 
 def test_a_contact_naming_an_undefined_part_set_is_dangling() -> None:
-    """SSTYP = 2: SSID is a part set, and part set 7 is not in the deck."""
+    """SURFATYP = 2: SURFA is a part set, and part set 7 is not in the deck."""
     report = _deck("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE\n" + _c10(7, 3, 2, 3)).validate()
     assert [(d.category, d.referrer, d.kind, d.missing_id) for d in report.dangling] == [
         ("contact_automatic_surface_to_surface", "#1", "part_set", 7)]

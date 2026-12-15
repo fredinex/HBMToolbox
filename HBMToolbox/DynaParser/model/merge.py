@@ -653,7 +653,7 @@ def _spans_both(deck, label: str) -> list[ScopeWarning]:
     """Contact sides and sets of ``deck`` that mean "all parts".
 
     After a merge they take in the other model's parts too: a contact side of
-    SSTYP / MSTYP 5 (every non-spot-weld part) or 6 (all but an exempted part
+    SURFATYP / SURFBTYP 5 (every non-spot-weld part) or 6 (all but an exempted part
     set), a blank SURFA on a single-surface contact (a blank SURFB, and SURFB
     not of type 5), ``*SET_PART_ALL``-like sets, and a ``*SET_*_GENERAL`` with an
     ``ALL`` (or ``NALL``) option card.
@@ -677,14 +677,14 @@ def _spans_both(deck, label: str) -> list[ScopeWarning]:
             values = getattr(kw, "values", None)
             if not isinstance(values, dict):
                 continue
-            ssid, msid = num(values.get("ssid")) or 0, num(values.get("msid")) or 0
-            sstyp, mstyp = num(values.get("sstyp")), num(values.get("mstyp"))
-            for side, styp in (("SURFA", sstyp), ("SURFB", mstyp)):
+            surfa, surfb = num(values.get("surfa")) or 0, num(values.get("surfb")) or 0
+            surfatyp, surfbtyp = num(values.get("surfatyp")), num(values.get("surfbtyp"))
+            for side, styp in (("SURFA", surfatyp), ("SURFB", surfbtyp)):
                 if styp == 5:
                     warn(kw, f"{side} type 5: every non-spot-weld part")
                 elif styp == 6:
                     warn(kw, f"{side} type 6: every part but an exempted part set")
-            if not msid and mstyp != 5 and not ssid and sstyp not in (5, 6):
+            if not surfb and surfbtyp != 5 and not surfa and surfatyp not in (5, 6):
                 warn(kw, "blank SURFA on a single-surface contact: every part")
         elif isinstance(kw, _SetGeneralBase):
             if any(str(e.option).upper() in ("ALL", "NALL") for e in kw.entries):

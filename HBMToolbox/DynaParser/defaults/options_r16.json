@@ -531,50 +531,6 @@
      "Ignore the thickness of both sides"
     ]
    ],
-   "mpr": [
-    [
-     "0",
-     "Do not include"
-    ],
-    [
-     "1",
-     "SURFB side forces included"
-    ],
-    [
-     "2",
-     "Same as 1, but also allows for SURFB nodes to be written…"
-    ]
-   ],
-   "mstyp": [
-    [
-     "0",
-     "Segment set ID"
-    ],
-    [
-     "1",
-     "Shell element set ID"
-    ],
-    [
-     "2",
-     "Part set ID"
-    ],
-    [
-     "3",
-     "Part ID"
-    ],
-    [
-     "5",
-     "Include all non-spot-weld parts (SURFB field is ignored)"
-    ],
-    [
-     "6",
-     "Part set ID for exempted parts"
-    ],
-    [
-     "7",
-     "Branch ID"
-    ]
-   ],
    "pstiff": [
     [
      "0",
@@ -611,6 +567,20 @@
      "On for all shell segments of material type 34"
     ]
    ],
+   "sapr": [
+    [
+     "0",
+     "Do not include"
+    ],
+    [
+     "1",
+     "SURFA side forces included"
+    ],
+    [
+     "2",
+     "Same as 1 but also allows for SURFA nodes to be written as…"
+    ]
+   ],
    "sbopt": [
     [
      "1",
@@ -631,6 +601,20 @@
     [
      "5",
      "Do options 3 and 4 (not recommended when using DEPTH = 5…"
+    ]
+   ],
+   "sbpr": [
+    [
+     "0",
+     "Do not include"
+    ],
+    [
+     "1",
+     "SURFB side forces included"
+    ],
+    [
+     "2",
+     "Same as 1, but also allows for SURFB nodes to be written…"
     ]
    ],
    "sfnbr": [
@@ -735,20 +719,6 @@
      "Special contact algorithm to handle sheet blank edge…"
     ]
    ],
-   "spr": [
-    [
-     "0",
-     "Do not include"
-    ],
-    [
-     "1",
-     "SURFA side forces included"
-    ],
-    [
-     "2",
-     "Same as 1 but also allows for SURFA nodes to be written as…"
-    ]
-   ],
    "srnde": [
     [
      "0",
@@ -777,7 +747,7 @@
      "Use the smaller of the SSF values"
     ]
    ],
-   "sstyp": [
+   "surfatyp": [
     [
      "0",
      "Segment set ID for surface-to-surface contact"
@@ -801,6 +771,36 @@
     [
      "5",
      "Include all non-spot-weld parts (SURFA field is ignored)"
+    ],
+    [
+     "6",
+     "Part set ID for exempted parts"
+    ],
+    [
+     "7",
+     "Branch ID"
+    ]
+   ],
+   "surfbtyp": [
+    [
+     "0",
+     "Segment set ID"
+    ],
+    [
+     "1",
+     "Shell element set ID"
+    ],
+    [
+     "2",
+     "Part set ID"
+    ],
+    [
+     "3",
+     "Part ID"
+    ],
+    [
+     "5",
+     "Include all non-spot-weld parts (SURFB field is ignored)"
     ],
     [
      "6",
@@ -875,6 +875,104 @@
     [
      "1",
      "Soft constraint formulation The soft constraint may be…"
+    ]
+   ]
+  },
+  "*CONTACT_FORCE_TRANSDUCER": {
+   "sapr": [
+    [
+     "0",
+     "Do not include"
+    ],
+    [
+     "1",
+     "SURFA side forces included"
+    ],
+    [
+     "2",
+     "Same as 1 but also allows for SURFA nodes to be written as…"
+    ]
+   ],
+   "sbpr": [
+    [
+     "0",
+     "Do not include"
+    ],
+    [
+     "1",
+     "SURFB side forces included"
+    ],
+    [
+     "2",
+     "Same as 1, but also allows for SURFB nodes to be written…"
+    ]
+   ],
+   "surfatyp": [
+    [
+     "0",
+     "Segment set ID"
+    ],
+    [
+     "1",
+     "Shell element set ID"
+    ],
+    [
+     "2",
+     "Part set ID"
+    ],
+    [
+     "3",
+     "Part ID"
+    ],
+    [
+     "4",
+     "Node set ID"
+    ],
+    [
+     "5",
+     "Include all (SURFA is ignored)"
+    ],
+    [
+     "6",
+     "Part set ID for exempted parts"
+    ],
+    [
+     "7",
+     "Branch ID"
+    ]
+   ],
+   "surfbtyp": [
+    [
+     "0",
+     "Segment set ID"
+    ],
+    [
+     "1",
+     "Shell element set ID"
+    ],
+    [
+     "2",
+     "Part set ID"
+    ],
+    [
+     "3",
+     "Part ID"
+    ],
+    [
+     "4",
+     "Node set ID"
+    ],
+    [
+     "5",
+     "Include all (SURFB is ignored)"
+    ],
+    [
+     "6",
+     "Part set ID for exempted parts"
+    ],
+    [
+     "7",
+     "Branch ID"
     ]
    ]
   },
@@ -5887,8 +5985,8 @@
  },
  "manual": {
   "extracted": "2026-11-20",
-  "fields": 337,
-  "keywords": 109,
+  "fields": 698,
+  "keywords": 193,
   "sources": [
    "LS-DYNA_Manual_Vol_II_R16.pdf",
    "LS-DYNA_Manual_Vol_I_R16.pdf"
@@ -5896,7 +5994,7 @@
   "statistics": {
    "dropped: two different lists": 9,
    "variable lists of a keyword we do not support": 1344,
-   "variable without a field of ours (skipped)": 223
+   "variable without a field of ours (skipped)": 127
   },
   "version": "R16"
  }

@@ -979,7 +979,7 @@ the seat's definition is dropped; different values are a
 
 **Scope warnings.** Some places mean "all parts" and will, once merged, take in
 the other model too. ``report.spans_both`` lists each, in either deck, with its
-keyword and why: a contact side of SSTYP / MSTYP 5 or 6, a blank SURFA on a
+keyword and why: a contact side of SURFATYP / SURFBTYP 5 or 6, a blank SURFA on a
 single-surface contact, a ``*SET_*_GENERAL`` with an ``ALL`` option. It is a
 warning, not a refusal; the answer is usually to restrict that contact or set to
 the parts of its own model before merging.
@@ -1162,7 +1162,7 @@ truthy when the deck is clean (``report.ok``), carrying two lists:
 
    And every other reference the id registry
    (:mod:`~HBMToolbox.DynaParser.model.ids`) declares: a contact's surfaces (read
-   by their type code -- SSTYP = 2 is a part set), a nodal rigid body's node set,
+   by their type code -- SURFATYP = 2 is a part set), a nodal rigid body's node set,
    a joint's nodes, a ``*MAT_ADD_EROSION``'s material, an element's part. The
    ``category`` is the keyword (``contact_automatic_surface_to_surface``) and the
    ``referrer`` its own id, else its title, else its place among keywords of
@@ -1400,9 +1400,8 @@ them); there is no version switch, and ``report.defaults`` names the source
 (``"R16"``). Only what could be verified is in it:
 
 * the card has to be one of the parser's own cards of that keyword (the manual's
-  variable names and the card's field names agree, in order; a handful of
-  checked renames -- the contact manual's ``SFSA`` for ``sfs`` -- are in
-  ``extract_manual.ALIASES``);
+  variable names and the card's field names agree, in order; checked renames,
+  should there be any, go in ``extract_manual.ALIASES``);
 * the value has to be a plain number (``0``, ``0.0``, ``1.0``, ``-1``, ``1e20``;
   not ``none``, ``see ...``, ``T1`` or a formula). A power of ten whose raised
   exponent the text lost (``1020`` for 10^20) is recovered from the PDF's word

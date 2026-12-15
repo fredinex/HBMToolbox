@@ -216,19 +216,19 @@ def test_a_parameter_reference_is_reported_not_mangled() -> None:
 
 
 # -- dynamic kinds -----------------------------------------------------------
-@pytest.mark.parametrize("sstyp,kind", [(3, ids.PART), (2, ids.PART_SET),
+@pytest.mark.parametrize("surfatyp,kind", [(3, ids.PART), (2, ids.PART_SET),
                                         (4, ids.NODE_SET)])
-def test_contact_surface_kind_follows_its_type_code(sstyp: int, kind: str) -> None:
+def test_contact_surface_kind_follows_its_type_code(surfatyp: int, kind: str) -> None:
     deck = DynaParser.read_string(
         "*KEYWORD\n*CONTACT_AUTOMATIC_SINGLE_SURFACE\n"
-        f"         4         0{sstyp:10d}         0\n*END\n")
+        f"         4         0{surfatyp:10d}         0\n*END\n")
     contact = deck.filter("*CONTACT")[0]
     ids.remap_ids(deck.keywords, ids.offset(100), kinds=[kind])
-    assert contact.values["ssid"] == 104
+    assert contact.values["surfa"] == 104
     # ...and a remap of any other kind leaves it alone
     other = ids.PART if kind != ids.PART else ids.NODE_SET
     ids.remap_ids(deck.keywords, ids.offset(1000), kinds=[other])
-    assert contact.values["ssid"] == 104
+    assert contact.values["surfa"] == 104
 
 
 _FRICTION = (

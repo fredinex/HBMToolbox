@@ -10,8 +10,8 @@ place where, for a defined ``*CONTACT``,
 
 :class:`PenetrationChecker` finds these, resolving the contact thickness properly:
 the geometric shell thickness (:class:`~HBMToolbox.Tools.ShellThickness` -- section /
-element / nodal), then the contact's own optional override (``SST``/``MST``) and scale
-factors (``SFST``/``SFMT``).
+element / nodal), then the contact's own optional override (``SAST``/``SBST``) and scale
+factors (``SFSAT``/``SFSBT``).
 
 Solids and beams take part as LS-DYNA has them. A solid part's surface is the free
 faces of its elements (a thick-shell part's likewise: ``*ELEMENT_TSHELL`` is read
@@ -22,7 +22,7 @@ nearest face, whose normal points out of the element, to a depth of about one
 element below the surface (an overlap deeper than that is found along its rim,
 where the surfaces cross). A beam's nodes have the diameter of its contact
 cylinder (:func:`beam_contact_radius`). A segment set is
-a surface side too, each segment what it is a face of. The ``SST``/``MST`` override
+a surface side too, each segment what it is a face of. The ``SAST``/``SBST`` override
 is the shells' alone, as the manual says; the scale factors are the shells' and the
 beams'. A single-surface contact caps the default shell thickness at 40% of the
 element's shortest edge (R16 ``*CONTROL_CONTACT``, SSTHK).
@@ -39,7 +39,7 @@ Two kinds of finding, apart:
   contact would resolve it. Looked for in every contact checked.
 
 Both two-sided and single-surface / self-contact ``*CONTACT_*`` are handled; tied
-contacts are skipped (they are meant to be coincident). A blank ``MSID`` is what
+contacts are skipped (they are meant to be coincident). A blank ``SURFB`` is what
 marks the single-surface form (R16 SURFB: "EQ.0: SURFB side is not applicable for
 single surface contact types"). A one-way contact -- ``NODES_TO_SURFACE``,
 ``ONE_WAY``, ``BEAMS_TO_SURFACE`` -- checks SURFA's nodes against SURFB and not the
@@ -51,9 +51,9 @@ distinct part of the set).
 
 A side resolves to parts, part sets or shell sets, and also to the *global* forms --
 the ones an HBM's one big contact is usually written with, which name the surface by
-what they exclude rather than by a set: ``SSTYP``/``MSTYP`` 5 ("include all
+what they exclude rather than by a set: ``SURFATYP``/``SURFBTYP`` 5 ("include all
 non-spot-weld parts") and 6 ("part set ID for exempted parts"), a ``*SET_PART_TREE``
-branch (7), and a blank ``SSID`` on a single-surface contact ("includes all parts").
+branch (7), and a blank ``SURFA`` on a single-surface contact ("includes all parts").
 "All" means every part with shells or solids, less the ``*MAT_SPOTWELD`` parts.
 
 A non-automatic ``SURFACE_TO_SURFACE``, ``ONE_WAY_SURFACE_TO_SURFACE`` or
@@ -80,7 +80,7 @@ no radius) enters the half-gap as 0.0, and 0.0 is not a small thickness but no
 answer -- the direction then needs the surfaces to be nearer than ``0.5 * t_master``
 alone before it reports anything, so it under-reports, which is the expensive
 direction to be wrong in. Those nodes are counted into :attr:`~.CheckReport.skipped`
-too, unless an ``SST``/``MST`` override supplies the thickness anyway, in which case
+too, unless an ``SAST``/``SBST`` override supplies the thickness anyway, in which case
 nothing was lost.
 """
 
@@ -172,7 +172,7 @@ def _offsets_by_flag(kw) -> bool:
 
 class _Card:
     """A contact card read with its ``&parameters`` resolved -- an HBM gives
-    its contacts' SSID, SFST or SST through ``*PARAMETER`` as often as not.
+    its contacts' SURFA, SFSAT or SAST through ``*PARAMETER`` as often as not.
     An undefined one reads as blank. Everything but ``card["field"]`` is the
     keyword's own."""
 
@@ -203,9 +203,9 @@ class _PairCard:
         if b is None:                  # the parts against themselves and each other
             self.name = "CONTACT_AUTOMATIC_SINGLE_SURFACE"
         t = 0.0 if thickness is None else float(thickness)
-        self._values = {"ssid": a, "msid": b, "sstyp": None, "mstyp": None,
-                        "sst": t, "mst": t, "sfst": 1.0, "sfmt": 1.0,
-                        "soft": 0, "sboxid": 0, "mboxid": 0}
+        self._values = {"surfa": a, "surfb": b, "surfatyp": None, "surfbtyp": None,
+                        "sast": t, "sbst": t, "sfsat": 1.0, "sfsbt": 1.0,
+                        "soft": 0, "saboxid": 0, "sbboxid": 0}
 
     def __getitem__(self, name: str):
         return self._values[name]
@@ -907,7 +907,7 @@ class PenetrationChecker:
         The contact is an ``*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE`` with
         ``parts_a`` as SURFA and ``parts_b`` as SURFB, whether or not the deck has
         one: both ways, at the parts' own shell thicknesses (``thickness``, if
-        given, is the SST / MST override of both sides), and the crossed edges of
+        given, is the SAST / SBST override of both sides), and the crossed edges of
         either side through the other. ``parts_b`` left out, or the same parts as
         ``parts_a``, is the single-surface form: the parts against themselves and
         each other. A part on both sides is in both, as in a real contact.
@@ -960,13 +960,13 @@ class PenetrationChecker:
             if self._two_sided(card):
                 if parts_b is None:
                     continue
-                s = set(self._side_parts(card["ssid"], card["sstyp"]) or ())
-                m = set(self._side_parts(card["msid"], card["mstyp"]) or ())
+                s = set(self._side_parts(card["surfa"], card["surfatyp"]) or ())
+                m = set(self._side_parts(card["surfb"], card["surfbtyp"]) or ())
                 if (a & s and b & m) or (a & m and b & s):
                     found.append(kw)
             else:
-                every = not self._defined(card["ssid"])
-                side = set(self._side_parts(card["ssid"], card["sstyp"], every) or ())
+                every = not self._defined(card["surfa"])
+                side = set(self._side_parts(card["surfa"], card["surfatyp"], every) or ())
                 if a & side and b & side:
                     found.append(kw)
         return found
@@ -981,11 +981,11 @@ class PenetrationChecker:
         # triangulate: a two-sided contact stays two-sided even if a side yields no
         # facets (a solid part, a node set) -- it is then skipped, not quietly
         # re-read as a self-contact of the other side. R16 SURFB: "EQ.0: SURFB side
-        # is not applicable for single surface contact types" -- a blank MSID is
+        # is not applicable for single surface contact types" -- a blank SURFB is
         # exactly the single-surface signature.
         if self._two_sided(kw):
-            s_nodes, s_surf = self._side(kw["ssid"], kw["sstyp"])
-            m_nodes, m_surf = self._side(kw["msid"], kw["mstyp"])
+            s_nodes, s_surf = self._side(kw["surfa"], kw["surfatyp"])
+            m_nodes, m_surf = self._side(kw["surfb"], kw["surfbtyp"])
             if not (len(s_nodes) and len(m_nodes)):
                 report.skip(name, "a side could not be resolved")
                 return
@@ -998,19 +998,19 @@ class PenetrationChecker:
                 return
             report.contacts_checked += 1
             self._note_limits(kw, name, report, (
-                *(self._side_parts(kw["ssid"], kw["sstyp"]) or ()),
-                *(self._side_parts(kw["msid"], kw["mstyp"]) or ())))
+                *(self._side_parts(kw["surfa"], kw["surfatyp"]) or ()),
+                *(self._side_parts(kw["surfb"], kw["surfbtyp"]) or ())))
             # A node on both sides (a merged boundary, or SURFB of every part with
             # SURFA's among them) is still tested, but not against the facets of
             # its own neighbourhood on the other side: that is the same mesh.
-            s_thk, m_thk = (kw["sst"], kw["sfst"]), (kw["mst"], kw["sfmt"])
+            s_thk, m_thk = (kw["sast"], kw["sfsat"]), (kw["sbst"], kw["sfsbt"])
             self._direction(s_nodes, m_surf, name, s_thk, m_thk, tol, report,
                             shared_rings=neighbor_rings)
             if not one_way:
                 self._direction(m_nodes, s_surf, name, m_thk, s_thk, tol, report,
                                 shared_rings=neighbor_rings)
-            s_parts = self._side_parts(kw["ssid"], kw["sstyp"])
-            m_parts = self._side_parts(kw["msid"], kw["mstyp"])
+            s_parts = self._side_parts(kw["surfa"], kw["surfatyp"])
+            m_parts = self._side_parts(kw["surfb"], kw["surfbtyp"])
             self._record_solid_sides(name, s_parts, m_parts)
             hot = self._hot_nodes(s_surf, m_surf)
             self._intersections(self._crossing_edges(s_surf, s_parts), m_surf,
@@ -1022,8 +1022,8 @@ class PenetrationChecker:
             # may penetrate *any* facet of it -- including of its own part. A blank
             # SURFA is not "no side": R16 SURFA "EQ.0: Includes all parts in the
             # case of single surface contact types" -- the global contact.
-            all_parts = not self._defined(kw["ssid"])
-            nodes, surf = self._side(kw["ssid"], kw["sstyp"], all_parts=all_parts)
+            all_parts = not self._defined(kw["surfa"])
+            nodes, surf = self._side(kw["surfa"], kw["surfatyp"], all_parts=all_parts)
             edges = _edge_mode(kw)
             if not len(nodes):
                 report.skip(name, "a side could not be resolved")
@@ -1032,9 +1032,9 @@ class PenetrationChecker:
                 report.skip(name, "no facets on a side")
                 return
             report.contacts_checked += 1
-            parts = self._side_parts(kw["ssid"], kw["sstyp"], all_parts)
+            parts = self._side_parts(kw["surfa"], kw["surfatyp"], all_parts)
             self._note_limits(kw, name, report, parts)
-            thk = (kw["sst"], kw["sfst"])
+            thk = (kw["sast"], kw["sfsat"])
             if edges != "edges only":
                 self._direction(nodes, surf, name, thk, thk, tol, report,
                                 rings=neighbor_rings)
@@ -1161,7 +1161,7 @@ class PenetrationChecker:
                 reasons.append("SOFT=2 segment thickness and edges")
         except KeyError:
             pass
-        if any(self._number(kw[f]) > 0 for f in ("sboxid", "mboxid")):
+        if any(self._number(kw[f]) > 0 for f in ("saboxid", "sbboxid")):
             reasons.append("contact box")
         for pid in dict.fromkeys(parts or ()):
             part = self.graph.parts.get(pid)
@@ -1204,17 +1204,17 @@ class PenetrationChecker:
         """Whether a contact has a SURFB side: a SURFB id, or ``SURFBTYP`` 5, whose
         id "is ignored" -- all non-spot-weld parts, blank or not."""
         try:
-            every = int(kw["mstyp"] or 0) == 5
+            every = int(kw["surfbtyp"] or 0) == 5
         except (TypeError, ValueError):
             every = False
-        return cls._defined(kw["msid"]) or every
+        return cls._defined(kw["surfb"]) or every
 
     @staticmethod
     def _defined(sid) -> bool:
         """True if a contact side names a set / part at all.
 
-        Nothing more: a blank ``MSID`` marks the single-surface form, but a blank
-        ``SSID`` on such a contact means *every part*, not "no side" -- so this is a
+        Nothing more: a blank ``SURFB`` marks the single-surface form, but a blank
+        ``SURFA`` on such a contact means *every part*, not "no side" -- so this is a
         test of the field, and what a blank means is the caller's business.
         """
         if isinstance(sid, ParameterRef):
@@ -1414,7 +1414,7 @@ class PenetrationChecker:
         AUTOMATIC_GENERAL(_INTERIOR) and ERODING_SINGLE_SURFACE "the default contact
         thickness is taken as the smaller of two values, namely: shell thickness,
         and 40% of the minimum edge length" -- unless SSTHK = 1 or the contact is
-        SOFT = 2. A stated SST replaces the default outright, so it is not capped.
+        SOFT = 2. A stated SAST replaces the default outright, so it is not capped.
         """
         name = kw.name.upper()
         if "MORTAR" in name or "AIRBAG" in name:
@@ -1767,7 +1767,7 @@ class PenetrationChecker:
         ends, radius, outward = [], [], []
         if beams:
             ends.append(np.concatenate(beams))
-            # SFST scales a beam's contact thickness too; SST is the shells' alone
+            # SFSAT scales a beam's contact thickness too; SAST is the shells' alone
             radius.append(self._contact_thk(np.concatenate(beam_r), None, thk[1]))
             outward.append(np.zeros((len(ends[-1]), 3)))
         if shell_conn:
@@ -1999,10 +1999,10 @@ class PenetrationChecker:
             corners = sorted_unique(tri_idx[shell])
             self._note_unresolved(resolved[corners], surf_thk[0], name,
                                   "opposing surface", report)
-        # SST / MST are the shells' ("This option applies only to contact with
-        # shell elements") and SFST / SFMT the shells' and beams': a solid's face
+        # SAST / SBST are the shells' ("This option applies only to contact with
+        # shell elements") and SFSAT / SFSBT the shells' and beams': a solid's face
         # and a node on no shell but a solid stay at 0, a beam's is only scaled.
-        offsets = 1.0 if self._offsets else 0.0       # an SST / MST gives none either
+        offsets = 1.0 if self._offsets else 0.0       # an SAST / SBST gives none either
         t_corner = offsets * self._contact_thk(true_t, *surf_thk)
         t_facet = np.where(shell, t_corner[tri_idx].mean(axis=1), 0.0)
         t_n = np.select([kind == _SOLID, kind == _BEAM],
@@ -2221,7 +2221,7 @@ class PenetrationChecker:
                          report) -> None:
         """Record nodes with no resolved contact thickness, where that costs the check.
 
-        An ``SST``/``MST`` override replaces the true thickness outright (see
+        An ``SAST``/``SBST`` override replaces the true thickness outright (see
         :meth:`_contact_thk`), so an unresolved node only leaves a hole when there
         is no override: it then enters the half-gap as 0.0 and the direction
         under-reports. With an override the deck stated the contact thickness and
@@ -2238,7 +2238,7 @@ class PenetrationChecker:
     def contact_thickness(self, node_ids, card, override, scale, *,
                           as_node: bool = True) -> np.ndarray:
         """Contact thickness of ``node_ids`` under contact ``card``, as :meth:`_direction`
-        reads it: the ``(override, scale)`` pair is ``(SST, SFST)`` or ``(MST, SFMT)``.
+        reads it: the ``(override, scale)`` pair is ``(SAST, SFSAT)`` or ``(SBST, SFSBT)``.
 
         ``as_node`` is the thickness of a node being tested (a solid's and a beam's
         are special, see :meth:`_direction`); otherwise that of a facet corner, whose
@@ -2262,8 +2262,8 @@ class PenetrationChecker:
 
     @staticmethod
     def _contact_thk(true_t: np.ndarray, override, scale) -> np.ndarray:
-        """Contact thickness: ``SST``/``MST`` override if > 0 else the true thickness,
-        times the ``SFST``/``SFMT`` scale factor (default 1)."""
+        """Contact thickness: ``SAST``/``SBST`` override if > 0 else the true thickness,
+        times the ``SFSAT``/``SFSBT`` scale factor (default 1)."""
         base = np.where((override or 0.0) > 0.0, float(override or 0.0), true_t)
         return base * (float(scale) if scale and scale > 0.0 else 1.0)
 

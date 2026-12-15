@@ -115,7 +115,7 @@ def test_hamstring_link_leaves_its_bones_along_their_tangents(posed) -> None:
 
 def _part_wide_tie() -> str:
     """The knee with the quadriceps tied to the femur by its whole proximal tendon part
-    (SSTYP 3) instead of the node set of its end face."""
+    (SURFATYP 3) instead of the node set of its end face."""
     text = K.build_model()
     old = f"{101:10d}{1:10d}{4:10d}{3:10d}"
     assert text.count(old) == 1

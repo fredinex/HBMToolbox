@@ -13,7 +13,7 @@ def _two_shells(gap: float, t: float = 1.0, *, contact_card3: str = "",
                 tied: bool = False) -> str:
     """Two 1x1 flat shells (part 5 at z=0, part 7 at z=gap) with a part-to-part
     contact; section thickness ``t`` on both. ``contact_card3`` is an optional third
-    contact card (sfs sfm sst mst sfst sfmt)."""
+    contact card (sfsa sfsb sast sbst sfsat sfsbt)."""
     kind = "*CONTACT_TIED_SURFACE_TO_SURFACE" if tied \
         else "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"
     # a third contact card must be preceded by card 2; emit a default (blank) one
@@ -69,7 +69,7 @@ def test_thickness_drives_the_result() -> None:
 
 
 def test_contact_card_sst_mst_override() -> None:
-    # section t=1.0 would flag at gap 0.4, but SST=MST=0.2 override -> threshold 0.2
+    # section t=1.0 would flag at gap 0.4, but SAST=SBST=0.2 override -> threshold 0.2
     card3 = "       0.0       0.0       0.2       0.2       1.0       1.0\n"
     report = PenetrationChecker(
         read_string(_two_shells(0.4, t=1.0, contact_card3=card3))).run()
@@ -92,7 +92,7 @@ def test_tied_contact_is_skipped() -> None:
 def _single_surface(elems: dict, side: str, *, t: float = 1.0, extra_sets: str = "") -> str:
     """Build a single-surface (self) contact deck. ``elems`` maps eid -> (pid, [nodes]);
     nodes are auto-emitted from a shared coordinate table keyed below by the caller via
-    the module-level `_SS_NODES`. ``side`` is the contact SSID+SSTYP card body."""
+    the module-level `_SS_NODES`. ``side`` is the contact SURFA+SURFATYP card body."""
     lines = ["*KEYWORD", "*NODE"]
     for nid, (x, y, z) in _SS_NODES.items():
         lines.append(f"{nid:8d}{x:16}{y:16}{z:16}")
@@ -253,7 +253,7 @@ def test_global_single_surface_forms_find_the_same_fold() -> None:
 
 
 def test_exempted_part_set_is_honoured() -> None:
-    # two sheets 0.4 apart, one part each, in an SSTYP=6 (all-but-exempted) surface
+    # two sheets 0.4 apart, one part each, in an SURFATYP=6 (all-but-exempted) surface
     elems = {1: (5, [1, 2, 3, 4]), 2: (7, [5, 6, 7, 8])}
     both = PenetrationChecker(read_string(
         _single_surface(elems, "        30                   6",
@@ -335,9 +335,9 @@ def test_a_side_with_no_resolved_thickness_is_reported_not_called_clean() -> Non
 
 
 def test_a_contact_thickness_override_is_not_a_coverage_gap() -> None:
-    # SST/MST replace the true thickness outright, so the unresolved nodes cost
+    # SAST/SBST replace the true thickness outright, so the unresolved nodes cost
     # the check nothing -- reporting them anyway would teach a caller to ignore
-    # the list. Card 3 is SFS, SFM, SST, MST.
+    # the list. Card 3 is SFSA, SFSB, SAST, SBST.
     card3 = "       0.0       0.0       1.0       1.0\n"
     report = PenetrationChecker(read_string(_mismatched_sections(0.6, card3=card3))).run()
     assert report.contacts_checked == 1 and report.complete
@@ -542,7 +542,7 @@ def test_a_tetrahedron_has_a_closed_surface_too() -> None:
 
 
 def test_a_shell_thickness_override_does_not_thicken_a_solid() -> None:
-    # SST / MST "apply only to contact with shell elements": two solids 0.1 apart
+    # SAST / SBST "apply only to contact with shell elements": two solids 0.1 apart
     # stay clean under a contact thickness of 1.0 that would close the gap on shells
     contact = (_PART_TO_PART + "       0.0       0.0       0.0       0.0       0.0         0\n"
                "       1.0       1.0       1.0       1.0       2.0       2.0\n")
@@ -892,7 +892,7 @@ def test_a_single_surface_caps_the_shell_thickness_at_40_percent_of_the_edge() -
         text = text.replace(f"{n:8d}{x:16}{y:16}{z:16}",
                             f"{n:8d}{small[n][0]:16}{small[n][1]:16}{small[n][2]:16}")
     assert PenetrationChecker(read_string(text)).run().ok
-    # a stated SST replaces the default, and is not capped
+    # a stated SAST replaces the default, and is not capped
     sst = text.replace("*CONTACT_AUTOMATIC_SINGLE_SURFACE\n         5                   3",
                        "*CONTACT_AUTOMATIC_SINGLE_SURFACE\n         5                   3\n"
                        "       0.0       0.0       0.0       0.0       0.0         0\n"
@@ -980,7 +980,7 @@ def test_ids_and_thicknesses_given_as_parameters() -> None:
     assert deck.graph.parts.get(5) is deck.graph.parts[deck.part(5)["pid"]]
     report = PenetrationChecker(deck).run()
     assert report.contacts_checked == 1 and not report.skipped
-    # thickness 1.0 scaled by SFST = SFMT = 2: 2.0 apart is needed, 0.5 is there
+    # thickness 1.0 scaled by SFSAT = SFSBT = 2: 2.0 apart is needed, 0.5 is there
     assert report.penetrations
     assert all(p.slave_thickness == pytest.approx(2.0) for p in report.penetrations)
 

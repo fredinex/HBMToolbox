@@ -82,7 +82,7 @@ def test_main_reports_what_references_the_parts(tmp_path, capsys) -> None:
     assert "sets      *SET_PART_LIST 100 ids: 3, 5" in out
     assert "sets      *SET_SHELL_LIST 200 ids: 10, 20" in out
     assert "sets      *SET_NODE_LIST 300 ids: 1, 2" in out
-    assert "direct    *CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID 'contact on rib' field 'ssid': 3" \
+    assert "direct    *CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID 'contact on rib' field 'surfa': 3" \
         in out
     assert "*DAMPING_PART_STIFFNESS 3 field 'pid': 3" in out
     assert "*CONSTRAINED_RIGID_BODIES field 'pidl': 5" in out

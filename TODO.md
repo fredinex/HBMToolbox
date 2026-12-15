@@ -44,9 +44,6 @@ of the items below are largely a matter of doing the same.
 
 - [ ] **R16 options and cards not modelled (manual check, 2026-12-15).** Each is kept verbatim
       or read as unsupported today:
-      - Contact cards 1 and 3 keep the older names (`ssid`/`msid`/`sstyp`/`mstyp`/`sboxid`/
-        `mboxid`/`spr`/`mpr`, `sfs`/`sfm`/`sst`/`mst`/`sfst`/`sfmt`). R16 calls them SURFA,
-        SURFB, ... and SFSA, SFSB, ...; the defaults extractor maps them on purpose.
       - Sections:
         - `_EFG`, `_SPG`, `_XFEM`.
         - User elements (ELFORM 101-105): their extra cards are read as the next section.

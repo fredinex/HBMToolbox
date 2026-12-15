@@ -575,17 +575,8 @@ def _our_names(card) -> list[str]:
 
 #: Where the manual's variable name is not ours: ``{keyword: {manual name: our field}}``.
 #: Only renames checked against the manual -- the same position on the card, the same
-#: meaning (the contact manual calls the slave/master side "A" and "B", our contact
-#: keeps the classic ``ssid``/``msid``, ``sfs``/``sfm`` spelling). Never a guess.
-ALIASES: dict[str, dict[str, str]] = {
-    "*CONTACT_": {
-        "surfa": "ssid", "surfb": "msid",
-        "surfatyp": "sstyp", "surfbtyp": "mstyp",
-        "saboxid": "sboxid", "sbboxid": "mboxid", "sapr": "spr", "sbpr": "mpr",
-        "sfsa": "sfs", "sfsb": "sfm", "sast": "sst", "sbst": "mst",
-        "sfsat": "sfst", "sfsbt": "sfmt",
-    },
-}
+#: meaning. Never a guess. None today: the cards use the manual's names.
+ALIASES: dict[str, dict[str, str]] = {}
 
 
 def _name_matches(manual: str, ours: str, aliases: dict | None = None) -> bool:

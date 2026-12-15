@@ -37,7 +37,7 @@ class _LayeredSectionKeyword(CardKeyword):
     #: the section has no such option. Declared here rather than in the reader
     #: below so a subclass without one does not inherit a field it has no card
     #: for -- the unit catalog audits a class by the fields it declares.
-    OPTION_CARDS: tuple[tuple[str, Card], ...] = ()
+    OPTION_CARDS: dict[str, list[Card]] = {}
 
     def __init__(self, name, values, title=None, angles=None) -> None:
         super().__init__(name, values, title)
@@ -48,19 +48,20 @@ class _LayeredSectionKeyword(CardKeyword):
     def _option_cards(cls, name: str) -> list[Card]:
         """The cards the options in ``name`` append, in card order."""
         upper = name.upper()
-        return [card for suffix, card in cls.OPTION_CARDS if suffix in upper]
+        return [card for suffix, cards in cls.OPTION_CARDS.items() if suffix in upper
+                for card in cards]
 
     @property
     def is_misc(self) -> bool:
         """True when the ``_MISC`` option's card is present."""
         return "_MISC" in self.name.upper() and any(
-            suffix == "_MISC" for suffix, _ in self.OPTION_CARDS)
+            suffix == "_MISC" for suffix in self.OPTION_CARDS)
 
     @property
     def is_thermal(self) -> bool:
         """True when the ``_THERMAL`` option's card is present."""
         return "_THERMAL" in self.name.upper() and any(
-            suffix == "_THERMAL" for suffix, _ in self.OPTION_CARDS)
+            suffix == "_THERMAL" for suffix in self.OPTION_CARDS)
 
     @staticmethod
     def _effective_nip(values: dict) -> int:
@@ -161,6 +162,7 @@ class SectionSolidKeyword(CardKeyword):
     compare_default_rules = {"aet": when("elform", (7,), 4)}
     #: The ``_MISC`` option's card: COHTHK, the cohesive thickness.
     MISC_CARD = Card(Field("cohthk", float, 10))
+    OPTION_CARDS = {"_MISC": [MISC_CARD]}
     CARDS = [
         Card(
             Field("secid", int, 10),
@@ -176,7 +178,9 @@ class SectionSolidKeyword(CardKeyword):
 
     @classmethod
     def _cards_for(cls, name: str) -> list[Card]:
-        return [*cls.CARDS, *([cls.MISC_CARD] if "_MISC" in name.upper() else [])]
+        upper = name.upper()
+        return [*cls.CARDS, *(card for suffix, cards in cls.OPTION_CARDS.items()
+                              if suffix in upper for card in cards)]
 
 
 @register
@@ -220,7 +224,7 @@ class SectionShellKeyword(_LayeredSectionKeyword):
     #: THKSCL, a thickness scale factor (card 4d).
     THERMAL_CARD = Card(Field("ithelfm", int, 10))
     MISC_CARD = Card(Field("thkscl", float, 10))
-    OPTION_CARDS = (("_THERMAL", THERMAL_CARD), ("_MISC", MISC_CARD))
+    OPTION_CARDS = {"_THERMAL": [THERMAL_CARD], "_MISC": [MISC_CARD]}
     CARDS = [
         Card(
             Field("secid", int, 10),

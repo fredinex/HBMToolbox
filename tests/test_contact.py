@@ -11,8 +11,8 @@ def test_contact_family_resolution() -> None:
     )
     contact = deck.filter("*CONTACT")[0]
     assert contact.name == "*CONTACT_TIED_NODES_TO_SURFACE"
-    assert contact["ssid"] == 5
-    assert contact["msid"] == 6
+    assert contact["surfa"] == 5
+    assert contact["surfb"] == 6
     # Not collected as unsupported despite the specific variant name.
     assert deck.unsupported_names == []
 
@@ -45,7 +45,7 @@ def test_contact_id_option_order_independent() -> None:
     assert contact.cid == 7
     assert contact.title == "my contact"
     assert contact.is_mpp
-    assert (contact["ssid"], contact["msid"]) == (1, 2)
+    assert (contact["surfa"], contact["surfb"]) == (1, 2)
     # On write the _ID option is the last token of the keyword name.
     written = deck.write_string()
     assert "*CONTACT_TIED_SHELL_EDGE_TO_SURFACE_BEAM_OFFSET_MPP_ID\n" in written
@@ -68,7 +68,7 @@ def test_contact_mpp_option_card() -> None:
     assert contact.cid == 1
     assert contact.title == " complex contact"   # HEADING (A70) kept verbatim
     # The MPP card is consumed, so the standard Card 1 is read correctly.
-    assert (contact["ssid"], contact["msid"], contact["sstyp"]) == (5, 6, 4)
+    assert (contact["surfa"], contact["surfb"], contact["surfatyp"]) == (5, 6, 4)
     assert contact["vdc"] == 20.0
     assert len(contact.mpp) == 1
     assert deck.unsupported_names == []
@@ -88,7 +88,7 @@ def test_contact_mpp_card2_read_when_ampersand() -> None:
     deck = DynaParser.read_string(src)
     contact = deck.filter("*CONTACT")[0]
     assert len(contact.mpp) == 2          # both MPP cards consumed
-    assert (contact["ssid"], contact["msid"]) == (1, 2)
+    assert (contact["surfa"], contact["surfb"]) == (1, 2)
     assert contact["fs"] == 0.2
     assert deck.write_string() == src
 

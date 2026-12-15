@@ -416,7 +416,7 @@ _NODE_ADD_MODEL = (
     "*SET_NODE_LIST\n       301\n         1         2\n"      # part 3 nodes -> kept
     "*SET_NODE_LIST\n       302\n         5\n"                # part 9 node -> dropped
     "*SET_NODE_ADD\n       400\n       301       302\n"       # gathers 301 + 302
-    # A node-set slave contact (SSTYP=4) on the gathered node set 400.
+    # A node-set slave contact (SURFATYP=4) on the gathered node set 400.
     "*CONTACT_AUTOMATIC_NODES_TO_SURFACE\n       400         0         4         0\n"
     "*END\n"
 )
@@ -425,7 +425,7 @@ _NODE_ADD_MODEL = (
 def test_reduce_resolves_set_node_add_into_contact() -> None:
     # The *SET_NODE_ADD gathers two node sets; one survives the trim. The ADD set
     # is kept (trimmed to the surviving child), and the node-set contact on it
-    # (SSTYP=4) is admitted -- previously neither happened.
+    # (SURFATYP=4) is admitted -- previously neither happened.
     reduced = DynaParser.read_string(_NODE_ADD_MODEL).reduce(parts=[3])
 
     add = reduced.filter("*SET_NODE_ADD")

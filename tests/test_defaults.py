@@ -97,7 +97,7 @@ def test_the_hand_curated_defaults_of_the_models_keywords() -> None:
     contact = of("*CONTACT_AUTOMATIC_SINGLE_SURFACE")                # R16 Vol I p. 11-105
     assert contact["igap"] == 1 and contact["cid_rcf"] == 0
     # cards 3 and 1 under the manual's names (SFSA, FSF, SAPR): the alias map
-    assert contact["sfs"] == 1.0 and contact["fsf"] == 1.0 and contact["spr"] == 0
+    assert contact["sfsa"] == 1.0 and contact["fsf"] == 1.0 and contact["sapr"] == 0
     assert of("*MAT_NULL")["pc"] == 0.0 and of("*MAT_NULL")["cerod"] == 0.0
 
 

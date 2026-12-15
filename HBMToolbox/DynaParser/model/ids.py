@@ -1030,8 +1030,8 @@ def _operands_of(index: int):
 class CodedRef(IdRef):
     """An id whose *kind* is chosen by another field's type code.
 
-    ``*CONTACT``'s SSID names a part, a part set, a segment set, a shell-element
-    set or a node set depending on SSTYP; ``*INITIAL_VELOCITY_GENERATION``'s ID
+    ``*CONTACT``'s SURFA names a part, a part set, a segment set, a shell-element
+    set or a node set depending on SURFATYP; ``*INITIAL_VELOCITY_GENERATION``'s ID
     likewise follows STYP. The kind therefore cannot be fixed in the table -- it
     is resolved per instance in :func:`refs_for`, and an unrecognised code
     becomes an :class:`UnknownRef` rather than a guess.
@@ -1047,7 +1047,7 @@ class CodedRef(IdRef):
     blank: object = 0
     #: The kind for a code the table does not list. ``None`` -- the default --
     #: reports an unlisted code as a gap, which is right where the manual gives
-    #: an enumeration (SSTYP is 0 to 7 and nothing else). Some fields are not
+    #: an enumeration (SURFATYP is 0 to 7 and nothing else). Some fields are not
     #: enumerated: an airbag's SIDTYP is "EQ.0: segment, NE.0: part set ID", so
     #: every other value has a documented meaning and reporting it would be
     #: inventing a gap.
@@ -1058,7 +1058,7 @@ class CodedRef(IdRef):
     #: not the same as a code nobody knows.
     IGNORED = "ignored"
 
-    #: SSTYP / MSTYP code -> the kind a ``*CONTACT`` surface id names. 6 is the
+    #: SURFATYP / SURFBTYP code -> the kind a ``*CONTACT`` surface id names. 6 is the
     #: part set of *exempted* parts -- still a part set id.
     CONTACT_SURFACE = ((0, SEGMENT_SET), (1, SHELL_SET), (2, PART_SET),
                        (3, PART), (4, NODE_SET), (5, IGNORED), (6, PART_SET),
@@ -2159,9 +2159,9 @@ def _build_registry() -> dict[type, tuple[IdRef, ...]]:
     # -- referrers -----------------------------------------------------------
     table[contact.ContactKeyword] = (
         AttrRef(CONTACT, "cid", DEFINES),
-        CodedRef("ssid", "sstyp", CodedRef.CONTACT_SURFACE),
-        CodedRef("msid", "mstyp", CodedRef.CONTACT_SURFACE),
-        ValueRef(BOX, "sboxid"), ValueRef(BOX, "mboxid"),
+        CodedRef("surfa", "surfatyp", CodedRef.CONTACT_SURFACE),
+        CodedRef("surfb", "surfbtyp", CodedRef.CONTACT_SURFACE),
+        ValueRef(BOX, "saboxid"), ValueRef(BOX, "sbboxid"),
         # Optional cards A and C: LCIDAB (airbag thickness over time, contact
         # type a13) and CID_RCF (the system rcforc / ncforc are written in).
         # The columns are typed ``number`` (a flag may be written ``0.0``).
@@ -3223,7 +3223,7 @@ class Reference:
         The keyword as a reader names it: its name, its id, its title
         (``"*SET_PART_LIST 89000001"``, ``"*ASSEMBLY 5 'right upper leg'"``).
     where : str
-        The field, as :meth:`IdRef.label` names it (``"*CONTACT_... ssid"``).
+        The field, as :meth:`IdRef.label` names it (``"*CONTACT_... surfa"``).
     role : str
         :data:`DEFINES` or :data:`REFERENCES`.
     ids : tuple of int

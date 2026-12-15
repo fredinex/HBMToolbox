@@ -54,7 +54,7 @@ def _parametric_contact_deck(drop: str = "") -> str:
 @pytest.mark.parametrize("drop", ["", "ps", "pm"])
 def test_the_contact_audits_read_sides_given_as_parameters(drop) -> None:
     deck = read_string(_parametric_contact_deck(drop))
-    assert isinstance(_first(deck, "*CONTACT")["ssid"], ParameterRef)
+    assert isinstance(_first(deck, "*CONTACT")["surfa"], ParameterRef)
     audit = ConnectionAudit(deck).run()      # no TypeError from int(ParameterRef)
     if drop == "ps":
         assert any("does not resolve" in str(sk) for sk in audit.skipped)

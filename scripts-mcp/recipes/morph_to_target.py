@@ -14,7 +14,7 @@ enforce_contacts : bool
     Keep the kriged parts out of their sliding-contact partners (slower).
 contact_thickness : bool
     With ``enforce_contacts``, also keep the contact thickness (the shell
-    thicknesses, SST/MST/SFST/SFMT of the card) as the penetration check
+    thicknesses, SAST/SBST/SFSAT/SFSBT of the card) as the penetration check
     measures it (default on; off rests the nodes on the mid-surfaces).
 obstacles : list of lists of int
     Part groups the kriged parts must stay out of, corrected after the morph.
