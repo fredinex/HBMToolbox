@@ -115,3 +115,91 @@ def test_unparsed_keywords_are_a_gap():
     refs = part_references(deck, [3])
     assert not refs.complete
     assert "*SET_PART_LIST_GENERATE: not parsed (kept verbatim)" in refs.text()
+
+
+# -- unreferenced ---------------------------------------------------------------
+
+_UNUSED = """*KEYWORD
+*PART
+skin
+         1         1         7         0         3
+*SECTION_SHELL
+         1
+       1.0
+*SECTION_SHELL
+         2
+       1.0
+*MAT_PIECEWISE_LINEAR_PLASTICITY
+         7    7.8e-9     210.0       0.3     0.2       0.0       0.0       0.0
+       0.0       0.0       100         0
+*HOURGLASS
+         3         4
+*HOURGLASS
+         9         4
+*DEFINE_TABLE
+       100
+                 0.0
+                 1.0
+*DEFINE_CURVE
+       101
+                 0.0                 0.0
+                 1.0                 1.0
+*DEFINE_CURVE
+       102
+                 0.0                 0.0
+                 1.0                 1.0
+*DEFINE_CURVE
+       200
+                 0.0                 0.0
+*SET_NODE_LIST
+        50
+         1
+*SET_NODE_LIST_GENERATE
+        60
+         5         6
+*PART
+unused part
+         4         1         7
+*ELEMENT_SHELL
+       1       1       1       2       3       4
+*NODE
+       1             0.0             0.0             0.0
+       2             1.0             0.0             0.0
+       3             1.0             1.0             0.0
+       4             0.0             1.0             0.0
+       5             2.0             0.0             0.0
+       6             3.0             0.0             0.0
+       7             4.0             0.0             0.0
+*END
+"""
+
+
+def test_unreferenced_lists_the_definitions_nothing_names():
+    deck = DynaParser.read_string(_UNUSED)
+    found = ids.unreferenced(deck.keywords)
+    assert sorted(found[ids.SECTION].ids) == [2]
+    assert sorted(found[ids.HOURGLASS].ids) == [9]
+    assert sorted(found[ids.CURVE].ids) == [200]          # the table's curves are its own
+    assert sorted(found[ids.NODE_SET].ids) == [50, 60]
+    assert sorted(found[ids.PART].ids) == [4]
+    assert found[ids.MATERIAL].ids == {} and found[ids.MATERIAL].defined == 1
+    assert found[ids.SECTION].ids[2].name == "*SECTION_SHELL"
+    assert all(r.complete for r in found.values())
+    nodes = ids.unreferenced(deck.keywords, {ids.NODE})[ids.NODE]
+    assert sorted(nodes.ids) == [7]                       # 5 and 6 are in the range 5-6
+
+
+def test_unreferenced_is_no_proof_past_a_block_kept_unread():
+    text = _UNUSED.replace("*END\n", "*NOT_A_KEYWORD_ANYONE_READS\n         2\n*END\n")
+    deck = DynaParser.read_string(text)
+    found = ids.unreferenced(deck.keywords, {ids.SECTION}, unread=deck.unsupported_names)
+    assert sorted(found[ids.SECTION].ids) == [2] and not found[ids.SECTION].complete
+    assert found[ids.SECTION].skipped[0].what == "*NOT_A_KEYWORD_ANYONE_READS"
+
+
+def test_unreferenced_says_when_a_parameter_may_hide_a_use():
+    text = _UNUSED.replace("*PART\nskin\n         1         1         7",
+                           "*PARAMETER\nI sec    2\n*PART\nskin\n         1     &sec         7")
+    found = ids.unreferenced(DynaParser.read_string(text).keywords, {ids.SECTION})
+    assert not found[ids.SECTION].complete
+    assert "parameter" in found[ids.SECTION].skipped[0].why

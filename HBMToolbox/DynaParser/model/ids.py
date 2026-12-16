@@ -3427,3 +3427,137 @@ def find_references(keywords, kind: str, ids, *, roles=(REFERENCES,)) -> Referen
                 hit(kw, ref, np.asarray(values, dtype=np.int64).ravel())
     report.skipped = gaps.skipped
     return report
+
+
+# -- definitions nothing refers to ----------------------------------------------
+
+#: The kinds :func:`unreferenced` looks at by default: what is defined to be used by
+#: something else -- a material by a part, a curve by a material, a set by a contact.
+#: Left out: nodes and elements (a mesh's own business, and millions of them), and what
+#: acts by being there (a contact, a joint, a sensor, a cross section).
+UNUSED_KINDS = frozenset({
+    PART, MATERIAL, SECTION, CURVE, EOS, HOURGLASS, COORDINATE, TRANSFORM, VECTOR, BOX,
+    FRICTION, SD_ORIENTATION, INTEGRATION,
+}) | SET_KINDS
+
+
+@dataclass
+class Unreferenced:
+    """What :func:`unreferenced` found for one kind of id.
+
+    ``ids`` maps each id that is defined but never referred to onto the keyword that
+    defines it. ``defined`` counts the ids of the kind that are defined. ``skipped``
+    lists the places a reference may hide unseen (a ``&parameter``, a field that could
+    not be read, a keyword with no id-reference declaration): while there are any the
+    list is not a proof (:attr:`complete`).
+    """
+
+    kind: str
+    ids: dict = field(default_factory=dict)
+    defined: int = 0
+    skipped: list[Skip] = field(default_factory=list)
+
+    @property
+    def complete(self) -> bool:
+        return not self.skipped
+
+
+def unreferenced(keywords, kinds=UNUSED_KINDS, *, unread=()) -> dict[str, Unreferenced]:
+    """The ids of ``kinds`` that ``keywords`` define but nothing among them refers to.
+
+    One walk over the same declarations :func:`find_references` reads: a material no
+    part names, a curve no material, load or table names, a part without elements and
+    in no set or contact, a set nothing uses. Only direct references count, so a part
+    named only by a set that nothing uses is still used (by the set).
+
+    Parameters
+    ----------
+    keywords : iterable
+        Usually ``deck.keywords`` (with its includes, or the answer says too much).
+    kinds : iterable of str
+        The id kinds to look at; :data:`UNUSED_KINDS` by default.
+    unread : iterable of str
+        The names of blocks the reader kept without reading them
+        (``deck.unsupported_names``): any of them may name an id, so each is listed in
+        every kind's ``skipped``.
+
+    Returns
+    -------
+    dict
+        ``{kind: Unreferenced}`` for each kind asked for that the keywords define.
+
+    Examples
+    --------
+    >>> from HBMToolbox import DynaParser
+    >>> deck = DynaParser.read_string(
+    ...     "*KEYWORD\\n*PART\\nskin\\n         1         1         7\\n"
+    ...     "*MAT_ELASTIC\\n         7    7.8e-9     210.0       0.3\\n"
+    ...     "*MAT_ELASTIC\\n         8    7.8e-9     210.0       0.3\\n*END\\n")
+    >>> found = unreferenced(deck.keywords, {MATERIAL})
+    >>> sorted(found[MATERIAL].ids), found[MATERIAL].defined
+    ([8], 2)
+    """
+    kinds = set(kinds)
+    defined: dict[str, dict[int, object]] = {}
+    used: dict[str, list[np.ndarray]] = {}
+    ranges: dict[str, list[tuple[int, int]]] = {}
+    gaps: dict[str, IdRemapReport] = {kind: IdRemapReport() for kind in kinds}
+    undeclared: set[str] = set()
+    for kw in keywords:
+        refs = refs_for(kw)
+        if refs is None:
+            undeclared.add(kw.name)
+            continue
+        for ref in refs:
+            kind = ref.kind
+            if kind not in kinds:
+                continue
+            if isinstance(ref, UnknownRef):
+                if ref.role == REFERENCES:
+                    gaps[kind].skip(ref.label(kw), ref.why)
+                continue
+            if ref.scalar:
+                value = ref.read_one(kw)
+                if value is None:
+                    _report_unreadable(kw, ref, gaps[kind])
+                    continue
+                values = np.array([value], dtype=np.int64)
+            else:
+                _report_parameters(kw, ref, gaps[kind])
+                values = ref.read(kw)
+                if values is None:
+                    if not getattr(ref, "parameters", lambda _kw: 0)(kw):
+                        _report_unreadable(kw, ref, gaps[kind])
+                    continue
+                values = np.asarray(values, dtype=np.int64)
+                if isinstance(ref, RangeRef):
+                    pairs = [tuple(pair) for pair in values.reshape(-1, 2).tolist()]
+                    if ref.role == REFERENCES:          # every id from begin to end is named
+                        ranges.setdefault(kind, []).extend(pairs)
+                        continue
+                    values = np.concatenate([np.arange(b, e + 1, dtype=np.int64)
+                                             for b, e in pairs] or [np.empty(0, dtype=np.int64)])
+                values = values.ravel()
+            if ref.role == DEFINES:
+                own = defined.setdefault(kind, {})
+                for ident in values.tolist():
+                    if ident > 0:
+                        own.setdefault(ident, kw)
+            else:
+                used.setdefault(kind, []).append(np.abs(values) if ref.signed else values)
+    out: dict[str, Unreferenced] = {}
+    for kind, own in defined.items():
+        ids = np.fromiter(own, dtype=np.int64, count=len(own))
+        ids.sort()
+        free = np.ones(len(ids), dtype=bool)
+        if used.get(kind):
+            free &= ~in_sorted(ids, sorted_unique(np.concatenate(used[kind])))
+        for begin, end in ranges.get(kind, ()):
+            free &= ~((ids >= min(begin, end)) & (ids <= max(begin, end)))
+        report = Unreferenced(kind, {int(i): own[int(i)] for i in ids[free].tolist()},
+                              len(ids), list(gaps[kind].skipped))
+        report.skipped += [Skip(name, "keyword has no id-reference declaration")
+                           for name in sorted(undeclared)]
+        report.skipped += [Skip(name, "block kept unread") for name in sorted(set(unread))]
+        out[kind] = report
+    return out

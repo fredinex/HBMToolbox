@@ -67,6 +67,25 @@ kept verbatim are each named as not searched, so ``complete`` says whether the
 list can be trusted to be all. THUMS AM50 V4.1, two femur parts: under half a
 second.
 
+The other way round, :func:`~HBMToolbox.DynaParser.model.ids.unreferenced` lists
+what is defined and named by nothing -- a material no part takes, a section left
+over, a curve no material or load reads, a set nothing uses, a part without
+elements -- in one walk over the same declarations:
+
+.. code-block:: python
+
+   from HBMToolbox.DynaParser.model import ids
+
+   found = ids.unreferenced(deck.keywords, unread=deck.unsupported_names)
+   for kind, report in found.items():
+       print(kind, sorted(report.ids), "" if report.complete else "(not a proof)")
+
+Only direct references count (a part named only by a set nothing uses is still
+used), and nodes, elements and what acts by being there (contacts, joints,
+sensors) are left out unless asked for in ``kinds``. A ``&parameter`` in an id
+field, an undeclared keyword or a block kept unread may hide a use: they are
+listed in ``skipped``. THUMS AM50 V7.1: under a tenth of a second.
+
 What is held, moved and set going
 ---------------------------------
 
